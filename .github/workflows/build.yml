@@ -32,11 +32,13 @@ jobs:
       - name: Publish win-x64
         run: dotnet publish ./src/3rad/3rad.csproj -c Release -r win-x64 --self-contained false -o ./artifacts/3rad
 
-      - name: Download WebView2 Evergreen bootstrapper
+      - name: Download runtime installers
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path ./artifacts/3rad/runtime | Out-Null
+          Invoke-WebRequest -Uri "https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.16/windowsdesktop-runtime-10.0.16-win-x64.exe" -OutFile "./artifacts/3rad/runtime/windowsdesktop-runtime-10.0.16-win-x64.exe"
           Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "./artifacts/3rad/runtime/MicrosoftEdgeWebView2Setup.exe"
+          Copy-Item ./scripts/Install-3rad.ps1 ./artifacts/3rad/Install-3rad.ps1
 
       - name: Package
         shell: pwsh
