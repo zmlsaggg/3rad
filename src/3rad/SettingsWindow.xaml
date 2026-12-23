@@ -44,7 +44,7 @@
                                    Foreground="#68717D" FontSize="12" TextWrapping="Wrap" Margin="24,5,0,14"/>
                         <Separator Background="#E9EDF2"/>
                         <TextBlock Text="Встроенные расширения" FontWeight="SemiBold" Margin="0,12,0,5"/>
-                        <TextBlock Text="SponsorBlock — пропуск рекламных интеграций в YouTube.\n uBlock Origin Lite — блокировка рекламы и трекеров."
+                        <TextBlock Text="SponsorBlock — пропуск рекламных интеграций в YouTube.&#10;uBlock Origin Lite — блокировка рекламы и трекеров."
                                    Foreground="#68717D" FontSize="12" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
