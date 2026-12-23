@@ -3,7 +3,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
-        <SolidColorBrush x:Key="AppBackground" Color="#FFFFFFFF"/>
+        <SolidColorBrush x:Key="AppBackground" Color="#FFF1F3F5"/>
+        <SolidColorBrush x:Key="WindowFallbackBackground" Color="#FFF1F3F5"/>
+        <SolidColorBrush x:Key="GlassCardBackground" Color="#D9FFFFFF"/>
+        <SolidColorBrush x:Key="GlassBorder" Color="#68FFFFFF"/>
+        <SolidColorBrush x:Key="GlassHighlight" Color="#48FFFFFF"/>
         <SolidColorBrush x:Key="AppForeground" Color="#FF202124"/>
         <SolidColorBrush x:Key="MutedForeground" Color="#FF68717D"/>
         <SolidColorBrush x:Key="TabStripBackground" Color="#FFDEE3EA"/>
@@ -17,8 +21,8 @@
         <SolidColorBrush x:Key="ToolbarButtonHover" Color="#FFE3E7ED"/>
         <SolidColorBrush x:Key="ToolbarButtonPressed" Color="#FFD4D9E1"/>
         <SolidColorBrush x:Key="ToolbarButtonBackground" Color="#00000000"/>
-        <SolidColorBrush x:Key="ThemeCardBackground" Color="#FFFFFFFF"/>
-        <SolidColorBrush x:Key="ThemeCardBorder" Color="#FFD9E0E9"/>
+        <SolidColorBrush x:Key="ThemeCardBackground" Color="#D9FFFFFF"/>
+        <SolidColorBrush x:Key="ThemeCardBorder" Color="#68FFFFFF"/>
 
         <Style x:Key="ToolbarButton" TargetType="Button">
             <Setter Property="Background" Value="{DynamicResource ToolbarButtonBackground}" />
@@ -30,7 +34,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="7">
+                        <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="9">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
                                               Margin="{TemplateBinding Padding}" />
                         </Border>
