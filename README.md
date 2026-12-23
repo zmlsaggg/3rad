@@ -24,7 +24,7 @@ The memory saver trades page state (for example, an unsent form) for lower memor
 
 ## Build
 
-Requirements: Windows 10/11, .NET 10 SDK, and Microsoft Edge WebView2 Runtime.
+To run the packaged build: Windows 10/11. The ZIP includes the .NET 10 Desktop Runtime and the WebView2 Evergreen bootstrapper; run `Install-3rad.ps1` once to install prerequisites and launch the browser. You do not need the .NET SDK on the target PC.
 
 ```powershell
 pwsh ./scripts/Download-Extensions.ps1
@@ -32,7 +32,7 @@ dotnet restore ./src/3rad/3rad.csproj
 dotnet publish ./src/3rad/3rad.csproj -c Release -r win-x64 --self-contained false -o ./artifacts/3rad
 ```
 
-The GitHub Actions workflow performs the same build and uploads a ZIP artifact. If WebView2 Runtime is missing, install the Evergreen Runtime from Microsoft: https://developer.microsoft.com/microsoft-edge/webview2/
+The GitHub Actions workflow performs the same build and uploads a ZIP artifact. The app is framework-dependent to keep the application payload small; the desktop runtime installer is included separately in the ZIP.
 
 ## Shortcuts
 
