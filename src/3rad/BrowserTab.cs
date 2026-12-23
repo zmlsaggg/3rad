@@ -20,4 +20,5 @@ internal sealed class BrowserTab
     public bool NeedsRestore { get; set; }
     public CancellationTokenSource? SearchCancellation { get; set; }
     public string? SearchRequestId { get; set; }
+    public string? CurrentSearchQuery { get; set; }
 }
