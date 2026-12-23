@@ -1,5 +1,6 @@
 using Microsoft.Win32;
 using ThreeRad.Security;
+using ThreeRad.Themes;
 using System.IO;
 using System.Windows;
 
@@ -8,11 +9,15 @@ namespace ThreeRad;
 public partial class SettingsWindow : Window
 {
     private readonly BrowserSettings _settings;
+    private readonly Action _applyAppearance;
+    private string _selectedThemeId;
 
-    internal SettingsWindow(BrowserSettings settings)
+    internal SettingsWindow(BrowserSettings settings, Action applyAppearance)
     {
         InitializeComponent();
         _settings = settings;
+        _applyAppearance = applyAppearance;
+        _selectedThemeId = settings.ThemeId;
 
         SearchEngineBox.SelectedValue = settings.SearchEngine;
         TrackingProtectionBox.IsChecked = settings.TrackingProtectionEnabled;
@@ -20,9 +25,12 @@ public partial class SettingsWindow : Window
         MemorySaverBox.IsChecked = settings.MemorySaverEnabled;
         MemoryIntervalBox.SelectedValue = settings.MemorySaverIdleSeconds.ToString();
         MemoryIntervalBox.IsEnabled = MemorySaverBox.IsChecked == true;
+        AnimationsBox.IsChecked = settings.AnimationsEnabled;
+        ThemeNameText.Text = ThemeCatalog.Get(_selectedThemeId).Name;
 
         MemorySaverBox.Checked += (_, _) => MemoryIntervalBox.IsEnabled = true;
         MemorySaverBox.Unchecked += (_, _) => MemoryIntervalBox.IsEnabled = false;
+        ThemeStoreButton.Click += (_, _) => OpenThemeStore();
         SaveButton.Click += (_, _) => SaveAndClose();
         CancelButton.Click += (_, _) =>
         {
@@ -32,16 +40,33 @@ public partial class SettingsWindow : Window
         HashFileButton.Click += async (_, _) => await HashSelectedFileAsync();
     }
 
+    private void OpenThemeStore()
+    {
+        var store = new ThemeStoreWindow(_selectedThemeId, AnimationsBox.IsChecked == true)
+        {
+            Owner = this
+        };
+
+        if (store.ShowDialog() == true)
+        {
+            _selectedThemeId = store.SelectedThemeId;
+            ThemeNameText.Text = ThemeCatalog.Get(_selectedThemeId).Name;
+        }
+    }
+
     private void SaveAndClose()
     {
         _settings.SearchEngine = SearchEngineBox.SelectedValue as string ?? "duckduckgo";
         _settings.TrackingProtectionEnabled = TrackingProtectionBox.IsChecked == true;
         _settings.HttpsOnlyEnabled = HttpsOnlyBox.IsChecked == true;
         _settings.MemorySaverEnabled = MemorySaverBox.IsChecked == true;
+        _settings.ThemeId = _selectedThemeId;
+        _settings.AnimationsEnabled = AnimationsBox.IsChecked == true;
 
         if (int.TryParse(MemoryIntervalBox.SelectedValue as string, out var seconds))
             _settings.MemorySaverIdleSeconds = Math.Clamp(seconds, 30, 600);
 
+        _applyAppearance();
         DialogResult = true;
         Close();
     }
