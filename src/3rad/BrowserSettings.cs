@@ -5,6 +5,8 @@ namespace ThreeRad;
 internal sealed class BrowserSettings
 {
     public string SearchEngine { get; set; } = "duckduckgo";
+    public string ThemeId { get; set; } = "chrome";
+    public bool AnimationsEnabled { get; set; } = true;
     public bool TrackingProtectionEnabled { get; set; } = true;
     public bool HttpsOnlyEnabled { get; set; } = true;
     public bool MemorySaverEnabled { get; set; } = true;
