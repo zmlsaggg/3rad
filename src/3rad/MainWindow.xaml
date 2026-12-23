@@ -1,14 +1,14 @@
 <Window x:Class="ThreeRad.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="3rad" Width="1400" Height="900" MinWidth="900" MinHeight="600"
+        Title="3rad" Icon="pack://application:,,,/branding/3rad-icon.png"
+        Width="1400" Height="900" MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterScreen" Background="#FFFFFF"
         FontFamily="Segoe UI" Foreground="#202124">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="43" />
             <RowDefinition Height="50" />
-            <RowDefinition Height="36" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -56,16 +56,11 @@
                     Style="{StaticResource ToolbarButton}" Margin="0,5,2,5" />
             <Button x:Name="DownloadsButton" Grid.Column="5" Content="↓" ToolTip="Загрузки"
                     Style="{StaticResource ToolbarButton}" Margin="2,5" />
-            <Button x:Name="MenuButton" Grid.Column="6" Content="⋮" ToolTip="Настройки и меню"
+            <Button x:Name="MenuButton" Grid.Column="6" Content="⚙" ToolTip="Настройки и меню"
                     Style="{StaticResource ToolbarButton}" Margin="2,5,8,5" />
         </Grid>
 
-        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#ECEFF1" BorderThickness="0,0,0,1">
-            <StackPanel x:Name="BookmarkBar" Orientation="Horizontal" VerticalAlignment="Center"
-                        Margin="12,0" />
-        </Border>
-
-        <Grid Grid.Row="3" x:Name="BrowserHost" Background="#FFFFFF" ClipToBounds="True">
+        <Grid Grid.Row="2" x:Name="BrowserHost" Background="#FFFFFF" ClipToBounds="True">
             <TextBlock x:Name="StartupMessage" Text="3rad запускается…"
                        HorizontalAlignment="Center" VerticalAlignment="Center"
                        Foreground="#80868B" FontSize="15" />
