@@ -30,6 +30,10 @@ jobs:
         shell: pwsh
         run: ./scripts/Download-Extensions.ps1
 
+      - name: Prepare app and installer icons
+        shell: pwsh
+        run: ./scripts/Prepare-Branding.ps1
+
       - name: Restore
         run: dotnet restore ./src/3rad/3rad.csproj
 
