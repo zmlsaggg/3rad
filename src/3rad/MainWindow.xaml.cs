@@ -1721,13 +1721,14 @@ public partial class MainWindow : Window
         finally
         {
             _isUpdateInstallRunning = false;
-            if (!IsLoaded)
-                return;
-            UpdateButton.IsEnabled = true;
-            UpdateButton.Content = "↑";
-            UpdateButton.ToolTip = _availableUpdate is null
-                ? "Проверить обновления"
-                : $"Доступно обновление 3rad v{_availableUpdate.Version} — нажмите, чтобы установить";
+            if (IsLoaded)
+            {
+                UpdateButton.IsEnabled = true;
+                UpdateButton.Content = "↑";
+                UpdateButton.ToolTip = _availableUpdate is null
+                    ? "Проверить обновления"
+                    : $"Доступно обновление 3rad v{_availableUpdate.Version} — нажмите, чтобы установить";
+            }
         }
     }
 
