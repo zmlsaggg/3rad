@@ -16,6 +16,13 @@ public partial class ThemeStoreWindow : Window
 
     internal string SelectedThemeId { get; private set; }
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        if (!WindowBackdrop.TryApply(this, ThemeService.IsDark(_selectedThemeId), transient: true))
+            Background = (Brush)Application.Current.Resources["WindowFallbackBackground"];
+    }
+
     internal ThemeStoreWindow(string currentThemeId, bool animationsEnabled)
     {
         InitializeComponent();
@@ -131,9 +138,13 @@ public partial class ThemeStoreWindow : Window
             Width = 266,
             Margin = new Thickness(0, 0, 14, 14),
             Padding = new Thickness(12),
-            CornerRadius = new CornerRadius(14),
-            BorderThickness = new Thickness(2),
-            Background = new SolidColorBrush(theme.AppBackground),
+            CornerRadius = new CornerRadius(16),
+            BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(Color.FromArgb(
+                ThemeService.IsDark(theme.AppBackground) ? (byte)0xE2 : (byte)0xD9,
+                theme.AppBackground.R, theme.AppBackground.G, theme.AppBackground.B)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(
+                0x70, theme.Border.R, theme.Border.G, theme.Border.B)),
             Child = content,
             RenderTransformOrigin = new Point(0.5, 0.5),
             RenderTransform = new ScaleTransform(1, 1)
