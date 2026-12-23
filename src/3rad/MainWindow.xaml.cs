@@ -520,8 +520,23 @@ public partial class MainWindow : Window
 
         foreach (var tab in _tabs)
         {
-            if (tab.View?.CoreWebView2 is not null)
-                tab.View.CoreWebView2.Profile.PreferredTrackingPreventionLevel = level;
+            var core = tab.View?.CoreWebView2;
+            if (core is null)
+                continue;
+
+            core.Profile.PreferredTrackingPreventionLevel = level;
+
+            if (_settings.HttpsOnlyEnabled &&
+                Uri.TryCreate(core.Source, UriKind.Absolute, out var currentUri) &&
+                currentUri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+            {
+                var secureUri = new UriBuilder(currentUri)
+                {
+                    Scheme = Uri.UriSchemeHttps,
+                    Port = -1
+                }.Uri;
+                core.Navigate(secureUri.AbsoluteUri);
+            }
         }
 
         UpdateProtectionButton();
