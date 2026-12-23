@@ -26,7 +26,7 @@ The memory saver trades page state (for example, an unsent form) for lower memor
 
 End users need only Windows 10/11 and the single `3rad-Setup.exe` file from GitHub Releases. No ZIP extraction or manual runtime installation is required.
 
-The Inno Setup installer bundles the browser, SponsorBlock, uBlock Origin Lite, the .NET 10 Desktop Runtime installer, and the WebView2 Evergreen bootstrapper. It installs the prerequisites, places 3rad in Program Files, creates a Start Menu shortcut, and offers an optional desktop shortcut. The installer can launch 3rad when setup finishes.
+The Inno Setup installer bundles the browser, SponsorBlock, uBlock Origin Lite, the .NET 10 Desktop Runtime installer, and the WebView2 Evergreen bootstrapper. It installs the prerequisites, places 3rad in Program Files, creates a Start Menu shortcut, and offers an optional desktop shortcut. Upgrades keep the same AppId and reuse the previous install directory/uninstall log, so Setup replaces the application files instead of creating a second installation. A running browser is offered for graceful closure before files are replaced. The browser profile is stored separately in `%LocalAppData%\\3rad`; the installer and uninstaller do not remove that profile.
 
 For local development:
 
@@ -43,7 +43,7 @@ GitHub Actions publishes `3rad-Setup.exe` and its SHA-256 checksum to every succ
 
 For automatic Release publishing, enable **Settings → Actions → General → Workflow permissions → Read and write permissions** in the repository. If organization policy prevents this, create a token with repository Contents read/write access and add it as the Actions secret `RELEASE_TOKEN`.
 
-## Appearance and themes
+## Visual design\n\nThe native shell uses the Windows 11 DWM Mica backdrop for the main window and transient Acrylic for settings and theme dialogs on Windows 11 22H2 or newer. Older Windows versions use an opaque theme fallback. The tab strip, toolbar, address field and settings cards use subdued translucent surfaces, soft borders and neutral accent colors. No always-running blur process or third-party visual framework is used.\n\n## Appearance and themes
 
 The built-in **Theme Store** contains nine local themes: Classic, Aurora, Cyberpunk, Deep Ocean, Sakura, Mint Condition, Sunset Drive, Lavender Dream, and Terminal Green. Themes preview the tab strip, toolbar, address field, surfaces, and accent colors before applying. No theme downloads, background services, or extra browser processes are needed.
 
