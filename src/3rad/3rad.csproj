@@ -8,8 +8,13 @@
     <AssemblyName>3rad</AssemblyName>
     <RootNamespace>ThreeRad</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>branding\3rad.ico</ApplicationIcon>
     <Platforms>x64</Platforms>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="branding\3rad-icon.png" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
