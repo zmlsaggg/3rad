@@ -3,9 +3,26 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
+        <SolidColorBrush x:Key="AppBackground" Color="#FFFFFFFF"/>
+        <SolidColorBrush x:Key="AppForeground" Color="#FF202124"/>
+        <SolidColorBrush x:Key="MutedForeground" Color="#FF68717D"/>
+        <SolidColorBrush x:Key="TabStripBackground" Color="#FFDEE3EA"/>
+        <SolidColorBrush x:Key="ToolbarBackground" Color="#FFF8F9FA"/>
+        <SolidColorBrush x:Key="AddressBackground" Color="#FFE9EDF2"/>
+        <SolidColorBrush x:Key="AddressBorder" Color="#FFE1E5EA"/>
+        <SolidColorBrush x:Key="AccentBrush" Color="#FF4285F4"/>
+        <SolidColorBrush x:Key="InactiveTabBackground" Color="#FFD5DBE4"/>
+        <SolidColorBrush x:Key="ActiveTabBackground" Color="#FFFFFFFF"/>
+        <SolidColorBrush x:Key="ToolbarButtonForeground" Color="#FF30343B"/>
+        <SolidColorBrush x:Key="ToolbarButtonHover" Color="#FFE3E7ED"/>
+        <SolidColorBrush x:Key="ToolbarButtonPressed" Color="#FFD4D9E1"/>
+        <SolidColorBrush x:Key="ToolbarButtonBackground" Color="#00000000"/>
+        <SolidColorBrush x:Key="ThemeCardBackground" Color="#FFFFFFFF"/>
+        <SolidColorBrush x:Key="ThemeCardBorder" Color="#FFD9E0E9"/>
+
         <Style x:Key="ToolbarButton" TargetType="Button">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="#30343B" />
+            <Setter Property="Background" Value="{DynamicResource ToolbarButtonBackground}" />
+            <Setter Property="Foreground" Value="{DynamicResource ToolbarButtonForeground}" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Padding" Value="10,7" />
             <Setter Property="FontSize" Value="15" />
@@ -19,10 +36,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Surface" Property="Background" Value="#E3E7ED" />
+                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource ToolbarButtonHover}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Surface" Property="Background" Value="#D4D9E1" />
+                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource ToolbarButtonPressed}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Foreground" Value="#A5ABB4" />
