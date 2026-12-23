@@ -711,7 +711,7 @@ public partial class MainWindow : Window
         StateChanged += (_, _) => UpdateWindowControls();
         UpdateWindowControls();
 
-        foreach (var button in new[] { NewTabButton, BackButton, ForwardButton, ReloadButton, ShieldButton, DownloadsButton, MenuButton })
+        foreach (var button in new[] { NewTabButton, BackButton, ForwardButton, ReloadButton, ShieldButton, DownloadsButton, UpdateButton, MenuButton })
             AttachButtonMicroAnimation(button);
 
         _memoryTimer.Tick += async (_, _) => await EvictInactiveTabsAsync();
