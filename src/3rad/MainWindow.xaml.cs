@@ -211,10 +211,27 @@ public partial class MainWindow : Window
             .results-head {
               display: flex;
               align-items: center;
+              flex-wrap: wrap;
               justify-content: space-between;
-              gap: 20px;
+              gap: 14px 20px;
               padding: 0 0 22px;
               border-bottom: 1px solid var(--stroke);
+            }
+            .result-search {
+              flex: 1 1 320px;
+              max-width: 430px;
+              height: 48px;
+              min-width: 250px;
+              padding: 4px 5px 4px 15px;
+              border-radius: 15px;
+              box-shadow: none;
+            }
+            .result-search .search-input { font-size: 13px; }
+            .result-search .submit-button {
+              width: 36px;
+              height: 36px;
+              border-radius: 11px;
+              font-size: 17px;
             }
             .results-head h2 {
               overflow-wrap: anywhere;
@@ -403,7 +420,12 @@ public partial class MainWindow : Window
                   <h2 id="query-title"></h2>
                   <p id="query-subtitle">Результаты из открытых источников</p>
                 </div>
-                <button class="web-button" id="web-search-results" type="button">Полный веб-поиск ↗</button>
+                <form class="search-form result-search" id="results-search-form">
+                  <input class="search-input" id="results-search-input" type="search"
+                         placeholder="Уточнить запрос…" aria-label="Уточнить запрос" autocomplete="off">
+                  <button class="submit-button" type="submit" aria-label="Искать">↗</button>
+                </form>
+                <button class="web-button" id="web-search-results" type="button">Весь интернет ↗</button>
               </div>
               <div class="result-columns">
                 <div id="primary-results"></div>
@@ -444,6 +466,7 @@ public partial class MainWindow : Window
                 hero.hidden = true;
                 results.hidden = false;
                 document.getElementById('query-title').textContent = query;
+                document.getElementById('results-search-input').value = query;
                 document.getElementById('query-subtitle').textContent = 'Ищем в быстрых ответах и энциклопедии…';
                 primary.replaceChildren();
                 side.replaceChildren();
@@ -593,6 +616,10 @@ public partial class MainWindow : Window
               form.addEventListener('submit', event => {
                 event.preventDefault();
                 requestSearch(input.value);
+              });
+              document.getElementById('results-search-form').addEventListener('submit', event => {
+                event.preventDefault();
+                requestSearch(document.getElementById('results-search-input').value);
               });
               document.getElementById('web-search-top').addEventListener('click', openWebSearch);
               document.getElementById('web-search-results').addEventListener('click', openWebSearch);
