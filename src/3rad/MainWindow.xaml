@@ -51,7 +51,7 @@
                     <Button x:Name="CloseButton" Width="46" Height="43" Content="×"
                             FontSize="18" ToolTip="Закрыть"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                            Style="{StaticResource ToolbarButton}" />
+                            Style="{StaticResource WindowCloseButton}" />
                 </StackPanel>
             </Grid>
         </Border>
