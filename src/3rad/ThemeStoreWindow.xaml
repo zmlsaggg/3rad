@@ -3,9 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Магазин тем 3rad" Width="940" Height="760" MinWidth="780" MinHeight="620"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
-        Background="{DynamicResource AppBackground}" Foreground="{DynamicResource AppForeground}"
+        Background="{DynamicResource WindowFallbackBackground}" Foreground="{DynamicResource AppForeground}"
         FontFamily="Segoe UI">
-    <Grid Margin="28">
+    <Grid Margin="28" Background="Transparent">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
