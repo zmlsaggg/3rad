@@ -5,6 +5,7 @@ namespace ThreeRad;
 
 internal sealed class BrowserSettings
 {
+    public string SearchEngine { get; set; } = "duckduckgo";
     public bool TrackingProtectionEnabled { get; set; } = true;
     public bool MemorySaverEnabled { get; set; } = true;
     public int MemorySaverIdleSeconds { get; set; } = 120;
