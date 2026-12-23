@@ -661,6 +661,7 @@ public partial class MainWindow : Window
     private readonly BrowserSettings _settings;
     private readonly List<BrowserTab> _tabs = new();
     private readonly DispatcherTimer _memoryTimer = new() { Interval = TimeSpan.FromSeconds(30) };
+    private readonly DispatcherTimer _updateCheckTimer = new() { Interval = TimeSpan.FromHours(6) };
     private CoreWebView2Environment? _environment;
     private BrowserTab? _activeTab;
     private bool _extensionsChecked;
@@ -690,7 +691,12 @@ public partial class MainWindow : Window
         ThemeService.Apply(_settings.ThemeId);
 
         Loaded += OnLoaded;
-        Closing += (_, _) => _settings.Save(SettingsPath);
+        Closing += (_, _) =>
+        {
+            _memoryTimer.Stop();
+            _updateCheckTimer.Stop();
+            _settings.Save(SettingsPath);
+        };
         PreviewKeyDown += OnPreviewKeyDown;
 
         NewTabButton.Click += async (_, _) => await CreateTabAsync(HomeUrl);
@@ -716,6 +722,8 @@ public partial class MainWindow : Window
 
         _memoryTimer.Tick += async (_, _) => await EvictInactiveTabsAsync();
         _memoryTimer.Start();
+        _updateCheckTimer.Tick += async (_, _) =>
+            await CheckForUpdatesAsync(force: false, showResult: false);
         UpdateProtectionButton();
     }
 
@@ -743,6 +751,7 @@ public partial class MainWindow : Window
             StartupMessage.Visibility = Visibility.Collapsed;
             await CreateTabAsync(HomeUrl);
             _ = CheckForUpdatesAsync(force: false, showResult: false);
+            _updateCheckTimer.Start();
         }
         catch (Exception ex)
         {
