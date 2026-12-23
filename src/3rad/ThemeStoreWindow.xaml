@@ -1,0 +1,56 @@
+<Window x:Class="ThreeRad.ThemeStoreWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Магазин тем 3rad" Width="940" Height="760" MinWidth="780" MinHeight="620"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
+        Background="{DynamicResource AppBackground}" Foreground="{DynamicResource AppForeground}"
+        FontFamily="Segoe UI">
+    <Grid Margin="28">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel LastChildFill="False" Margin="0,0,0,22">
+            <StackPanel DockPanel.Dock="Left">
+                <TextBlock Text="Магазин тем" FontSize="28" FontWeight="SemiBold"/>
+                <TextBlock Text="Переключай настроение браузера в один клик."
+                           Foreground="{DynamicResource MutedForeground}" FontSize="13" Margin="0,5,0,0"/>
+            </StackPanel>
+            <Border DockPanel.Dock="Right" Background="{DynamicResource AccentBrush}"
+                    CornerRadius="12" Padding="12,7" VerticalAlignment="Center">
+                <TextBlock Text="3RAD · APPEARANCE" Foreground="White"
+                           FontSize="10" FontWeight="Bold" />
+            </Border>
+        </DockPanel>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,16">
+            <TextBlock Text="ВСТРОЕННАЯ КОЛЛЕКЦИЯ" FontSize="11" FontWeight="Bold"
+                       Foreground="{DynamicResource MutedForeground}" VerticalAlignment="Center"/>
+            <TextBlock Text="   9 бесплатных тем · без загрузок и лишних процессов"
+                       FontSize="11" Foreground="{DynamicResource MutedForeground}"
+                       VerticalAlignment="Center"/>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <WrapPanel x:Name="ThemeCardsHost" />
+        </ScrollViewer>
+
+        <DockPanel Grid.Row="3" Margin="0,18,0,0" LastChildFill="False">
+            <TextBlock Text="Темы применяются ко всему интерфейсу. Сайты не изменяются."
+                       Foreground="{DynamicResource MutedForeground}"
+                       FontSize="12" VerticalAlignment="Center" DockPanel.Dock="Left"/>
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                <Button x:Name="CancelButton" Content="Закрыть" MinWidth="100" Height="40"
+                        Margin="0,0,10,0" Padding="16,5" Background="Transparent"
+                        Foreground="{DynamicResource AppForeground}"
+                        BorderBrush="{DynamicResource AddressBorder}" BorderThickness="1" Cursor="Hand"/>
+                <Button x:Name="ApplyButton" Content="Применить тему" MinWidth="140" Height="40"
+                        Padding="18,5" Background="{DynamicResource AccentBrush}"
+                        Foreground="White" BorderThickness="0" FontWeight="SemiBold" Cursor="Hand"/>
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>
