@@ -12,6 +12,8 @@ internal sealed class BrowserSettings
     public bool MemorySaverEnabled { get; set; } = true;
     public int MemorySaverIdleSeconds { get; set; } = 120;
     public DateTime LastUpdateCheckUtc { get; set; }
+    public string? AvailableUpdateVersion { get; set; }
+    public string? AvailableUpdateSha256 { get; set; }
 
     public static BrowserSettings Load(string path) =>
         EncryptedJsonStore.LoadOrMigrate(path, static () => new BrowserSettings());
