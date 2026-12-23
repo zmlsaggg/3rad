@@ -89,6 +89,7 @@ jobs:
         if: github.event_name != 'pull_request' && steps.current.outputs.is_current == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
           tag_name: v0.1.${{ github.run_number }}
           name: 3rad v0.1.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
