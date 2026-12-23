@@ -18,4 +18,6 @@ internal sealed class BrowserTab
     public TextBlock? HeaderText { get; set; }
     public DateTime LastActiveUtc { get; set; }
     public bool NeedsRestore { get; set; }
+    public CancellationTokenSource? SearchCancellation { get; set; }
+    public string? SearchRequestId { get; set; }
 }
