@@ -15,3 +15,7 @@ extensions/*/
 # Local browser data
 User Data/
 *.log
+
+# Generated from the uploaded brand artwork during build
+src/3rad/branding/3rad-icon.png
+src/3rad/branding/3rad.ico
