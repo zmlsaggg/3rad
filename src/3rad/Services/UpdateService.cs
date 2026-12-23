@@ -17,9 +17,6 @@ internal sealed class UpdateService
     private const string ManifestUrl =
         "https://github.com/zmlsaggg/3rad/releases/latest/download/3rad-update.json";
 
-    private const string SetupDownloadUrl =
-        "https://github.com/zmlsaggg/3rad/releases/latest/download/3rad-Setup.exe";
-
     private const long MaximumInstallerBytes = 250L * 1024 * 1024;
 
     private static readonly HttpClient Client = new(new SocketsHttpHandler
@@ -73,6 +70,7 @@ internal sealed class UpdateService
             !System.Version.TryParse(manifest.Version, out _) ||
             string.IsNullOrWhiteSpace(manifest.Tag) ||
             manifest.Tag != "v" + manifest.Version ||
+            string.IsNullOrWhiteSpace(manifest.Sha256) ||
             manifest.Sha256.Length != 64 ||
             !manifest.Sha256.All(Uri.IsHexDigit))
         {
@@ -98,7 +96,9 @@ internal sealed class UpdateService
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, SetupDownloadUrl);
+            var setupDownloadUrl =
+                $"https://github.com/zmlsaggg/3rad/releases/download/{manifest.Tag}/3rad-Setup.exe";
+            using var request = new HttpRequestMessage(HttpMethod.Get, setupDownloadUrl);
             request.Headers.UserAgent.ParseAdd("3rad-Updater/1.0");
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
 
@@ -168,5 +168,4 @@ internal sealed class UpdateService
         }
     }
 
-    public static string GetInstallerUrl() => SetupDownloadUrl;
 }
