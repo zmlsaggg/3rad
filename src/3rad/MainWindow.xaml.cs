@@ -157,7 +157,14 @@ public partial class MainWindow : Window
 
         _activeTab = tab;
         tab.LastActiveUtc = DateTime.UtcNow;
-        BrowserHost.Children.Clear();
+
+        // Keep initialized HwndHost controls in the same visual parent.
+        // Re-parenting WebView2 controls between tabs can invalidate their native HWND.
+        foreach (var child in BrowserHost.Children)
+        {
+            if (child is WebView2 inactiveView)
+                inactiveView.Visibility = Visibility.Collapsed;
+        }
 
         if (tab.View is null)
         {
@@ -176,18 +183,20 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
+                BrowserHost.Children.Remove(view);
+                view.Dispose();
                 tab.View = null;
-                BrowserHost.Children.Clear();
                 StartupMessage.Text = "Не удалось инициализировать вкладку: " + ex.Message;
                 StartupMessage.Visibility = Visibility.Visible;
                 return;
             }
         }
-        else
+        else if (!BrowserHost.Children.Contains(tab.View))
         {
             BrowserHost.Children.Add(tab.View);
         }
 
+        tab.View.Visibility = Visibility.Visible;
         StartupMessage.Visibility = Visibility.Collapsed;
         UpdateSelectedTabHeaders();
         AddressBox.Text = tab.Url;
