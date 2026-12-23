@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Настройки 3rad" Width="780" Height="650" MinWidth="700" MinHeight="560"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
-        Background="#F5F7FA" FontFamily="Segoe UI" Foreground="#202124">
+        Background="{DynamicResource AppBackground}" FontFamily="Segoe UI" Foreground="{DynamicResource AppForeground}">
     <Grid Margin="24">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -70,6 +70,24 @@
                             <ComboBoxItem Content="5 минут" Tag="300"/>
                             <ComboBoxItem Content="10 минут" Tag="600"/>
                         </ComboBox>
+                    </StackPanel>
+                </Border>
+
+                <Border Background="White" CornerRadius="12" Padding="20" Margin="0,0,0,14"
+                        BorderBrush="#E6EAF0" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="Внешний вид" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                        <TextBlock x:Name="ThemeNameText" Text="Classic" FontSize="13" FontWeight="SemiBold"
+                                   Margin="0,0,0,8"/>
+                        <Button x:Name="ThemeStoreButton" Content="Открыть магазин тем"
+                                Height="38" HorizontalAlignment="Left" Padding="16,5"
+                                Background="{DynamicResource AccentBrush}" Foreground="White"
+                                BorderThickness="0" FontWeight="SemiBold" Cursor="Hand"/>
+                        <CheckBox x:Name="AnimationsBox" Content="Лёгкие микроанимации интерфейса"
+                                  IsChecked="True" FontSize="13" Margin="0,14,0,3"/>
+                        <TextBlock Text="Анимации работают только при действиях — наведение, переключение и открытие вкладок. Постоянных эффектов нет."
+                                   Foreground="{DynamicResource MutedForeground}" FontSize="12"
+                                   TextWrapping="Wrap" Margin="24,0,0,0"/>
                     </StackPanel>
                 </Border>
 
