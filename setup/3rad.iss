@@ -4,7 +4,7 @@
 
 #define AppName "3rad"
 #define AppPublisher "zmlsaggg"
-#define BuildDir "artifacts\3rad"
+#define BuildDir "..\\artifacts\\3rad"
 
 [Setup]
 AppId={{F11471B9-25EA-4AE8-98D1-3A4D0B000001}
