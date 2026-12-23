@@ -7,7 +7,7 @@
 #define BuildDir "artifacts\3rad"
 
 [Setup]
-AppId={{F11471B9-25EA-4AE8-98D1-3RAD0B000001}
+AppId={{F11471B9-25EA-4AE8-98D1-3A4D0B000001}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
