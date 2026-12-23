@@ -120,18 +120,20 @@ begin
   if not DetectionCompleted then
   begin
     if IsWin64 then
-      SetRegView(64);
-    Result := ReadInstallDirFromRegistry(HKLM);
-    if Result = '' then
-      Result := ReadInstallDirFromRegistry(HKCU);
-
-    if (Result = '') and IsWin64 then
     begin
-      SetRegView(32);
+      Result := ReadInstallDirFromRegistry(HKLM64);
+      if Result = '' then
+        Result := ReadInstallDirFromRegistry(HKCU64);
+      if Result = '' then
+        Result := ReadInstallDirFromRegistry(HKLM32);
+      if Result = '' then
+        Result := ReadInstallDirFromRegistry(HKCU32);
+    end
+    else
+    begin
       Result := ReadInstallDirFromRegistry(HKLM);
       if Result = '' then
         Result := ReadInstallDirFromRegistry(HKCU);
-      SetRegView(64);
     end;
 
     if Result = '' then
@@ -193,20 +195,19 @@ function IsWebView2RuntimeInstalled: Boolean;
 begin
   Result := False;
 
-  { On 64-bit Windows the machine-wide WebView2 key is in the 32-bit registry view. }
+  { Check both registry views for machine-wide and per-user installations. }
   if IsWin64 then
-    SetRegView(32);
-  Result := IsWebView2RuntimeInstalledIn(HKLM) or IsWebView2RuntimeInstalledIn(HKCU);
-
-  { Check the other view too, because some machines have a per-user/runtime registration there. }
-  if (not Result) and IsWin64 then
   begin
-    SetRegView(64);
-    Result := IsWebView2RuntimeInstalledIn(HKLM) or IsWebView2RuntimeInstalledIn(HKCU);
-  end;
-
-  if IsWin64 then
-    SetRegView(64);
+    Result :=
+      IsWebView2RuntimeInstalledIn(HKLM32) or
+      IsWebView2RuntimeInstalledIn(HKCU32) or
+      IsWebView2RuntimeInstalledIn(HKLM64) or
+      IsWebView2RuntimeInstalledIn(HKCU64);
+  end
+  else
+    Result :=
+      IsWebView2RuntimeInstalledIn(HKLM) or
+      IsWebView2RuntimeInstalledIn(HKCU);
 end;
 
 procedure InitializeWizard;
