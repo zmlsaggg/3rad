@@ -606,7 +606,15 @@ public partial class MainWindow : Window
                 if (result.usedDuckDuckGo) {
                   const attribution = document.createElement('a');
                   attribution.href = 'https://duckduckgo.com/?q=' + encodeURIComponent(currentQuery);
-                  attribution.textContent = 'Results from DuckDuckGo';
+                  attribution.style.display = 'inline-flex';
+                  attribution.style.alignItems = 'center';
+                  attribution.style.gap = '6px';
+                  const duckLogo = document.createElement('img');
+                  duckLogo.src = 'https://duckduckgo.com/favicon.ico';
+                  duckLogo.alt = '';
+                  duckLogo.width = 15;
+                  duckLogo.height = 15;
+                  attribution.append(duckLogo, document.createTextNode('Results from DuckDuckGo'));
                   footer.append(attribution);
                 }
                 document.getElementById('query-subtitle').textContent =
