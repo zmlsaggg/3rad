@@ -16,6 +16,9 @@ public partial class SettingsWindow : Window
         TrackingProtectionBox.IsChecked = settings.TrackingProtectionEnabled;
         MemorySaverBox.IsChecked = settings.MemorySaverEnabled;
         MemoryIntervalBox.SelectedValue = settings.MemorySaverIdleSeconds.ToString();
+        MemoryIntervalBox.IsEnabled = MemorySaverBox.IsChecked == true;
+        MemorySaverBox.Checked += (_, _) => MemoryIntervalBox.IsEnabled = true;
+        MemorySaverBox.Unchecked += (_, _) => MemoryIntervalBox.IsEnabled = false;
 
         SaveButton.Click += (_, _) => SaveAndClose();
         CancelButton.Click += (_, _) =>
