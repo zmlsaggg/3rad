@@ -9,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shell;
+using System.Text.Json;
 using System.Windows.Threading;
 
 namespace ThreeRad;
@@ -23,110 +24,597 @@ public partial class MainWindow : Window
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <meta name="color-scheme" content="light dark">
-          <title>Новая вкладка</title>
+          <title>3rad</title>
           <style>
             :root {
               color-scheme: __COLOR_SCHEME__;
               --page: __PAGE__;
               --glow: __GLOW__;
               --surface: __SURFACE__;
+              --surface-strong: __SURFACE_STRONG__;
               --text: __TEXT__;
               --muted: __MUTED__;
               --stroke: __STROKE__;
               --accent: __ACCENT__;
+              --accent-soft: __ACCENT_SOFT__;
+              --shadow: 0 18px 54px rgba(27, 38, 51, .10);
             }
             * { box-sizing: border-box; }
-            html, body { width: 100%; height: 100%; }
+            html, body { min-height: 100%; margin: 0; }
             body {
-              margin: 0;
-              display: grid;
-              place-items: center;
-              overflow: hidden;
+              min-height: 100vh;
               color: var(--text);
               font-family: "Segoe UI", Arial, sans-serif;
-              background: radial-gradient(ellipse at 50% 30%, var(--glow), var(--page) 72%);
+              background:
+                radial-gradient(ellipse at 50% 8%, var(--glow), transparent 56%),
+                var(--page);
+              background-attachment: fixed;
             }
-            main {
-              width: min(680px, calc(100vw - 40px));
-              transform: translateY(-4vh);
+            button, input { font: inherit; }
+            button { cursor: pointer; }
+            .shell {
+              width: min(1120px, calc(100vw - 56px));
+              min-height: 100vh;
+              margin: 0 auto;
+              padding: 28px 0 34px;
             }
-            .brand {
-              margin: 0 0 34px;
-              text-align: center;
-              font-size: 46px;
-              line-height: 1;
-              font-weight: 650;
-              letter-spacing: -2.8px;
+            .topbar {
+              height: 48px;
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              margin-bottom: 5vh;
+            }
+            .identity {
+              display: inline-flex;
+              align-items: center;
+              gap: 10px;
+              color: var(--text);
+              font-size: 19px;
+              font-weight: 720;
+              letter-spacing: -.7px;
               user-select: none;
             }
-            form {
-              height: 58px;
+            .identity img {
+              width: 34px;
+              height: 34px;
+              object-fit: contain;
+              border-radius: 11px;
+            }
+            .identity .wordmark { line-height: 1; }
+            .identity .search-tag {
+              margin-left: 1px;
+              padding: 5px 8px;
+              border: 1px solid var(--stroke);
+              border-radius: 8px;
+              color: var(--muted);
+              font-size: 9px;
+              font-weight: 700;
+              letter-spacing: 1.1px;
+            }
+            .top-actions {
               display: flex;
               align-items: center;
               gap: 10px;
-              padding: 6px 7px 6px 20px;
-              border: 1px solid var(--stroke);
-              border-radius: 19px;
-              background: var(--surface);
-              box-shadow: 0 12px 36px rgba(30, 42, 58, .08), inset 0 1px rgba(255,255,255,.42);
-              backdrop-filter: blur(18px);
-              transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
             }
-            form:focus-within {
-              border-color: color-mix(in srgb, var(--accent) 46%, var(--stroke));
-              box-shadow: 0 14px 40px rgba(30, 42, 58, .11), 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
+            .privacy-note {
+              color: var(--muted);
+              font-size: 11px;
+            }
+            .web-button {
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              gap: 8px;
+              min-height: 38px;
+              padding: 0 14px;
+              border: 1px solid var(--stroke);
+              border-radius: 12px;
+              color: var(--text);
+              background: var(--surface);
+              transition: background .16s ease, transform .16s ease, border-color .16s ease;
+              backdrop-filter: blur(16px);
+            }
+            .web-button:hover {
+              background: var(--surface-strong);
+              border-color: color-mix(in srgb, var(--accent) 35%, var(--stroke));
               transform: translateY(-1px);
             }
-            input {
+            .hero {
+              width: min(740px, 100%);
+              margin: 0 auto;
+              padding: 2vh 0 8vh;
+              text-align: center;
+              transition: padding .2s ease;
+            }
+            .hero-mark {
+              display: flex;
+              justify-content: center;
+              margin-bottom: 17px;
+            }
+            .hero-mark img {
+              width: 82px;
+              height: 82px;
+              object-fit: contain;
+              filter: drop-shadow(0 10px 24px rgba(30, 42, 58, .12));
+            }
+            .hero h1 {
+              margin: 0;
+              font-size: clamp(42px, 5vw, 58px);
+              line-height: 1;
+              font-weight: 730;
+              letter-spacing: -3.4px;
+            }
+            .tagline {
+              margin: 13px 0 29px;
+              color: var(--muted);
+              font-size: 14px;
+            }
+            .search-form {
+              height: 66px;
+              display: flex;
+              align-items: center;
+              gap: 12px;
+              padding: 7px 8px 7px 23px;
+              border: 1px solid var(--stroke);
+              border-radius: 21px;
+              background: var(--surface);
+              box-shadow: var(--shadow), inset 0 1px rgba(255,255,255,.32);
+              backdrop-filter: blur(22px);
+              transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+            }
+            .search-form:focus-within {
+              border-color: color-mix(in srgb, var(--accent) 48%, var(--stroke));
+              box-shadow: var(--shadow), 0 0 0 4px var(--accent-soft);
+              transform: translateY(-1px);
+            }
+            .search-symbol {
+              flex: 0 0 auto;
+              color: var(--muted);
+              font-size: 22px;
+            }
+            .search-input {
               min-width: 0;
               flex: 1;
               border: 0;
               outline: 0;
-              background: transparent;
               color: var(--text);
-              font: inherit;
+              background: transparent;
               font-size: 16px;
             }
-            input::placeholder { color: var(--muted); opacity: 1; }
-            button {
-              width: 44px;
-              height: 44px;
+            .search-input::placeholder { color: var(--muted); opacity: .9; }
+            .submit-button {
+              width: 50px;
+              height: 50px;
+              flex: 0 0 auto;
               border: 0;
-              border-radius: 14px;
-              background: var(--accent);
+              border-radius: 16px;
               color: white;
-              font: inherit;
+              background: var(--accent);
               font-size: 22px;
-              cursor: pointer;
+              box-shadow: 0 6px 16px var(--accent-soft);
               transition: filter .14s ease, transform .14s ease;
             }
-            button:hover { filter: brightness(1.07); transform: translateY(-1px); }
-            button:active { transform: scale(.97); }
-            .hint {
-              margin-top: 18px;
+            .submit-button:hover { filter: brightness(1.08); transform: translateY(-1px); }
+            .submit-button:active { transform: scale(.97); }
+            .hero-hint {
+              margin-top: 17px;
               color: var(--muted);
-              text-align: center;
               font-size: 12px;
-              letter-spacing: .15px;
+            }
+            .hero-hint strong { color: var(--text); font-weight: 600; }
+            .results {
+              width: min(940px, 100%);
+              margin: 0 auto;
+            }
+            .results[hidden], .hero[hidden] { display: none; }
+            .results-head {
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              gap: 20px;
+              padding: 0 0 22px;
+              border-bottom: 1px solid var(--stroke);
+            }
+            .results-head h2 {
+              overflow-wrap: anywhere;
+              margin: 0;
+              font-size: 23px;
+              font-weight: 650;
+              letter-spacing: -.65px;
+            }
+            .results-head p {
+              margin: 7px 0 0;
+              color: var(--muted);
+              font-size: 12px;
+            }
+            .result-columns {
+              display: grid;
+              grid-template-columns: minmax(0, 1fr) 290px;
+              gap: 24px;
+              align-items: start;
+              padding-top: 22px;
+            }
+            .result-section { margin: 0 0 26px; }
+            .section-title {
+              display: flex;
+              align-items: center;
+              gap: 8px;
+              margin: 0 0 12px;
+              color: var(--muted);
+              font-size: 11px;
+              font-weight: 750;
+              letter-spacing: .75px;
+              text-transform: uppercase;
+            }
+            .section-dot {
+              width: 7px;
+              height: 7px;
+              border-radius: 50%;
+              background: var(--accent);
+            }
+            .answer-card, .result-card, .empty-card {
+              display: block;
+              padding: 17px 18px;
+              border: 1px solid var(--stroke);
+              border-radius: 16px;
+              color: var(--text);
+              background: var(--surface);
+              box-shadow: 0 8px 24px rgba(25, 38, 54, .045);
+              text-decoration: none;
+              backdrop-filter: blur(14px);
+            }
+            .answer-card { border-color: color-mix(in srgb, var(--accent) 23%, var(--stroke)); }
+            .answer-title {
+              margin: 0 0 9px;
+              font-size: 17px;
+              font-weight: 650;
+            }
+            .answer-text {
+              margin: 0;
+              font-size: 14px;
+              line-height: 1.7;
+              white-space: pre-wrap;
+            }
+            .source-line {
+              margin-top: 13px;
+              color: var(--muted);
+              font-size: 11px;
+            }
+            .source-line a {
+              color: var(--accent);
+              text-decoration: none;
+            }
+            .source-line a:hover { text-decoration: underline; }
+            .result-list { display: grid; gap: 10px; }
+            .result-card {
+              padding: 14px 16px;
+              transition: transform .14s ease, border-color .14s ease, background .14s ease;
+            }
+            .result-card:hover {
+              transform: translateY(-1px);
+              border-color: color-mix(in srgb, var(--accent) 38%, var(--stroke));
+              background: var(--surface-strong);
+            }
+            .result-source {
+              margin: 0 0 5px;
+              color: var(--muted);
+              font-size: 10px;
+              font-weight: 650;
+              letter-spacing: .3px;
+            }
+            .result-title {
+              margin: 0;
+              color: var(--accent);
+              font-size: 15px;
+              font-weight: 650;
+              line-height: 1.45;
+            }
+            .result-snippet {
+              margin: 6px 0 0;
+              color: var(--muted);
+              font-size: 12px;
+              line-height: 1.55;
+            }
+            .empty-card {
+              color: var(--muted);
+              font-size: 13px;
+              line-height: 1.6;
+            }
+            .result-footer {
+              display: flex;
+              flex-wrap: wrap;
+              justify-content: space-between;
+              gap: 10px;
+              padding: 16px 0 0;
+              border-top: 1px solid var(--stroke);
+              color: var(--muted);
+              font-size: 10px;
+            }
+            .result-footer a { color: var(--muted); text-decoration: none; }
+            .result-footer a:hover { color: var(--accent); text-decoration: underline; }
+            .loading {
+              display: flex;
+              align-items: center;
+              gap: 10px;
+              padding: 18px;
+              border: 1px solid var(--stroke);
+              border-radius: 15px;
+              color: var(--muted);
+              background: var(--surface);
+              font-size: 13px;
+            }
+            .spinner {
+              width: 15px;
+              height: 15px;
+              border: 2px solid var(--stroke);
+              border-top-color: var(--accent);
+              border-radius: 50%;
+              animation: spin .75s linear infinite;
+            }
+            @keyframes spin { to { transform: rotate(360deg); } }
+            @media (max-width: 720px) {
+              .shell { width: calc(100vw - 32px); padding-top: 17px; }
+              .topbar { margin-bottom: 7vh; }
+              .privacy-note { display: none; }
+              .result-columns { grid-template-columns: 1fr; gap: 0; }
+              .results-head { align-items: flex-start; }
+              .results-head h2 { font-size: 18px; }
+              .web-button { min-height: 35px; padding: 0 10px; font-size: 11px; }
+              .hero-mark img { width: 70px; height: 70px; }
             }
             @media (prefers-reduced-motion: reduce) {
-              *, *::before, *::after { transition: none !important; }
+              *, *::before, *::after { animation: none !important; transition: none !important; }
             }
           </style>
         </head>
         <body>
-          <main>
-            <div class="brand">3rad</div>
-            <form action="__SEARCH_ACTION__" method="get">
-              <input name="q" type="search" placeholder="Поиск в интернете" aria-label="Поиск в интернете"
-                     autocomplete="off" autofocus>
-              <button type="submit" aria-label="Найти">↗</button>
-            </form>
-            <div class="hint">Введите запрос здесь или используйте адресную строку</div>
-          </main>
+          <div class="shell">
+            <header class="topbar">
+              <div class="identity">
+                <img src="__LOGO_DATA_URI__" alt="" onerror="this.style.display='none'">
+                <span class="wordmark">3rad</span>
+                <span class="search-tag">SEARCH</span>
+              </div>
+              <div class="top-actions">
+                <span class="privacy-note">Поиск выполняется с вашего устройства</span>
+                <button class="web-button" id="web-search-top" type="button">Весь интернет <span>↗</span></button>
+              </div>
+            </header>
+
+            <section class="hero" id="hero">
+              <div class="hero-mark">
+                <img src="__LOGO_DATA_URI__" alt="3rad" onerror="this.style.display='none'">
+              </div>
+              <h1>3rad</h1>
+              <p class="tagline">Поиск без лишнего. В вашем браузере.</p>
+              <form class="search-form" id="search-form">
+                <span class="search-symbol">⌕</span>
+                <input class="search-input" id="search-input" type="search"
+                       placeholder="Что хотите найти?" aria-label="Поиск" autocomplete="off" autofocus>
+                <button class="submit-button" type="submit" aria-label="Искать">↗</button>
+              </form>
+              <div class="hero-hint">Быстрые ответы и энциклопедия внутри <strong>3rad</strong>. Полный веб-поиск — по кнопке.</div>
+            </section>
+
+            <section class="results" id="results" hidden>
+              <div class="results-head">
+                <div>
+                  <h2 id="query-title"></h2>
+                  <p id="query-subtitle">Результаты из открытых источников</p>
+                </div>
+                <button class="web-button" id="web-search-results" type="button">Полный веб-поиск ↗</button>
+              </div>
+              <div class="result-columns">
+                <div id="primary-results"></div>
+                <aside id="side-results"></aside>
+              </div>
+              <footer class="result-footer" id="result-footer"></footer>
+            </section>
+          </div>
+
+          <script>
+            (() => {
+              const initialQuery = __INITIAL_QUERY__;
+              const host = window.chrome && window.chrome.webview;
+              const input = document.getElementById('search-input');
+              const form = document.getElementById('search-form');
+              const hero = document.getElementById('hero');
+              const results = document.getElementById('results');
+              const primary = document.getElementById('primary-results');
+              const side = document.getElementById('side-results');
+              const footer = document.getElementById('result-footer');
+              let currentQuery = '';
+              let activeRequestId = null;
+
+              function send(type, query) {
+                if (host) {
+                  host.postMessage({ type, query, requestId: activeRequestId });
+                }
+              }
+
+              function requestSearch(value) {
+                const query = String(value || '').trim();
+                if (!query) return;
+                currentQuery = query;
+                input.value = query;
+                activeRequestId = (window.crypto && crypto.randomUUID)
+                  ? crypto.randomUUID()
+                  : String(Date.now()) + '-' + Math.random().toString(16).slice(2);
+                hero.hidden = true;
+                results.hidden = false;
+                document.getElementById('query-title').textContent = query;
+                document.getElementById('query-subtitle').textContent = 'Ищем в быстрых ответах и энциклопедии…';
+                primary.replaceChildren();
+                side.replaceChildren();
+                footer.replaceChildren();
+                const loading = document.createElement('div');
+                loading.className = 'loading';
+                const spinner = document.createElement('span');
+                spinner.className = 'spinner';
+                const label = document.createElement('span');
+                label.textContent = 'Получаем результаты напрямую с источников…';
+                loading.append(spinner, label);
+                primary.append(loading);
+                send('search', query);
+              }
+
+              function openWebSearch() {
+                if (currentQuery) send('openWebSearch', currentQuery);
+                else input.focus();
+              }
+
+              function safeUrl(value) {
+                try {
+                  const parsed = new URL(value);
+                  return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+                } catch {
+                  return false;
+                }
+              }
+
+              function addSection(parent, label, dot = true) {
+                const section = document.createElement('section');
+                section.className = 'result-section';
+                const heading = document.createElement('h3');
+                heading.className = 'section-title';
+                if (dot) {
+                  const marker = document.createElement('span');
+                  marker.className = 'section-dot';
+                  heading.append(marker);
+                }
+                const text = document.createElement('span');
+                text.textContent = label;
+                heading.append(text);
+                section.append(heading);
+                parent.append(section);
+                return section;
+              }
+
+              function addCard(parent, item) {
+                if (!item || !item.title || !safeUrl(item.url)) return;
+                const anchor = document.createElement('a');
+                anchor.className = 'result-card';
+                anchor.href = item.url;
+                const source = document.createElement('div');
+                source.className = 'result-source';
+                source.textContent = item.source || 'Источник';
+                const title = document.createElement('h4');
+                title.className = 'result-title';
+                title.textContent = item.title;
+                const snippet = document.createElement('p');
+                snippet.className = 'result-snippet';
+                snippet.textContent = item.snippet || '';
+                anchor.append(source, title);
+                if (item.snippet) anchor.append(snippet);
+                parent.append(anchor);
+              }
+
+              function renderResponse(data) {
+                if (!data || data.requestId !== activeRequestId || data.type !== 'searchResults') return;
+                const result = data.result || {};
+                primary.replaceChildren();
+                side.replaceChildren();
+                footer.replaceChildren();
+                let hasResults = false;
+
+                if (result.answerText) {
+                  const section = addSection(primary, 'Мгновенный ответ');
+                  const card = document.createElement('article');
+                  card.className = 'answer-card';
+                  const title = document.createElement('h3');
+                  title.className = 'answer-title';
+                  title.textContent = result.answerTitle || currentQuery;
+                  const text = document.createElement('p');
+                  text.className = 'answer-text';
+                  text.textContent = result.answerText;
+                  card.append(title, text);
+                  if (result.answerSource) {
+                    const source = document.createElement('div');
+                    source.className = 'source-line';
+                    source.append(document.createTextNode('Источник: '));
+                    if (safeUrl(result.answerUrl)) {
+                      const link = document.createElement('a');
+                      link.href = result.answerUrl;
+                      link.textContent = result.answerSource;
+                      source.append(link);
+                    } else {
+                      source.append(document.createTextNode(result.answerSource));
+                    }
+                    card.append(source);
+                  }
+                  section.append(card);
+                  hasResults = true;
+                }
+
+                const wiki = Array.isArray(result.encyclopediaResults) ? result.encyclopediaResults : [];
+                if (wiki.length) {
+                  const section = addSection(primary, 'Энциклопедия');
+                  const list = document.createElement('div');
+                  list.className = 'result-list';
+                  wiki.forEach(item => addCard(list, item));
+                  section.append(list);
+                  hasResults = true;
+                }
+
+                const related = Array.isArray(result.relatedTopics) ? result.relatedTopics : [];
+                if (related.length) {
+                  const section = addSection(side, 'Связанные темы');
+                  const list = document.createElement('div');
+                  list.className = 'result-list';
+                  related.forEach(item => addCard(list, item));
+                  section.append(list);
+                  hasResults = true;
+                }
+
+                if (!hasResults) {
+                  const empty = document.createElement('div');
+                  empty.className = 'empty-card';
+                  empty.textContent = 'В быстрых ответах и энциклопедии ничего не нашлось. Откройте полный веб-поиск — там доступна общая выдача по всему интернету.';
+                  primary.append(empty);
+                }
+
+                const note = document.createElement('span');
+                note.textContent = result.usedDuckDuckGo
+                  ? 'Мгновенные ответы и связанные темы предоставлены DuckDuckGo; ссылки на исходные материалы указаны рядом.'
+                  : 'Энциклопедические материалы предоставлены Wikipedia.';
+                footer.append(note);
+
+                if (result.usedDuckDuckGo) {
+                  const attribution = document.createElement('a');
+                  attribution.href = 'https://duckduckgo.com/?q=' + encodeURIComponent(currentQuery);
+                  attribution.textContent = 'Results from DuckDuckGo';
+                  footer.append(attribution);
+                }
+                document.getElementById('query-subtitle').textContent =
+                  hasResults ? 'Быстрые ответы и проверяемые источники' : 'Внутренние источники не вернули результатов';
+              }
+
+              form.addEventListener('submit', event => {
+                event.preventDefault();
+                requestSearch(input.value);
+              });
+              document.getElementById('web-search-top').addEventListener('click', openWebSearch);
+              document.getElementById('web-search-results').addEventListener('click', openWebSearch);
+
+              if (host) {
+                host.addEventListener('message', event => renderResponse(event.data));
+              }
+
+              if (initialQuery) {
+                requestSearch(initialQuery);
+              } else {
+                input.focus();
+              }
+            })();
+          </script>
         </body>
         </html>
         """;
+
+
+    private readonly SearchService _searchService = new();
+    private string? _brandLogoDataUri;
 
     private string HomeUrl => NewTabUrl;
     private readonly string _dataRoot = Path.Combine(
