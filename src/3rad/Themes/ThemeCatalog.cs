@@ -10,67 +10,67 @@ internal static class ThemeCatalog
     public static IReadOnlyList<BrowserTheme> All { get; } = new[]
     {
         new BrowserTheme(
-            "chrome", "Classic", "Чистый светлый интерфейс в стиле Chrome.",
-            C("#FFFFFFFF"), C("#DEE3EA"), C("#F8F9FA"), C("#E9EDF2"),
-            C("#202124"), C("#68717D"), C("#4285F4"), C("#D9E0E9"),
-            C("#E3E7ED"), C("#D4D9E1"), C("#D5DBE4"),
-            C("#EAF2FF"), C("#DDE8FF")),
+            "chrome", "Classic", "Сдержанный светлый интерфейс с мягким стеклом.",
+            C("#FFF1F3F5"), C("#C8E1E5EA"), C("#C9F0F2F4"), C("#BFE6EAF0"),
+            C("#FF25303A"), C("#FF687580"), C("#FF8295A8"), C("#68FFFFFF"),
+            C("#50FFFFFF"), C("#70C9D0D8"), C("#A8D9DEE4"),
+            C("#FFDDE3E8"), C("#FFF2F4F6")),
 
         new BrowserTheme(
-            "aurora", "Aurora", "Северное сияние: фиолетовый и бирюзовый.",
-            C("#111526"), C("#171D34"), C("#1B2340"), C("#252D4B"),
-            C("#F2F5FF"), C("#A7B2D3"), C("#72E6D1"), C("#354162"),
-            C("#303B60"), C("#3A4770"), C("#252E4C"),
-            C("#6E66C9"), C("#35B8B1")),
+            "aurora", "Aurora", "Холодный сланец с приглушённым шалфейным акцентом.",
+            C("#FF1E2832"), C("#C51F2B35"), C("#CB26333D"), C("#B832414B"),
+            C("#FFF0F3F5"), C("#FFAAB5BD"), C("#FF9DB8B0"), C("#55FFFFFF"),
+            C("#24FFFFFF"), C("#4699A9A7"), C("#A0273540"),
+            C("#FF34434D"), C("#FF1F3038")),
 
         new BrowserTheme(
-            "cyberpunk", "Cyberpunk", "Неоновые розовые акценты на тёмном фоне.",
-            C("#15111F"), C("#21182D"), C("#261B34"), C("#33213F"),
-            C("#FFF2FB"), C("#C0A7C9"), C("#FF4FA3"), C("#4E3158"),
-            C("#432445"), C("#573052"), C("#33233F"),
-            C("#FF3C9C"), C("#6D4BFF")),
+            "cyberpunk", "Cyberpunk", "Пыльная слива и графит вместо неонового свечения.",
+            C("#FF29242C"), C("#C52E2832"), C("#CB342E38"), C("#B8443C48"),
+            C("#FFF4EFF3"), C("#FFB9AEB9"), C("#FFB28FA4"), C("#55FFFFFF"),
+            C("#24FFFFFF"), C("#46B28FA4"), C("#A03A3440"),
+            C("#FF554A57"), C("#FF302B35")),
 
         new BrowserTheme(
-            "ocean", "Deep Ocean", "Глубокий синий, холодный голубой и спокойствие.",
-            C("#0D1B2A"), C("#13263A"), C("#18314A"), C("#203D59"),
-            C("#ECF7FF"), C("#A6C0D6"), C("#53C7F5"), C("#2D4D68"),
-            C("#294D6B"), C("#355D7D"), C("#203B55"),
-            C("#146B9A"), C("#49C5E8")),
+            "ocean", "Deep Ocean", "Спокойный сине-серый с холодным стеклянным тоном.",
+            C("#FF1D2B35"), C("#C5223340"), C("#CB293C49"), C("#B83B4F5D"),
+            C("#FFF0F5F7"), C("#FFACBBC3"), C("#FF8EADB6"), C("#55FFFFFF"),
+            C("#24FFFFFF"), C("#468EADB6"), C("#A02B3E4A"),
+            C("#FF3B5561"), C("#FF263B46")),
 
         new BrowserTheme(
-            "sakura", "Sakura", "Мягкий розовый с ярким малиновым акцентом.",
-            C("#FFF7FA"), C("#F8E7EF"), C("#FFF0F5"), C("#F8E2EC"),
-            C("#382331"), C("#8F6F81"), C("#E84D91"), C("#EBCAD8"),
-            C("#F5DCE7"), C("#EED0DE"), C("#F1DCE6"),
-            C("#F8B5D0"), C("#E8A4C8")),
+            "sakura", "Sakura", "Пудровый розовый и спокойная розово-серая палитра.",
+            C("#FFF3ECEF"), C("#CBE6DCE2"), C("#D0F7EFF2"), C("#C8E9DDE4"),
+            C("#FF3B3037"), C("#FF887983"), C("#FFB4879A"), C("#78FFFFFF"),
+            C("#58FFFFFF"), C("#70D5BFC9"), C("#B8E8DCE2"),
+            C("#FFE8D8E0"), C("#FFF4EDEF")),
 
         new BrowserTheme(
-            "mint", "Mint Condition", "Мятный акцент и графитовый интерфейс.",
-            C("#111A19"), C("#1B2926"), C("#20312D"), C("#2A3D38"),
-            C("#F0FFF9"), C("#A5C6B9"), C("#63E6BE"), C("#38554C"),
-            C("#304A42"), C("#3D5D51"), C("#263A34"),
-            C("#176A56"), C("#74E6B9")),
+            "mint", "Mint Condition", "Тёмный хвойный оттенок с мягким шалфейным акцентом.",
+            C("#FF202B28"), C("#C524312D"), C("#CB2A3833"), C("#B83A4943"),
+            C("#FFEEF4F0"), C("#FFA9B9B0"), C("#FF91B2A2"), C("#55FFFFFF"),
+            C("#24FFFFFF"), C("#4691B2A2"), C("#A02D3C36"),
+            C("#FF3D5149"), C("#FF25342F")),
 
         new BrowserTheme(
-            "sunset", "Sunset Drive", "Тёплый оранжевый и коралловый градиент.",
-            C("#201612"), C("#2D201A"), C("#38251D"), C("#493026"),
-            C("#FFF4EA"), C("#D2B6A1"), C("#FF9A5C"), C("#614235"),
-            C("#563B2E"), C("#694A38"), C("#422B22"),
-            C("#FF774D"), C("#E9B15C")),
+            "sunset", "Sunset Drive", "Тёплый дымчатый коричневый и выцветшая терракота.",
+            C("#FF302822"), C("#C5372D26"), C("#CB40352D"), C("#B8504339"),
+            C("#FFF5EFE9"), C("#FFC4B5A8"), C("#FFBD927B"), C("#55FFFFFF"),
+            C("#24FFFFFF"), C("#46BD927B"), C("#A0443830"),
+            C("#FF59483C"), C("#FF382E27")),
 
         new BrowserTheme(
-            "lavender", "Lavender Dream", "Светлая сирень с прохладным фиолетовым.",
-            C("#FAF8FF"), C("#EAE5F7"), C("#F4F0FC"), C("#EDE7F7"),
-            C("#2C2540"), C("#7D7396"), C("#916BDF"), C("#D7CEE9"),
-            C("#E6DDF5"), C("#DCD1EF"), C("#E5DDF1"),
-            C("#BBA4EE"), C("#E6BDEB")),
+            "lavender", "Lavender Dream", "Светлый лавандово-серый без ярких фиолетовых вспышек.",
+            C("#FFF0EFF4"), C("#CBE3E0E9"), C("#D0F2F0F5"), C("#C8E4E1EA"),
+            C("#FF302D39"), C("#FF7E798B"), C("#FF9990B0"), C("#78FFFFFF"),
+            C("#58FFFFFF"), C("#709B93B1"), C("#B8E2DFE8"),
+            C("#FFE1DDE9"), C("#FFF1EFF5")),
 
         new BrowserTheme(
-            "matrix", "Terminal Green", "Тёмный терминал с кислотно-зелёной подсветкой.",
-            C("#0D120E"), C("#131D15"), C("#19251B"), C("#202F23"),
-            C("#E8FFE9"), C("#9EB7A1"), C("#9CFF57"), C("#314B35"),
-            C("#293E2C"), C("#36503A"), C("#1F3022"),
-            C("#1D6A32"), C("#91E84B"))
+            "matrix", "Terminal Green", "Глубокий графит с естественным оливково-зелёным.",
+            C("#FF242B25"), C("#C52B342C"), C("#CB333D34"), C("#B8434D43"),
+            C("#FFF0F3EC"), C("#FFABB5A7"), C("#FF9EAD91"), C("#55FFFFFF"),
+            C("#24FFFFFF"), C("#469EAD91"), C("#A0343F35"),
+            C("#FF485345"), C("#FF29332B"))
     };
 
     public static BrowserTheme Get(string? id) =>
