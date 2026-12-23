@@ -65,7 +65,9 @@ public partial class MainWindow : Window
             {
                 AreBrowserExtensionsEnabled = true,
                 EnableTrackingPrevention = true,
-                Language = "ru-RU"
+                Language = "ru-RU",
+                // Keep legacy TLS 1.0/1.1 connections disabled while allowing TLS 1.2 and 1.3.
+                AdditionalBrowserArguments = "--ssl-version-min=tls1.2"
             };
 
             _environment = await CoreWebView2Environment.CreateAsync(
@@ -222,6 +224,27 @@ public partial class MainWindow : Window
 
         core.NavigationStarting += (_, args) =>
         {
+            if (_settings.HttpsOnlyEnabled &&
+                Uri.TryCreate(args.Uri, UriKind.Absolute, out var navigationUri) &&
+                navigationUri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+            {
+                // Cancel the insecure request before navigating to the TLS equivalent.
+                // This also applies to redirects because WebView2 raises NavigationStarting for them.
+                args.Cancel = true;
+                var secureUri = new UriBuilder(navigationUri)
+                {
+                    Scheme = Uri.UriSchemeHttps,
+                    Port = -1
+                }.Uri;
+
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (_tabs.Contains(tab) && tab.View == view)
+                        core.Navigate(secureUri.AbsoluteUri);
+                }));
+                return;
+            }
+
             tab.Url = args.Uri;
             if (_activeTab == tab)
                 AddressBox.Text = tab.Url;
