@@ -38,7 +38,7 @@ internal static class BrowserCrypto
             HashBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
 
         var hash = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
-        return Convert.ToHexStringLower(hash);
+        return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
     public static async Task<string> HashPasswordArgon2idAsync(
