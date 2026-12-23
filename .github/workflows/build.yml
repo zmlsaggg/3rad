@@ -38,7 +38,7 @@ jobs:
         run: dotnet restore ./src/3rad/3rad.csproj
 
       - name: Publish win-x64
-        run: dotnet publish ./src/3rad/3rad.csproj -c Release -r win-x64 --self-contained false -o ./artifacts/3rad
+        run: dotnet publish ./src/3rad/3rad.csproj -c Release -r win-x64 --self-contained false -p:Version=0.1.${{ github.run_number }} -o ./artifacts/3rad
 
       - name: Download runtime installers
         shell: pwsh
@@ -62,6 +62,13 @@ jobs:
           if (-not (Test-Path $installer)) { throw "Installer was not created: $installer" }
           $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
           "$hash  3rad-Setup.exe" | Out-File -FilePath "./artifacts/3rad-Setup.exe.sha256" -Encoding ascii
+          $version = "0.1.$env:GITHUB_RUN_NUMBER"
+          $manifest = [ordered]@{
+            version = $version
+            tag = "v$version"
+            sha256 = $hash
+          } | ConvertTo-Json -Compress
+          Set-Content -Path "./artifacts/3rad-update.json" -Value $manifest -Encoding utf8NoBOM
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
@@ -70,6 +77,7 @@ jobs:
           path: |
             ./artifacts/3rad-Setup.exe
             ./artifacts/3rad-Setup.exe.sha256
+            ./artifacts/3rad-update.json
           if-no-files-found: error
           retention-days: 14
 
@@ -105,3 +113,4 @@ jobs:
           files: |
             ./artifacts/3rad-Setup.exe
             ./artifacts/3rad-Setup.exe.sha256
+            ./artifacts/3rad-update.json
