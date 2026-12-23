@@ -12,6 +12,13 @@ public partial class SettingsWindow : Window
     private readonly Action _applyAppearance;
     private string _selectedThemeId;
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        if (!WindowBackdrop.TryApply(this, ThemeService.IsDark(_settings.ThemeId), transient: true))
+            Background = (Brush)Application.Current.Resources["WindowFallbackBackground"];
+    }
+
     internal SettingsWindow(BrowserSettings settings, Action applyAppearance)
     {
         InitializeComponent();
