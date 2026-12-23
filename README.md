@@ -26,7 +26,7 @@ The memory saver trades page state (for example, an unsent form) for lower memor
 
 End users need only Windows 10/11 and the single `3rad-Setup.exe` file from GitHub Releases. No ZIP extraction or manual runtime installation is required.
 
-The Inno Setup installer bundles the browser, SponsorBlock, uBlock Origin Lite, the .NET 10 Desktop Runtime installer, and the WebView2 Evergreen bootstrapper. It installs the prerequisites, places 3rad in Program Files, creates a Start Menu shortcut, and offers an optional desktop shortcut. Upgrades keep the same AppId and reuse the previous install directory/uninstall log, so Setup replaces the application files instead of creating a second installation. A running browser is offered for graceful closure before files are replaced. The browser profile is stored separately in `%LocalAppData%\\3rad`; the installer and uninstaller do not remove that profile.
+The Inno Setup installer bundles the browser, SponsorBlock, uBlock Origin Lite, the .NET 10 Desktop Runtime installer, and the WebView2 Evergreen bootstrapper. Before copying or launching the WebView2 bootstrapper, Setup checks Microsoft's Runtime registration in both HKLM and HKCU and in both 32-bit and 64-bit registry views; an existing Runtime is reused, so repeat installs do not download or reinstall it. Setup locates an existing 3rad installation from its uninstall/App Paths registration and checks existing `3rad.exe` locations under Program Files (including `D:\\Program Files`). When found, the previous directory is selected automatically and the destination page is skipped, so the application files are updated in place. The same AppId and uninstall registration are retained. A running browser is offered for graceful closure before files are replaced. The browser profile is stored separately in `%LocalAppData%\\3rad`; the installer and uninstaller do not remove that profile.
 
 For local development:
 
@@ -43,7 +43,11 @@ GitHub Actions publishes `3rad-Setup.exe` and its SHA-256 checksum to every succ
 
 For automatic Release publishing, enable **Settings → Actions → General → Workflow permissions → Read and write permissions** in the repository. If organization policy prevents this, create a token with repository Contents read/write access and add it as the Actions secret `RELEASE_TOKEN`.
 
-## Visual design\n\nThe native shell uses the Windows 11 DWM Mica backdrop for the main window and transient Acrylic for settings and theme dialogs on Windows 11 22H2 or newer. Older Windows versions use an opaque theme fallback. The tab strip, toolbar, address field and settings cards use subdued translucent surfaces, soft borders and neutral accent colors. No always-running blur process or third-party visual framework is used.\n\n## Appearance and themes
+## Visual design\n\nThe native shell uses a compact custom title bar with tabs and window controls integrated into one row, plus the Windows 11 DWM Mica backdrop for the main window and transient Acrylic for settings and theme dialogs on Windows 11 22H2 or newer. Older Windows versions use an opaque theme fallback. The tab strip, toolbar, address field and settings cards use subdued translucent surfaces, soft borders and neutral accent colors. No always-running blur process or third-party visual framework is used.\n\n## Start page and window chrome
+
+New tabs open a small local 3rad start page rather than a search provider's promotional homepage. Its search form sends queries directly to the selected engine (DuckDuckGo or Brave Search). The native Windows title bar is integrated into the tab strip; window controls remain available at the right, and the browser toolbar is kept on the next compact row.
+
+## Appearance and themes
 
 The built-in **Theme Store** contains nine local themes: Classic, Aurora, Cyberpunk, Deep Ocean, Sakura, Mint Condition, Sunset Drive, Lavender Dream, and Terminal Green. Themes preview the tab strip, toolbar, address field, surfaces, and accent colors before applying. No theme downloads, background services, or extra browser processes are needed.
 
