@@ -40,6 +40,8 @@ choco install innosetup --no-progress -y
 
 GitHub Actions publishes `3rad-Setup.exe` and its SHA-256 checksum to every successful main-branch release. Pull requests run the build but do not publish releases.
 
+For automatic Release publishing, enable **Settings → Actions → General → Workflow permissions → Read and write permissions** in the repository. If organization policy prevents this, create a token with repository Contents read/write access and add it as the Actions secret `RELEASE_TOKEN`.
+
 ## Shortcuts
 
 | Shortcut | Action |
