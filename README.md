@@ -4,7 +4,7 @@ A lightweight Chromium-based desktop browser for Windows, built with WPF and Mic
 
 ## Why this stack
 
-3rad uses the WebView2 Evergreen Runtime already shared with Microsoft Edge instead of shipping a second Chromium browser or an Electron runtime. The native shell stays small; Chromium handles page rendering and site isolation.
+3rad uses the WebView2 Evergreen Runtime already shared with Microsoft Edge instead of shipping a second Chromium browser or an Electron runtime. The native shell stays small; Chromium handles page rendering and site isolation. DuckDuckGo is the default search engine; Brave Search can be selected in Settings.
 
 ## Included protection
 
@@ -16,7 +16,7 @@ A lightweight Chromium-based desktop browser for Windows, built with WPF and Mic
 ## Memory strategy
 
 - WebViews are created lazily when a tab is first selected.
-- By default, inactive tabs are disposed after 120 seconds. Their last URL and title are retained and restored when the tab is reopened.
+- By default, inactive tabs are disposed after 120 seconds. Their last URL and title are retained and restored when the tab is reopened. The timeout and this behavior can be changed in Settings.
 - All tabs share one WebView2 environment and profile.
 - No Electron, Node.js runtime, bundled Chromium, or always-running adblock process.
 
@@ -32,6 +32,7 @@ For local development:
 
 ```powershell
 pwsh ./scripts/Download-Extensions.ps1
+pwsh ./scripts/Prepare-Branding.ps1
 dotnet restore ./src/3rad/3rad.csproj
 dotnet publish ./src/3rad/3rad.csproj -c Release -r win-x64 --self-contained false -o ./artifacts/3rad
 choco install innosetup --no-progress -y
@@ -41,6 +42,10 @@ choco install innosetup --no-progress -y
 GitHub Actions publishes `3rad-Setup.exe` and its SHA-256 checksum to every successful main-branch release. Pull requests run the build but do not publish releases.
 
 For automatic Release publishing, enable **Settings → Actions → General → Workflow permissions → Read and write permissions** in the repository. If organization policy prevents this, create a token with repository Contents read/write access and add it as the Actions secret `RELEASE_TOKEN`.
+
+## Settings
+
+Open the gear menu or press **Ctrl+,** to choose DuckDuckGo / Brave Search, enable or disable strict tracker protection, and configure the memory saver. The default toolbar no longer displays prefilled Google / YouTube / GitHub / Reddit bookmarks.
 
 ## Shortcuts
 
