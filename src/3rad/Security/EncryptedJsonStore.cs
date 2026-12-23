@@ -32,7 +32,16 @@ internal static class EncryptedJsonStore
         {
             try
             {
-                var plaintext = Decrypt(File.ReadAllBytes(encryptedPath), Path.GetDirectoryName(legacyPath)!);
+                var encryptedBytes = File.ReadAllBytes(encryptedPath);
+                byte[] plaintext;
+                try
+                {
+                    plaintext = Decrypt(encryptedBytes, Path.GetDirectoryName(legacyPath)!);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(encryptedBytes);
+                }
                 try
                 {
                     return JsonSerializer.Deserialize<T>(plaintext, JsonOptions)
@@ -58,7 +67,6 @@ internal static class EncryptedJsonStore
             {
                 var value = JsonSerializer.Deserialize<T>(legacyJson, JsonOptions) ?? createDefault();
                 Save(legacyPath, value);
-                SecureDeletePlaintextFile(legacyPath);
                 return value;
             }
             finally
@@ -142,7 +150,7 @@ internal static class EncryptedJsonStore
             throw new InvalidDataException("Encrypted settings have an invalid nonce or authentication tag.");
 
         var plaintext = new byte[ciphertext.Length];
-        var key = LoadOrCreateAesKey(directory);
+        var key = LoadExistingAesKey(directory);
         try
         {
             using var aes = new AesGcm(key, TagSize);
@@ -158,6 +166,32 @@ internal static class EncryptedJsonStore
         {
             CryptographicOperations.ZeroMemory(key);
             CryptographicOperations.ZeroMemory(ciphertext);
+        }
+    }
+
+    private static byte[] LoadExistingAesKey(string directory)
+    {
+        var protectedKeyPath = Path.Combine(directory, "settings.key.dpapi");
+        if (!File.Exists(protectedKeyPath))
+            throw new CryptographicException("The DPAPI-protected 3rad settings key is missing.");
+
+        var protectedKey = File.ReadAllBytes(protectedKeyPath);
+        try
+        {
+            var key = ProtectedData.Unprotect(
+                protectedKey, KeyEntropy, DataProtectionScope.CurrentUser);
+
+            if (key.Length != KeySize)
+            {
+                CryptographicOperations.ZeroMemory(key);
+                throw new CryptographicException("The protected 3rad key has an invalid length.");
+            }
+
+            return key;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(protectedKey);
         }
     }
 
