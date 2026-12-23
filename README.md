@@ -57,6 +57,14 @@ Requests are sent only after the user submits a query. DuckDuckGo and Wikipedia 
 
 DuckDuckGo's Instant Answer API is documented as a limited answers API, not a full search-results API. Its published usage requirements include attribution, a descriptive `t` parameter, and non-commercial use unless DuckDuckGo grants written approval. See [DuckDuckGo Instant Answer API requirements](https://duckduckgo.com/api). Wikipedia requests use the [MediaWiki Action API](https://www.mediawiki.org/wiki/API:Search) and a descriptive User-Agent; Wikimedia applies rate limits, so the built-in results are best-effort rather than unlimited.
 
+## In-app updates
+
+3rad checks the latest GitHub Release in the background at startup, at most once every six hours. The check downloads a small `3rad-update.json` asset through GitHub's documented `releases/latest/download` URL; it does not call the GitHub REST API and needs no API token or 3rad backend. When a newer version is available, an update arrow appears in the toolbar and the browser menu offers the update action.
+
+The installer itself is downloaded only after the user chooses to update. 3rad verifies its SHA-256 against the release manifest before launching it, and pins the download URL to that exact release tag. The existing Inno Setup installer then updates the application in the current install directory. Browser data remains in `%LocalAppData%\3rad` and is not included in the update payload.
+
+Because the current installer targets `Program Files`, Windows may request UAC approval. The update opens the normal installer UI; on its final page, keep **Запустить 3rad** checked to reopen the browser. The updater does not disable SmartScreen, remove Mark-of-the-Web, or guarantee that Windows reputation warnings will never appear. Downloading updates inside the app is not a substitute for code signing or publisher reputation.
+
 ## Appearance and themes
 
 The built-in **Theme Store** contains nine local themes: Classic, Aurora, Cyberpunk, Deep Ocean, Sakura, Mint Condition, Sunset Drive, Lavender Dream, and Terminal Green. Themes preview the tab strip, toolbar, address field, surfaces, and accent colors before applying. No theme downloads, background services, or extra browser processes are needed.
