@@ -14,13 +14,13 @@
         <StackPanel Margin="0,0,0,18">
             <TextBlock Text="Настройки" FontSize="26" FontWeight="SemiBold"/>
             <TextBlock Text="Управляйте поиском, приватностью и расходом памяти."
-                       Foreground="#68717D" FontSize="13" Margin="0,5,0,0"/>
+                       Foreground="{DynamicResource MutedForeground}" FontSize="13" Margin="0,5,0,0"/>
         </StackPanel>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel>
-                <Border Background="White" CornerRadius="12" Padding="20" Margin="0,0,0,14"
-                        BorderBrush="#E6EAF0" BorderThickness="1">
+                <Border Background="{DynamicResource ThemeCardBackground}" CornerRadius="12" Padding="20" Margin="0,0,0,14"
+                        BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1">
                     <StackPanel>
                         <TextBlock Text="Общие" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,14"/>
                         <TextBlock Text="Поисковая система" FontWeight="SemiBold" Margin="0,0,0,6"/>
@@ -30,37 +30,37 @@
                             <ComboBoxItem Content="Brave Search" Tag="brave"/>
                         </ComboBox>
                         <TextBlock Text="Используется для запросов из адресной строки и при открытии новой вкладки."
-                                   Foreground="#68717D" FontSize="12" TextWrapping="Wrap" Margin="0,7,0,0"/>
+                                   Foreground="{DynamicResource MutedForeground}" FontSize="12" TextWrapping="Wrap" Margin="0,7,0,0"/>
                     </StackPanel>
                 </Border>
 
-                <Border Background="White" CornerRadius="12" Padding="20" Margin="0,0,0,14"
-                        BorderBrush="#E6EAF0" BorderThickness="1">
+                <Border Background="{DynamicResource ThemeCardBackground}" CornerRadius="12" Padding="20" Margin="0,0,0,14"
+                        BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1">
                     <StackPanel>
                         <TextBlock Text="Приватность и защита" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,14"/>
                         <CheckBox x:Name="TrackingProtectionBox" Content="Строгая защита от отслеживания"
                                   FontSize="14" FontWeight="SemiBold"/>
                         <TextBlock Text="Блокирует известные трекеры средствами WebView2. uBlock Origin Lite также блокирует рекламу и сетевые запросы по фильтрам."
-                                   Foreground="#68717D" FontSize="12" TextWrapping="Wrap" Margin="24,5,0,14"/>
+                                   Foreground="{DynamicResource MutedForeground}" FontSize="12" TextWrapping="Wrap" Margin="24,5,0,14"/>
                         <CheckBox x:Name="HttpsOnlyBox" Content="Режим HTTPS-only"
                                   FontSize="14" FontWeight="SemiBold"/>
                         <TextBlock Text="Автоматически переводит HTTP-навигации на HTTPS. Если сайт не поддерживает HTTPS, он не откроется в этом режиме."
-                                   Foreground="#68717D" FontSize="12" TextWrapping="Wrap" Margin="24,5,0,14"/>
+                                   Foreground="{DynamicResource MutedForeground}" FontSize="12" TextWrapping="Wrap" Margin="24,5,0,14"/>
                         <Separator Background="#E9EDF2"/>
                         <TextBlock Text="Встроенные расширения" FontWeight="SemiBold" Margin="0,12,0,5"/>
                         <TextBlock Text="SponsorBlock — пропуск рекламных интеграций в YouTube.&#10;uBlock Origin Lite — блокировка рекламы и трекеров."
-                                   Foreground="#68717D" FontSize="12" TextWrapping="Wrap"/>
+                                   Foreground="{DynamicResource MutedForeground}" FontSize="12" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
 
-                <Border Background="White" CornerRadius="12" Padding="20" Margin="0,0,0,14"
-                        BorderBrush="#E6EAF0" BorderThickness="1">
+                <Border Background="{DynamicResource ThemeCardBackground}" CornerRadius="12" Padding="20" Margin="0,0,0,14"
+                        BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1">
                     <StackPanel>
                         <TextBlock Text="Производительность" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,14"/>
                         <CheckBox x:Name="MemorySaverBox" Content="Выгружать неактивные вкладки для экономии памяти"
                                   FontSize="14" FontWeight="SemiBold"/>
                         <TextBlock Text="Выгруженная вкладка освобождает память, но при возвращении загружает страницу заново."
-                                   Foreground="#68717D" FontSize="12" TextWrapping="Wrap" Margin="24,5,0,12"/>
+                                   Foreground="{DynamicResource MutedForeground}" FontSize="12" TextWrapping="Wrap" Margin="24,5,0,12"/>
                         <TextBlock Text="Выгружать вкладку после" FontWeight="SemiBold" Margin="0,0,0,6"/>
                         <ComboBox x:Name="MemoryIntervalBox" Height="36" Width="220" HorizontalAlignment="Left"
                                   Padding="8,4" SelectedValuePath="Tag">
@@ -73,11 +73,11 @@
                     </StackPanel>
                 </Border>
 
-                <Border Background="White" CornerRadius="12" Padding="20" Margin="0,0,0,14"
-                        BorderBrush="#E6EAF0" BorderThickness="1">
+                <Border Background="{DynamicResource ThemeCardBackground}" CornerRadius="12" Padding="20" Margin="0,0,0,14"
+                        BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1">
                     <StackPanel>
                         <TextBlock Text="Внешний вид" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12"/>
-                        <TextBlock x:Name="ThemeNameText" Text="Classic" FontSize="13" FontWeight="SemiBold"
+                        <TextBlock x:Name="ThemeNameText" Text="Classic" Foreground="{DynamicResource AccentBrush}" FontSize="13" FontWeight="SemiBold"
                                    Margin="0,0,0,8"/>
                         <Button x:Name="ThemeStoreButton" Content="Открыть магазин тем"
                                 Height="38" HorizontalAlignment="Left" Padding="16,5"
@@ -91,12 +91,12 @@
                     </StackPanel>
                 </Border>
 
-                <Border Background="White" CornerRadius="12" Padding="20" Margin="0,0,0,14"
-                        BorderBrush="#E6EAF0" BorderThickness="1">
+                <Border Background="{DynamicResource ThemeCardBackground}" CornerRadius="12" Padding="20" Margin="0,0,0,14"
+                        BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1">
                     <StackPanel>
                         <TextBlock Text="Проверка целостности файлов" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8"/>
                         <TextBlock Text="BLAKE3 — быстрый потоковый хеш. SHA-256 — совместимая стандартная контрольная сумма. Оба алгоритма только проверяют целостность, а не шифруют файл."
-                                   Foreground="#68717D" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                   Foreground="{DynamicResource MutedForeground}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,12"/>
                         <Button x:Name="HashFileButton" Content="Выбрать файл и вычислить хеши"
                                 Height="38" HorizontalAlignment="Left" Padding="14,5"
                                 Background="#EAF0FB" BorderBrush="#D5DFEF" BorderThickness="1"
@@ -104,19 +104,19 @@
                         <TextBox x:Name="HashResultsBox" IsReadOnly="True" TextWrapping="Wrap"
                                  AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
                                  MinHeight="72" Margin="0,10,0,0" Padding="8"
-                                 Background="#F8FAFC" BorderBrush="#E6EAF0"
+                                 Background="{DynamicResource ThemeCardBackground}" BorderBrush="{DynamicResource ThemeCardBorder}"
                                  FontFamily="Consolas" FontSize="11"/>
                     </StackPanel>
                 </Border>
 
-                <Border Background="White" CornerRadius="12" Padding="20"
-                        BorderBrush="#E6EAF0" BorderThickness="1">
+                <Border Background="{DynamicResource ThemeCardBackground}" CornerRadius="12" Padding="20"
+                        BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1">
                     <StackPanel>
                         <TextBlock Text="О браузере" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8"/>
                         <TextBlock Text="3rad — лёгкий браузер на Chromium / WebView2."
-                                   Foreground="#68717D" FontSize="13"/>
+                                   Foreground="{DynamicResource MutedForeground}" FontSize="13"/>
                         <TextBlock Text="SponsorBlock · uBlock Origin Lite · Tracking Prevention"
-                                   Foreground="#68717D" FontSize="12" Margin="0,5,0,0"/>
+                                   Foreground="{DynamicResource MutedForeground}" FontSize="12" Margin="0,5,0,0"/>
                     </StackPanel>
                 </Border>
             </StackPanel>
@@ -124,12 +124,12 @@
 
         <DockPanel Grid.Row="2" Margin="0,18,0,0" LastChildFill="False">
             <TextBlock Text="Изменения сохраняются в профиле 3rad."
-                       Foreground="#7A838E" FontSize="12" VerticalAlignment="Center"
+                       Foreground="{DynamicResource MutedForeground}" FontSize="12" VerticalAlignment="Center"
                        DockPanel.Dock="Left"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" DockPanel.Dock="Right">
                 <Button x:Name="CancelButton" Content="Отмена" MinWidth="100" Height="38"
-                        Margin="0,0,8,0" Padding="16,5" Background="White"
-                        BorderBrush="#D9DEE6" BorderThickness="1" Cursor="Hand"/>
+                        Margin="0,0,8,0" Padding="16,5" Background="{DynamicResource ThemeCardBackground}"
+                        BorderBrush="{DynamicResource AddressBorder}" BorderThickness="1" Cursor="Hand"/>
                 <Button x:Name="SaveButton" Content="Сохранить" MinWidth="110" Height="38"
                         Padding="18,5" Background="#2563EB" Foreground="White"
                         BorderThickness="0" FontWeight="SemiBold" Cursor="Hand"/>
