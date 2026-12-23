@@ -51,6 +51,9 @@ public partial class MainWindow : Window
         DownloadsButton.Click += (_, _) => OpenDownloads();
         MenuButton.Click += (_, _) => OpenMenu();
 
+        foreach (var button in new[] { NewTabButton, BackButton, ForwardButton, ReloadButton, ShieldButton, DownloadsButton, MenuButton })
+            AttachButtonMicroAnimation(button);
+
         _memoryTimer.Tick += async (_, _) => await EvictInactiveTabsAsync();
         _memoryTimer.Start();
         UpdateProtectionButton();
@@ -412,6 +415,33 @@ public partial class MainWindow : Window
                     : new Thickness(0);
             }
         }
+    }
+
+    private void AttachButtonMicroAnimation(Button button)
+    {
+        var transform = new ScaleTransform(1, 1);
+        button.RenderTransformOrigin = new Point(0.5, 0.5);
+        button.RenderTransform = transform;
+
+        button.MouseEnter += (_, _) => AnimateButtonScale(transform, 1.055);
+        button.MouseLeave += (_, _) => AnimateButtonScale(transform, 1.0);
+    }
+
+    private void AnimateButtonScale(ScaleTransform transform, double value)
+    {
+        if (!_settings.AnimationsEnabled)
+            return;
+
+        var animation = new System.Windows.Media.Animation.DoubleAnimation(
+            value, TimeSpan.FromMilliseconds(95))
+        {
+            EasingFunction = new System.Windows.Media.Animation.QuadraticEase
+            {
+                EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut
+            }
+        };
+        transform.BeginAnimation(ScaleTransform.ScaleXProperty, animation);
+        transform.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
     }
 
     private void AnimateTabEntrance(BrowserTab tab)
