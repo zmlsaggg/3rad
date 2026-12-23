@@ -14,9 +14,120 @@ namespace ThreeRad;
 
 public partial class MainWindow : Window
 {
-    private string HomeUrl => _settings.SearchEngine == "brave"
-        ? "https://search.brave.com/"
-        : "https://duckduckgo.com/";
+    private const string NewTabUrl = "3rad://newtab";
+    private const string NewTabHtml = """
+        <!doctype html>
+        <html lang="ru">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="color-scheme" content="light dark">
+          <title>Новая вкладка</title>
+          <style>
+            :root {
+              color-scheme: __COLOR_SCHEME__;
+              --page: __PAGE__;
+              --glow: __GLOW__;
+              --surface: __SURFACE__;
+              --text: __TEXT__;
+              --muted: __MUTED__;
+              --stroke: __STROKE__;
+              --accent: __ACCENT__;
+            }
+            * { box-sizing: border-box; }
+            html, body { width: 100%; height: 100%; }
+            body {
+              margin: 0;
+              display: grid;
+              place-items: center;
+              overflow: hidden;
+              color: var(--text);
+              font-family: "Segoe UI", Arial, sans-serif;
+              background: radial-gradient(ellipse at 50% 30%, var(--glow), var(--page) 72%);
+            }
+            main {
+              width: min(680px, calc(100vw - 40px));
+              transform: translateY(-4vh);
+            }
+            .brand {
+              margin: 0 0 34px;
+              text-align: center;
+              font-size: 46px;
+              line-height: 1;
+              font-weight: 650;
+              letter-spacing: -2.8px;
+              user-select: none;
+            }
+            form {
+              height: 58px;
+              display: flex;
+              align-items: center;
+              gap: 10px;
+              padding: 6px 7px 6px 20px;
+              border: 1px solid var(--stroke);
+              border-radius: 19px;
+              background: var(--surface);
+              box-shadow: 0 12px 36px rgba(30, 42, 58, .08), inset 0 1px rgba(255,255,255,.42);
+              backdrop-filter: blur(18px);
+              transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+            }
+            form:focus-within {
+              border-color: color-mix(in srgb, var(--accent) 46%, var(--stroke));
+              box-shadow: 0 14px 40px rgba(30, 42, 58, .11), 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
+              transform: translateY(-1px);
+            }
+            input {
+              min-width: 0;
+              flex: 1;
+              border: 0;
+              outline: 0;
+              background: transparent;
+              color: var(--text);
+              font: inherit;
+              font-size: 16px;
+            }
+            input::placeholder { color: var(--muted); opacity: 1; }
+            button {
+              width: 44px;
+              height: 44px;
+              border: 0;
+              border-radius: 14px;
+              background: var(--accent);
+              color: white;
+              font: inherit;
+              font-size: 22px;
+              cursor: pointer;
+              transition: filter .14s ease, transform .14s ease;
+            }
+            button:hover { filter: brightness(1.07); transform: translateY(-1px); }
+            button:active { transform: scale(.97); }
+            .hint {
+              margin-top: 18px;
+              color: var(--muted);
+              text-align: center;
+              font-size: 12px;
+              letter-spacing: .15px;
+            }
+            @media (prefers-reduced-motion: reduce) {
+              *, *::before, *::after { transition: none !important; }
+            }
+          </style>
+        </head>
+        <body>
+          <main>
+            <div class="brand">3rad</div>
+            <form action="__SEARCH_ACTION__" method="get">
+              <input name="q" type="search" placeholder="Поиск в интернете" aria-label="Поиск в интернете"
+                     autocomplete="off" autofocus>
+              <button type="submit" aria-label="Найти">↗</button>
+            </form>
+            <div class="hint">Введите запрос здесь или используйте адресную строку</div>
+          </main>
+        </body>
+        </html>
+        """;
+
+    private string HomeUrl => NewTabUrl;
     private readonly string _dataRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "3rad");
     private readonly BrowserSettings _settings;
@@ -62,6 +173,14 @@ public partial class MainWindow : Window
         ShieldButton.Click += (_, _) => ToggleTrackingProtection();
         DownloadsButton.Click += (_, _) => OpenDownloads();
         MenuButton.Click += (_, _) => OpenMenu();
+        MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
+        MaximizeButton.Click += (_, _) =>
+            WindowState = WindowState == WindowState.Maximized
+                ? System.Windows.WindowState.Normal
+                : System.Windows.WindowState.Maximized;
+        CloseButton.Click += (_, _) => Close();
+        StateChanged += (_, _) => UpdateWindowControls();
+        UpdateWindowControls();
 
         foreach (var button in new[] { NewTabButton, BackButton, ForwardButton, ReloadButton, ShieldButton, DownloadsButton, MenuButton })
             AttachButtonMicroAnimation(button);
@@ -160,6 +279,9 @@ public partial class MainWindow : Window
             Margin = new Thickness(0, 0, 3, 0),
             Padding = new Thickness(2, 0, 1, 0)
         };
+        WindowChrome.SetIsHitTestVisibleInChrome(tab.Header, true);
+        WindowChrome.SetIsHitTestVisibleInChrome(selectButton, true);
+        WindowChrome.SetIsHitTestVisibleInChrome(closeButton, true);
 
         _tabs.Add(tab);
         TabBar.Children.Add(tab.Header);
@@ -216,13 +338,13 @@ public partial class MainWindow : Window
         tab.View.Visibility = Visibility.Visible;
         StartupMessage.Visibility = Visibility.Collapsed;
         UpdateSelectedTabHeaders();
-        AddressBox.Text = tab.Url;
+        AddressBox.Text = GetAddressText(tab);
         UpdateNavigationButtons();
 
         if (tab.View?.CoreWebView2 is not null && tab.NeedsRestore)
         {
             tab.NeedsRestore = false;
-            tab.View.CoreWebView2.Navigate(tab.Url);
+            NavigateTab(tab, tab.View.CoreWebView2);
         }
 
         tab.View?.Focus();
@@ -263,9 +385,17 @@ public partial class MainWindow : Window
                 return;
             }
 
-            tab.Url = args.Uri;
-            if (_activeTab == tab)
-                AddressBox.Text = tab.Url;
+            if (tab.Url == NewTabUrl && IsBlankDocument(args.Uri))
+            {
+                if (_activeTab == tab)
+                    AddressBox.Text = string.Empty;
+            }
+            else
+            {
+                tab.Url = args.Uri;
+                if (_activeTab == tab)
+                    AddressBox.Text = GetAddressText(tab);
+            }
         };
 
         core.NavigationCompleted += (_, args) =>
@@ -273,16 +403,28 @@ public partial class MainWindow : Window
             if (_activeTab != tab)
                 return;
 
-            tab.Url = core.Source;
-            tab.Title = string.IsNullOrWhiteSpace(core.DocumentTitle) ? tab.Url : core.DocumentTitle;
-            AddressBox.Text = tab.Url;
+            if (tab.Url == NewTabUrl && IsBlankDocument(core.Source))
+            {
+                tab.Title = "Новая вкладка";
+                if (_activeTab == tab)
+                {
+                    AddressBox.Text = string.Empty;
+                    Title = "3rad — Новая вкладка";
+                }
+            }
+            else
+            {
+                tab.Url = core.Source;
+                tab.Title = string.IsNullOrWhiteSpace(core.DocumentTitle) ? tab.Url : core.DocumentTitle;
+                AddressBox.Text = GetAddressText(tab);
+                if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                    Title = "3rad — не удалось загрузить страницу";
+                else
+                    Title = $"3rad — {tab.Title}";
+            }
+
             UpdateHeader(tab);
             UpdateNavigationButtons();
-
-            if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
-                Title = $"3rad — не удалось загрузить страницу";
-            else
-                Title = $"3rad — {tab.Title}";
         };
 
         core.DocumentTitleChanged += (_, _) =>
@@ -335,7 +477,7 @@ public partial class MainWindow : Window
         if (tab.NeedsRestore || string.IsNullOrWhiteSpace(core.Source) || core.Source == "about:blank")
         {
             tab.NeedsRestore = false;
-            core.Navigate(tab.Url);
+            NavigateTab(tab, core);
         }
         else if (!string.IsNullOrWhiteSpace(tab.Url) && core.Source != tab.Url)
         {
@@ -343,6 +485,45 @@ public partial class MainWindow : Window
         }
 
         UpdateProtectionButton();
+    }
+
+    private string BuildNewTabHtml()
+    {
+        var dark = ThemeService.IsDark(_settings.ThemeId);
+        return NewTabHtml
+            .Replace("__SEARCH_ACTION__", _settings.SearchEngine == "brave"
+                ? "https://search.brave.com/search"
+                : "https://duckduckgo.com/")
+            .Replace("__COLOR_SCHEME__", dark ? "dark" : "light")
+            .Replace("__PAGE__", dark ? "#171b21" : "#eef1f5")
+            .Replace("__GLOW__", dark ? "#29313c" : "#ffffff")
+            .Replace("__SURFACE__", dark ? "rgba(36, 43, 53, .88)" : "rgba(255, 255, 255, .86)")
+            .Replace("__TEXT__", dark ? "#edf1f6" : "#303844")
+            .Replace("__MUTED__", dark ? "#a2adba" : "#778392")
+            .Replace("__STROKE__", dark ? "rgba(255,255,255,.12)" : "rgba(42, 57, 75, .12)")
+            .Replace("__ACCENT__", dark ? "#647f9b" : "#7189a3");
+    }
+
+    private static bool IsBlankDocument(string? source) =>
+        string.IsNullOrWhiteSpace(source) ||
+        source.Equals("about:blank", StringComparison.OrdinalIgnoreCase);
+
+    private static string GetAddressText(BrowserTab? tab) =>
+        tab is null || tab.Url == NewTabUrl ? string.Empty : tab.Url;
+
+    private void NavigateTab(BrowserTab tab, CoreWebView2 core)
+    {
+        if (tab.Url == NewTabUrl)
+            core.NavigateToString(BuildNewTabHtml());
+        else
+            core.Navigate(tab.Url);
+    }
+
+    private void UpdateWindowControls()
+    {
+        var maximized = WindowState == System.Windows.WindowState.Maximized;
+        MaximizeButton.Content = maximized ? "❐" : "□";
+        MaximizeButton.ToolTip = maximized ? "Восстановить" : "Развернуть";
     }
 
     private async Task InstallExtensionsAsync(CoreWebView2Profile profile)
@@ -572,11 +753,18 @@ public partial class MainWindow : Window
 
             try
             {
-                tab.Url = tab.View.Source?.ToString() ?? tab.Url;
+                var viewSource = tab.View.Source?.ToString();
+                if (!(tab.Url == NewTabUrl && IsBlankDocument(viewSource)))
+                    tab.Url = viewSource ?? tab.Url;
+
                 if (tab.View.CoreWebView2 is not null)
                 {
-                    tab.Title = tab.View.CoreWebView2.DocumentTitle;
-                    tab.Url = tab.View.CoreWebView2.Source;
+                    var coreSource = tab.View.CoreWebView2.Source;
+                    if (!(tab.Url == NewTabUrl && IsBlankDocument(coreSource)))
+                    {
+                        tab.Title = tab.View.CoreWebView2.DocumentTitle;
+                        tab.Url = coreSource;
+                    }
                 }
 
                 if (BrowserHost.Children.Contains(tab.View))
@@ -771,7 +959,7 @@ public partial class MainWindow : Window
         }
         else if (e.Key == Key.Escape && AddressBox.IsFocused)
         {
-            AddressBox.Text = _activeTab?.Url ?? string.Empty;
+            AddressBox.Text = GetAddressText(_activeTab);
             BrowserHost.Focus();
         }
         else if (e.Key == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt)
