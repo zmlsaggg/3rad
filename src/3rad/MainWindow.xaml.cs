@@ -386,8 +386,9 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (tab.Url == NewTabUrl && IsBlankDocument(args.Uri))
+            if (IsBlankDocument(args.Uri))
             {
+                tab.Url = NewTabUrl;
                 if (_activeTab == tab)
                     AddressBox.Text = string.Empty;
             }
