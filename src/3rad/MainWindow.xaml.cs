@@ -1796,7 +1796,7 @@ public partial class MainWindow : Window
 
         var about = new MenuItem { Header = "О 3rad" };
         about.Click += (_, _) => MessageBox.Show(this,
-            "3rad — лёгкий браузер на Chromium / WebView2.\n\nSponsorBlock · uBlock Origin Lite · Tracking Prevention",
+            $"3rad v{UpdateService.CurrentVersion} — лёгкий браузер на Chromium / WebView2.\n\nSponsorBlock · uBlock Origin Lite · Tracking Prevention\n\nОбновления проверяются через GitHub Releases.",
             "О браузере", MessageBoxButton.OK, MessageBoxImage.Information);
         menu.Items.Add(about);
 
