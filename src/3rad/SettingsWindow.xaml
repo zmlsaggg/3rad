@@ -29,7 +29,7 @@
                             <ComboBoxItem Content="DuckDuckGo — приватный поиск" Tag="duckduckgo"/>
                             <ComboBoxItem Content="Brave Search" Tag="brave"/>
                         </ComboBox>
-                        <TextBlock Text="Используется для запросов из адресной строки и при открытии новой вкладки."
+                        <TextBlock Text="Используется для полного веб-поиска по кнопке «Весь интернет» и при открытии запроса во внешнем поисковике. Быстрые ответы 3rad используют DuckDuckGo Instant Answers и Wikipedia."
                                    Foreground="{DynamicResource MutedForeground}" FontSize="12" TextWrapping="Wrap" Margin="0,7,0,0"/>
                     </StackPanel>
                 </Border>
