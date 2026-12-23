@@ -1,0 +1,51 @@
+name: Build 3rad
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Download built-in extensions
+        shell: pwsh
+        run: ./scripts/Download-Extensions.ps1
+
+      - name: Restore
+        run: dotnet restore ./src/3rad/3rad.csproj
+
+      - name: Publish win-x64
+        run: dotnet publish ./src/3rad/3rad.csproj -c Release -r win-x64 --self-contained false -o ./artifacts/3rad
+
+      - name: Download WebView2 Evergreen bootstrapper
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path ./artifacts/3rad/runtime | Out-Null
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "./artifacts/3rad/runtime/MicrosoftEdgeWebView2Setup.exe"
+
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -Path ./artifacts/3rad/* -DestinationPath ./artifacts/3rad-win-x64.zip -Force
+
+      - name: Upload browser build
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3rad-win-x64
+          path: ./artifacts/3rad-win-x64.zip
+          if-no-files-found: error
+          retention-days: 14

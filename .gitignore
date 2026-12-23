@@ -1,0 +1,17 @@
+# Build output
+bin/
+obj/
+artifacts/
+publish/
+*.user
+*.suo
+.vs/
+.vscode/
+
+# Downloaded third-party extension packages (downloaded by CI/build script)
+extensions/*/
+!extensions/README.md
+
+# Local browser data
+User Data/
+*.log
