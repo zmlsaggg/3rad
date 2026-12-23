@@ -850,6 +850,10 @@ public partial class MainWindow : Window
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.IsZoomControlEnabled = true;
         core.Settings.AreDefaultScriptDialogsEnabled = true;
+        core.Settings.IsWebMessageEnabled = true;
+
+        core.WebMessageReceived += async (_, args) =>
+            await HandlePageMessageAsync(tab, view, core, args.WebMessageAsJson);
 
         core.NavigationStarting += (_, args) =>
         {
@@ -878,10 +882,13 @@ public partial class MainWindow : Window
             {
                 tab.Url = NewTabUrl;
                 if (_activeTab == tab)
-                    AddressBox.Text = string.Empty;
+                    AddressBox.Text = GetAddressText(tab);
             }
             else
             {
+                tab.SearchCancellation?.Cancel();
+                tab.SearchRequestId = null;
+                tab.CurrentSearchQuery = null;
                 tab.Url = args.Uri;
                 if (_activeTab == tab)
                     AddressBox.Text = GetAddressText(tab);
@@ -895,11 +902,13 @@ public partial class MainWindow : Window
 
             if (tab.Url == NewTabUrl && IsBlankDocument(core.Source))
             {
-                tab.Title = "Новая вкладка";
+                tab.Title = string.IsNullOrWhiteSpace(tab.CurrentSearchQuery)
+                    ? "Новая вкладка"
+                    : tab.CurrentSearchQuery + " — 3rad";
                 if (_activeTab == tab)
                 {
-                    AddressBox.Text = string.Empty;
-                    Title = "3rad — Новая вкладка";
+                    AddressBox.Text = GetAddressText(tab);
+                    Title = "3rad — " + tab.Title;
                 }
             }
             else
@@ -919,7 +928,9 @@ public partial class MainWindow : Window
 
         core.DocumentTitleChanged += (_, _) =>
         {
-            tab.Title = string.IsNullOrWhiteSpace(core.DocumentTitle) ? "Новая вкладка" : core.DocumentTitle;
+            tab.Title = tab.Url == NewTabUrl && !string.IsNullOrWhiteSpace(tab.CurrentSearchQuery)
+                ? tab.CurrentSearchQuery + " — 3rad"
+                : string.IsNullOrWhiteSpace(core.DocumentTitle) ? "Новая вкладка" : core.DocumentTitle;
             UpdateHeader(tab);
             if (_activeTab == tab)
                 Title = $"3rad — {tab.Title}";
@@ -977,21 +988,47 @@ public partial class MainWindow : Window
         UpdateProtectionButton();
     }
 
-    private string BuildNewTabHtml()
+    private string BuildNewTabHtml(string initialQuery = "")
     {
         var dark = ThemeService.IsDark(_settings.ThemeId);
         return NewTabHtml
-            .Replace("__SEARCH_ACTION__", _settings.SearchEngine == "brave"
-                ? "https://search.brave.com/search"
-                : "https://duckduckgo.com/")
+            .Replace("__LOGO_DATA_URI__", GetBrandLogoDataUri())
+            .Replace("__INITIAL_QUERY__", JsonSerializer.Serialize(initialQuery))
             .Replace("__COLOR_SCHEME__", dark ? "dark" : "light")
             .Replace("__PAGE__", dark ? "#171b21" : "#eef1f5")
             .Replace("__GLOW__", dark ? "#29313c" : "#ffffff")
             .Replace("__SURFACE__", dark ? "rgba(36, 43, 53, .88)" : "rgba(255, 255, 255, .86)")
+            .Replace("__SURFACE_STRONG__", dark ? "rgba(47, 56, 68, .96)" : "rgba(255, 255, 255, .96)")
             .Replace("__TEXT__", dark ? "#edf1f6" : "#303844")
             .Replace("__MUTED__", dark ? "#a2adba" : "#778392")
             .Replace("__STROKE__", dark ? "rgba(255,255,255,.12)" : "rgba(42, 57, 75, .12)")
-            .Replace("__ACCENT__", dark ? "#647f9b" : "#7189a3");
+            .Replace("__ACCENT__", dark ? "#7893ae" : "#7189a3")
+            .Replace("__ACCENT_SOFT__", dark ? "rgba(120,147,174,.22)" : "rgba(113,137,163,.16)");
+    }
+
+    private string GetBrandLogoDataUri()
+    {
+        if (_brandLogoDataUri is not null)
+            return _brandLogoDataUri;
+
+        try
+        {
+            var resource = Application.GetResourceStream(
+                new Uri("pack://application:,,,/branding/3rad-icon.png", UriKind.Absolute));
+            if (resource is null)
+                return _brandLogoDataUri = string.Empty;
+
+            using var stream = resource.Stream;
+            using var memory = new MemoryStream();
+            stream.CopyTo(memory);
+            _brandLogoDataUri = "data:image/png;base64," + Convert.ToBase64String(memory.ToArray());
+        }
+        catch
+        {
+            _brandLogoDataUri = string.Empty;
+        }
+
+        return _brandLogoDataUri;
     }
 
     private static bool IsBlankDocument(string? source) =>
@@ -999,14 +1036,121 @@ public partial class MainWindow : Window
         source.Equals("about:blank", StringComparison.OrdinalIgnoreCase);
 
     private static string GetAddressText(BrowserTab? tab) =>
-        tab is null || tab.Url == NewTabUrl ? string.Empty : tab.Url;
+        tab is null
+            ? string.Empty
+            : tab.Url == NewTabUrl
+                ? tab.CurrentSearchQuery ?? string.Empty
+                : tab.Url;
 
     private void NavigateTab(BrowserTab tab, CoreWebView2 core)
     {
         if (tab.Url == NewTabUrl)
-            core.NavigateToString(BuildNewTabHtml());
+            core.NavigateToString(BuildNewTabHtml(tab.CurrentSearchQuery ?? string.Empty));
         else
             core.Navigate(tab.Url);
+    }
+
+    private async Task HandlePageMessageAsync(
+        BrowserTab tab,
+        WebView2 view,
+        CoreWebView2 core,
+        string messageJson)
+    {
+        if (tab.Url != NewTabUrl || tab.View != view || !IsBlankDocument(core.Source))
+            return;
+
+        try
+        {
+            using var message = JsonDocument.Parse(messageJson);
+            var root = message.RootElement;
+            var type = root.TryGetProperty("type", out var typeNode)
+                ? typeNode.GetString()
+                : null;
+            var query = root.TryGetProperty("query", out var queryNode)
+                ? queryNode.GetString()?.Trim()
+                : null;
+
+            if (string.IsNullOrWhiteSpace(query) || query.Length > 256)
+                return;
+
+            if (type == "openWebSearch")
+            {
+                tab.SearchCancellation?.Cancel();
+                core.Navigate(BuildSearchUrl(query));
+                return;
+            }
+
+            if (type != "search")
+                return;
+
+            var requestId = root.TryGetProperty("requestId", out var idNode)
+                ? idNode.GetString()
+                : null;
+            if (string.IsNullOrWhiteSpace(requestId))
+                return;
+
+            tab.SearchCancellation?.Cancel();
+            var cancellation = new CancellationTokenSource();
+            tab.SearchCancellation = cancellation;
+            tab.SearchRequestId = requestId;
+            tab.CurrentSearchQuery = query;
+            tab.Title = query + " — 3rad";
+            UpdateHeader(tab);
+
+            if (_activeTab == tab)
+            {
+                AddressBox.Text = query;
+                Title = "3rad — " + tab.Title;
+            }
+
+            try
+            {
+                var response = await _searchService.SearchAsync(
+                    query,
+                    _settings.SearchEngine,
+                    cancellation.Token);
+
+                if (cancellation.IsCancellationRequested ||
+                    tab.SearchRequestId != requestId ||
+                    tab.View != view ||
+                    tab.Url != NewTabUrl)
+                    return;
+
+                var payload = JsonSerializer.Serialize(
+                    new { type = "searchResults", requestId, result = response },
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                core.PostWebMessageAsJson(payload);
+            }
+            catch (OperationCanceledException)
+            {
+                // A newer query or navigation superseded this request.
+            }
+            finally
+            {
+                if (ReferenceEquals(tab.SearchCancellation, cancellation))
+                    tab.SearchCancellation = null;
+                cancellation.Dispose();
+            }
+        }
+        catch (JsonException)
+        {
+            // Ignore malformed page messages; web content is not trusted.
+        }
+    }
+
+    private void NavigateToNewTabSearch(string query)
+    {
+        if (_activeTab is null || _activeTab.View?.CoreWebView2 is not { } core)
+            return;
+
+        _activeTab.SearchCancellation?.Cancel();
+        _activeTab.SearchRequestId = null;
+        _activeTab.CurrentSearchQuery = query;
+        _activeTab.Url = NewTabUrl;
+        _activeTab.Title = query + " — 3rad";
+        UpdateHeader(_activeTab);
+        AddressBox.Text = query;
+        core.NavigateToString(BuildNewTabHtml(query));
     }
 
     private void UpdateWindowControls()
@@ -1036,7 +1180,7 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(value))
             return;
 
-        string target;
+        string? target = null;
         if (Uri.TryCreate(value, UriKind.Absolute, out var absolute) &&
             (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps))
         {
@@ -1047,13 +1191,17 @@ public partial class MainWindow : Window
         {
             target = probableUrl.ToString();
         }
+
+        if (target is null)
+            NavigateToNewTabSearch(value);
         else
         {
-            target = BuildSearchUrl(value);
+            AddressBox.Text = target;
+            _activeTab?.SearchCancellation?.Cancel();
+            _activeTab?.View?.CoreWebView2?.Navigate(target);
         }
 
-        AddressBox.Text = target;
-        _activeTab?.View?.CoreWebView2?.Navigate(target);
+        await Task.CompletedTask;
     }
 
     private async void OnAddressKeyDown(object sender, KeyEventArgs e)
@@ -1197,6 +1345,9 @@ public partial class MainWindow : Window
         if (index < 0)
             return;
 
+        tab.SearchCancellation?.Cancel();
+        tab.SearchRequestId = null;
+
         if (tab.View is not null)
         {
             if (BrowserHost.Children.Contains(tab.View))
@@ -1243,6 +1394,8 @@ public partial class MainWindow : Window
 
             try
             {
+                tab.SearchCancellation?.Cancel();
+                tab.SearchRequestId = null;
                 var viewSource = tab.View.Source?.ToString();
                 if (!(tab.Url == NewTabUrl && IsBlankDocument(viewSource)))
                     tab.Url = viewSource ?? tab.Url;
