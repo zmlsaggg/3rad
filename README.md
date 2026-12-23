@@ -43,6 +43,14 @@ GitHub Actions publishes `3rad-Setup.exe` and its SHA-256 checksum to every succ
 
 For automatic Release publishing, enable **Settings → Actions → General → Workflow permissions → Read and write permissions** in the repository. If organization policy prevents this, create a token with repository Contents read/write access and add it as the Actions secret `RELEASE_TOKEN`.
 
+## Security and cryptography
+
+- HTTPS-only mode is enabled by default. Top-level HTTP navigation and HTTP redirects are upgraded to HTTPS; certificate errors are not bypassed. TLS 1.0/1.1 are disabled through the WebView2 Chromium minimum-version switch; TLS 1.2 and newer remain available.
+- 3rad-owned settings are stored as AES-256-GCM authenticated ciphertext. The random AES key is protected for the current Windows user with DPAPI. Existing plaintext `settings.json` is migrated on first launch.
+- BLAKE3 and SHA-256 are available in Settings to calculate streaming file checksums.
+- An Argon2id password-hashing helper is included for a future 3rad-owned password/secret feature. It is not a reversible encryption and is not used to replace website password handling.
+- WebView2's own browser profile (history, cookies, cache and site data) is managed by the Chromium runtime and is **not** encrypted by 3rad's AES settings store. DPAPI CurrentUser also does not protect data from malware running as the same Windows user.
+
 ## Settings
 
 Open the gear menu or press **Ctrl+,** to choose DuckDuckGo / Brave Search, enable or disable strict tracker protection, and configure the memory saver. The default toolbar no longer displays prefilled Google / YouTube / GitHub / Reddit bookmarks.
