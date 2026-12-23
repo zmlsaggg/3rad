@@ -23,6 +23,7 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 OutputDir=..\artifacts
 OutputBaseFilename=3rad-Setup
+SetupIconFile=..\src\3rad\branding\3rad.ico
 UninstallDisplayIcon={app}\3rad.exe
 SetupLogging=yes
 CloseApplications=force
