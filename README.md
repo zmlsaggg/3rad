@@ -43,6 +43,12 @@ GitHub Actions publishes `3rad-Setup.exe` and its SHA-256 checksum to every succ
 
 For automatic Release publishing, enable **Settings → Actions → General → Workflow permissions → Read and write permissions** in the repository. If organization policy prevents this, create a token with repository Contents read/write access and add it as the Actions secret `RELEASE_TOKEN`.
 
+## Appearance and themes
+
+The built-in **Theme Store** contains nine local themes: Classic, Aurora, Cyberpunk, Deep Ocean, Sakura, Mint Condition, Sunset Drive, Lavender Dream, and Terminal Green. Themes preview the tab strip, toolbar, address field, surfaces, and accent colors before applying. No theme downloads, background services, or extra browser processes are needed.
+
+Open the gear menu → **Магазин тем…**, or use Settings → Appearance. Theme choice and the micro-animation preference are stored in the encrypted app settings. Optional micro-animations run only on interaction (button hover, theme-card hover, and new-tab appearance); there are no looping or always-on effects.
+
 ## Security and cryptography
 
 - HTTPS-only mode is enabled by default. Top-level HTTP navigation and HTTP redirects are upgraded to HTTPS; certificate errors are not bypassed. TLS 1.0/1.1 are disabled through the WebView2 Chromium minimum-version switch; TLS 1.2 and newer remain available.
@@ -53,7 +59,7 @@ For automatic Release publishing, enable **Settings → Actions → General → 
 
 ## Settings
 
-Open the gear menu or press **Ctrl+,** to choose DuckDuckGo / Brave Search, enable or disable strict tracker protection, and configure the memory saver. The default toolbar no longer displays prefilled Google / YouTube / GitHub / Reddit bookmarks.
+Open the gear menu or press **Ctrl+,** to choose DuckDuckGo / Brave Search, select a theme from the built-in Theme Store, toggle micro-animations, enable or disable strict tracker protection, and configure the memory saver. The default toolbar no longer displays prefilled Google / YouTube / GitHub / Reddit bookmarks.
 
 ## Shortcuts
 
