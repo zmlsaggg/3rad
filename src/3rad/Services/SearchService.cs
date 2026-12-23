@@ -254,8 +254,11 @@ internal sealed class SearchService
         var separator = text.IndexOf(" - ", StringComparison.Ordinal);
         var title = separator > 0 ? text[..separator].Trim() : text.Trim();
         var snippet = separator > 0 ? text[(separator + 3)..].Trim() : text.Trim();
+        var source = new Uri(url!).Host;
+        if (source.StartsWith("www.", StringComparison.OrdinalIgnoreCase))
+            source = source[4..];
 
-        results.Add(new SearchResultItem(title, url!, snippet, "DuckDuckGo"));
+        results.Add(new SearchResultItem(title, url!, snippet, source));
     }
 
     private static string CleanWikiSnippet(string value)
