@@ -32,6 +32,18 @@ public partial class MainWindow : Window
     private string DownloadsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        ApplyWindowBackdrop();
+    }
+
+    private void ApplyWindowBackdrop()
+    {
+        if (!WindowBackdrop.TryApply(this, ThemeService.IsDark(_settings.ThemeId), transient: false))
+            Background = (Brush)Application.Current.Resources["WindowFallbackBackground"];
+    }
+
     public MainWindow()
     {
         InitializeComponent();
@@ -478,6 +490,7 @@ public partial class MainWindow : Window
     private void ApplyAppearance()
     {
         ThemeService.Apply(_settings.ThemeId);
+        ApplyWindowBackdrop();
         UpdateSelectedTabHeaders();
         UpdateProtectionButton();
     }
