@@ -7,7 +7,7 @@ public partial class SettingsWindow : Window
 {
     private readonly BrowserSettings _settings;
 
-    public SettingsWindow(BrowserSettings settings)
+    internal SettingsWindow(BrowserSettings settings)
     {
         InitializeComponent();
         _settings = settings;
