@@ -11,6 +11,7 @@ internal sealed class BrowserSettings
     public bool HttpsOnlyEnabled { get; set; } = true;
     public bool MemorySaverEnabled { get; set; } = true;
     public int MemorySaverIdleSeconds { get; set; } = 120;
+    public DateTime LastUpdateCheckUtc { get; set; }
 
     public static BrowserSettings Load(string path) =>
         EncryptedJsonStore.LoadOrMigrate(path, static () => new BrowserSettings());
