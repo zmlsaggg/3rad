@@ -59,7 +59,7 @@ DuckDuckGo's Instant Answer API is documented as a limited answers API, not a fu
 
 ## In-app updates
 
-3rad checks the latest GitHub Release in the background at startup, at most once every six hours. The check downloads a small `3rad-update.json` asset through GitHub's documented `releases/latest/download` URL; it does not call the GitHub REST API and needs no API token or 3rad backend. When a newer version is available, an update arrow appears in the toolbar and the browser menu offers the update action.
+3rad checks the latest GitHub Release in the background at startup and every six hours while it stays open, never more often than once per six-hour interval. The check downloads a small `3rad-update.json` asset through GitHub's documented `releases/latest/download` URL; it does not call the GitHub REST API and needs no API token or 3rad backend. When a newer version is available, an update arrow appears in the toolbar and the browser menu offers the update action.
 
 The installer itself is downloaded only after the user chooses to update. 3rad verifies its SHA-256 against the release manifest before launching it, and pins the download URL to that exact release tag. The existing Inno Setup installer then updates the application in the current install directory. Browser data remains in `%LocalAppData%\3rad` and is not included in the update payload.
 
