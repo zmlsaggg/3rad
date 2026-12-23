@@ -65,6 +65,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <Button x:Name="BackButton" Grid.Column="0" Content="←" ToolTip="Назад"
@@ -92,7 +93,9 @@
                     Style="{StaticResource ToolbarButton}" Margin="0,4,2,4" />
             <Button x:Name="DownloadsButton" Grid.Column="5" Content="↓" ToolTip="Загрузки"
                     Style="{StaticResource ToolbarButton}" Margin="2,4" />
-            <Button x:Name="MenuButton" Grid.Column="6" Content="⚙" ToolTip="Настройки и меню"
+            <Button x:Name="UpdateButton" Grid.Column="6" Content="↑" ToolTip="Проверить обновления"
+                    Visibility="Collapsed" Style="{StaticResource ToolbarButton}" Margin="2,4" />
+            <Button x:Name="MenuButton" Grid.Column="7" Content="⚙" ToolTip="Настройки и меню"
                     Style="{StaticResource ToolbarButton}" Margin="2,4,8,4" />
         </Grid>
 
