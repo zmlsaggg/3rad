@@ -13,7 +13,9 @@ namespace ThreeRad;
 
 public partial class MainWindow : Window
 {
-    private const string HomeUrl = "https://www.google.com/";
+    private string HomeUrl => _settings.SearchEngine == "brave"
+        ? "https://search.brave.com/"
+        : "https://duckduckgo.com/";
     private readonly string _dataRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "3rad");
     private readonly BrowserSettings _settings;
@@ -46,11 +48,6 @@ public partial class MainWindow : Window
         ShieldButton.Click += (_, _) => ToggleTrackingProtection();
         DownloadsButton.Click += (_, _) => OpenDownloads();
         MenuButton.Click += (_, _) => OpenMenu();
-
-        AddBookmark("Google", "https://www.google.com/");
-        AddBookmark("YouTube", "https://www.youtube.com/");
-        AddBookmark("GitHub", "https://github.com/");
-        AddBookmark("Reddit", "https://www.reddit.com/");
 
         _memoryTimer.Tick += async (_, _) => await EvictInactiveTabsAsync();
         _memoryTimer.Start();
@@ -321,23 +318,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private void AddBookmark(string title, string url)
-    {
-        var button = new Button
-        {
-            Content = title,
-            Tag = url,
-            Background = Brushes.Transparent,
-            Foreground = new SolidColorBrush(Color.FromRgb(75, 82, 91)),
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(9, 4, 9, 4),
-            FontSize = 12,
-            Cursor = Cursors.Hand
-        };
-        button.Click += async (_, _) => await NavigateAsync(url);
-        BookmarkBar.Children.Add(button);
-    }
-
     private async Task NavigateAsync(string input)
     {
         var value = input.Trim();
@@ -357,7 +337,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            target = "https://www.google.com/search?q=" + Uri.EscapeDataString(value);
+            target = BuildSearchUrl(value);
         }
 
         AddressBox.Text = target;
@@ -489,11 +469,28 @@ public partial class MainWindow : Window
         await Task.CompletedTask;
     }
 
-    private void ToggleTrackingProtection()
+    private string BuildSearchUrl(string query)
     {
-        _settings.TrackingProtectionEnabled = !_settings.TrackingProtectionEnabled;
-        _settings.Save(SettingsPath);
+        var encoded = Uri.EscapeDataString(query);
+        return _settings.SearchEngine switch
+        {
+            "brave" => "https://search.brave.com/search?q=" + encoded,
+            _ => "https://duckduckgo.com/?q=" + encoded
+        };
+    }
 
+    private void OpenSettings()
+    {
+        var window = new SettingsWindow(_settings) { Owner = this };
+        if (window.ShowDialog() == true)
+        {
+            _settings.Save(SettingsPath);
+            ApplySettings();
+        }
+    }
+
+    private void ApplySettings()
+    {
         var level = _settings.TrackingProtectionEnabled
             ? CoreWebView2TrackingPreventionLevel.Strict
             : CoreWebView2TrackingPreventionLevel.None;
@@ -505,6 +502,13 @@ public partial class MainWindow : Window
         }
 
         UpdateProtectionButton();
+    }
+
+    private void ToggleTrackingProtection()
+    {
+        _settings.TrackingProtectionEnabled = !_settings.TrackingProtectionEnabled;
+        _settings.Save(SettingsPath);
+        ApplySettings();
     }
 
     private void UpdateProtectionButton()
@@ -529,9 +533,14 @@ public partial class MainWindow : Window
     {
         var menu = new ContextMenu();
 
+        var settings = new MenuItem { Header = "Настройки…" };
+        settings.Click += (_, _) => OpenSettings();
+        menu.Items.Add(settings);
+        menu.Items.Add(new Separator());
+
         var tracking = new MenuItem
         {
-            Header = "Строгая защита от трекеров",
+            Header = "Строгая защита от отслеживания",
             IsCheckable = true,
             IsChecked = _settings.TrackingProtectionEnabled
         };
@@ -540,7 +549,7 @@ public partial class MainWindow : Window
 
         var memory = new MenuItem
         {
-            Header = "Выгружать неактивные вкладки (120 сек.)",
+            Header = $"Выгружать неактивные вкладки ({_settings.MemorySaverIdleSeconds} сек.)",
             IsCheckable = true,
             IsChecked = _settings.MemorySaverEnabled
         };
@@ -599,6 +608,10 @@ public partial class MainWindow : Window
                     return;
                 case Key.Tab:
                     SwitchTab(Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift) ? -1 : 1);
+                    e.Handled = true;
+                    return;
+                case Key.OemComma:
+                    OpenSettings();
                     e.Handled = true;
                     return;
             }
