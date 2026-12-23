@@ -34,8 +34,17 @@ internal sealed class UpdateService
     private static readonly JsonSerializerOptions JsonOptions =
         new(JsonSerializerDefaults.Web);
 
-    public static Version CurrentVersion =>
-        typeof(UpdateService).Assembly.GetName().Version ?? new Version(0, 1, 0);
+    public static Version CurrentVersion
+    {
+        get
+        {
+            var version = typeof(UpdateService).Assembly.GetName().Version ?? new Version(0, 1, 0);
+            return new Version(
+                Math.Max(0, version.Major),
+                Math.Max(0, version.Minor),
+                Math.Max(0, version.Build));
+        }
+    }
 
     public async Task<UpdateManifest> CheckForUpdateAsync(CancellationToken cancellationToken = default)
     {
@@ -93,6 +102,9 @@ internal sealed class UpdateService
 
         Directory.CreateDirectory(directory);
         var partialPath = destinationPath + ".download";
+        using var downloadTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        downloadTimeout.CancelAfter(TimeSpan.FromMinutes(15));
+        var downloadToken = downloadTimeout.Token;
 
         try
         {
@@ -105,14 +117,14 @@ internal sealed class UpdateService
             using var response = await Client.SendAsync(
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken).ConfigureAwait(false);
+                downloadToken).ConfigureAwait(false);
 
             response.EnsureSuccessStatusCode();
 
             if (response.Content.Headers.ContentLength is > MaximumInstallerBytes)
                 throw new InvalidDataException("Размер установщика превышает допустимый предел.");
 
-            await using var input = await response.Content.ReadAsStreamAsync(cancellationToken)
+            await using var input = await response.Content.ReadAsStreamAsync(downloadToken)
                 .ConfigureAwait(false);
             await using (var output = new FileStream(
                 partialPath,
@@ -128,7 +140,7 @@ internal sealed class UpdateService
 
                 while (true)
                 {
-                    var read = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                    var read = await input.ReadAsync(buffer, downloadToken).ConfigureAwait(false);
                     if (read == 0)
                         break;
 
@@ -137,11 +149,11 @@ internal sealed class UpdateService
                         throw new InvalidDataException("Загруженный установщик превышает допустимый размер.");
 
                     hash.AppendData(buffer, 0, read);
-                    await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken)
+                    await output.WriteAsync(buffer.AsMemory(0, read), downloadToken)
                         .ConfigureAwait(false);
                 }
 
-                await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+                await output.FlushAsync(downloadToken).ConfigureAwait(false);
 
                 var actualHash = hash.GetHashAndReset();
                 var expectedHash = Convert.FromHexString(manifest.Sha256);
