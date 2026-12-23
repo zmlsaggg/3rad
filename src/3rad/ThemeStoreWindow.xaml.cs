@@ -10,15 +10,18 @@ namespace ThreeRad;
 
 public partial class ThemeStoreWindow : Window
 {
-    private readonly BrowserSettings _settings;
+    private readonly bool _animationsEnabled;
     private readonly Dictionary<string, Border> _cardBorders = new(StringComparer.OrdinalIgnoreCase);
     private string _selectedThemeId;
 
-    internal ThemeStoreWindow(BrowserSettings settings)
+    internal string SelectedThemeId { get; private set; }
+
+    internal ThemeStoreWindow(string currentThemeId, bool animationsEnabled)
     {
         InitializeComponent();
-        _settings = settings;
-        _selectedThemeId = settings.ThemeId;
+        _animationsEnabled = animationsEnabled;
+        _selectedThemeId = currentThemeId;
+        SelectedThemeId = currentThemeId;
 
         foreach (var theme in ThemeCatalog.All)
             ThemeCardsHost.Children.Add(BuildThemeCard(theme));
@@ -27,7 +30,7 @@ public partial class ThemeStoreWindow : Window
 
         ApplyButton.Click += (_, _) =>
         {
-            _settings.ThemeId = _selectedThemeId;
+            SelectedThemeId = _selectedThemeId;
             DialogResult = true;
             Close();
         };
@@ -160,7 +163,7 @@ public partial class ThemeStoreWindow : Window
 
     private void AnimateCard(Border card, double scale)
     {
-        if (!_settings.AnimationsEnabled)
+        if (!_animationsEnabled)
             return;
 
         if (card.RenderTransform is not ScaleTransform transform)
