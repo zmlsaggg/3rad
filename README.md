@@ -1,0 +1,55 @@
+# 3rad
+
+A lightweight Chromium-based desktop browser for Windows, built with WPF and Microsoft Edge WebView2.
+
+## Why this stack
+
+3rad uses the WebView2 Evergreen Runtime already shared with Microsoft Edge instead of shipping a second Chromium browser or an Electron runtime. The native shell stays small; Chromium handles page rendering and site isolation.
+
+## Included protection
+
+- **SponsorBlock** — skips community-submitted sponsor segments on YouTube.
+- **uBlock Origin Lite** — declarative ad and tracker filtering.
+- **WebView2 Tracking Prevention** — browser-level tracker protection (Strict by default).
+- Extensions are downloaded from the Chrome Web Store update service during CI builds and installed into the 3rad profile as local unpacked extensions. Their source and licenses remain with their respective upstream projects.
+
+## Memory strategy
+
+- WebViews are created lazily when a tab is first selected.
+- By default, inactive tabs are disposed after 120 seconds. Their last URL and title are retained and restored when the tab is reopened.
+- All tabs share one WebView2 environment and profile.
+- No Electron, Node.js runtime, bundled Chromium, or always-running adblock process.
+
+The memory saver trades page state (for example, an unsent form) for lower memory use when a tab is evicted. Turn it off from the browser menu if that trade-off is not desirable.
+
+## Build
+
+Requirements: Windows 10/11, .NET 10 SDK, and Microsoft Edge WebView2 Runtime.
+
+```powershell
+pwsh ./scripts/Download-Extensions.ps1
+dotnet restore ./src/3rad/3rad.csproj
+dotnet publish ./src/3rad/3rad.csproj -c Release -r win-x64 --self-contained false -o ./artifacts/3rad
+```
+
+The GitHub Actions workflow performs the same build and uploads a ZIP artifact. If WebView2 Runtime is missing, install the Evergreen Runtime from Microsoft: https://developer.microsoft.com/microsoft-edge/webview2/
+
+## Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+L | Focus address bar |
+| Ctrl+T | New tab |
+| Ctrl+W | Close tab |
+| Ctrl+R / F5 | Reload |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Alt+Left / Alt+Right | Back / forward |
+| Enter in address bar | Navigate or search |
+
+## Third-party components
+
+- [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
+- [SponsorBlock](https://github.com/ajayyy/SponsorBlock) — GPL-3.0
+- [uBlock Origin Lite](https://github.com/gorhill/uBlock) — GPL-3.0
+
+3rad's native application source is Copyright (c) 2026 zmlsaggg. All rights reserved. Third-party components retain their own licenses.
