@@ -4,7 +4,7 @@
 
 #define AppName "3rad"
 #define AppPublisher "zmlsaggg"
-#define BuildDir "..\\artifacts\\3rad"
+#define BuildDir "..\artifacts\3rad"
 
 [Setup]
 AppId={{F11471B9-25EA-4AE8-98D1-3A4D0B000001}
@@ -26,10 +26,10 @@ ArchitecturesInstallIn64BitMode=x64
 WizardStyle=modern
 Compression=lzma2/ultra64
 SolidCompression=yes
-OutputDir=..\\artifacts
+OutputDir=..\artifacts
 OutputBaseFilename=3rad-Setup
-SetupIconFile=..\\src\\3rad\\branding\\3rad.ico
-UninstallDisplayIcon={app}\\3rad.exe
+SetupIconFile=..\src\3rad\branding\3rad.ico
+UninstallDisplayIcon={app}\3rad.exe
 SetupLogging=yes
 CloseApplications=yes
 CloseApplicationsFilter=*.exe,*.dll
@@ -39,10 +39,10 @@ VersionInfoDescription=3rad browser installer
 VersionInfoProductName=3rad
 VersionInfoProductVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}.0
-LicenseFile=..\\LICENSE
+LicenseFile=..\LICENSE
 
 [Languages]
-Name: "russian"; MessagesFile: "compiler:Languages\\Russian.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
@@ -55,23 +55,23 @@ english.WelcomeUpdateBody=Only application files will be updated. Your settings,
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительные ярлыки:"; Flags: unchecked
 
 [Files]
-Source: "{#BuildDir}\\*"; DestDir: "{app}"; Excludes: "runtime\\*"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#BuildDir}\\runtime\\windowsdesktop-runtime-10.0.16-win-x64.exe"; DestDir: "{tmp}"; Flags: ignoreversion
-Source: "{#BuildDir}\\runtime\\MicrosoftEdgeWebView2Setup.exe"; DestDir: "{tmp}"; Flags: ignoreversion; Check: not IsWebView2RuntimeInstalled
-Source: "..\\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BuildDir}\*"; DestDir: "{app}"; Excludes: "runtime\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#BuildDir}\runtime\windowsdesktop-runtime-10.0.16-win-x64.exe"; DestDir: "{tmp}"; Flags: ignoreversion
+Source: "{#BuildDir}\runtime\MicrosoftEdgeWebView2Setup.exe"; DestDir: "{tmp}"; Flags: ignoreversion; Check: not IsWebView2RuntimeInstalled
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\\3rad"; Filename: "{app}\\3rad.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\\3rad"; Filename: "{app}\\3rad.exe"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{group}\\Удалить 3rad"; Filename: "{uninstallexe}"
+Name: "{group}\3rad"; Filename: "{app}\3rad.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\3rad"; Filename: "{app}\3rad.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\Удалить 3rad"; Filename: "{uninstallexe}"
 
 [Run]
-Filename: "{tmp}\\windowsdesktop-runtime-10.0.16-win-x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Установка .NET 10 Desktop Runtime..."; Flags: waituntilterminated runhidden
-Filename: "{tmp}\\MicrosoftEdgeWebView2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Установка Microsoft Edge WebView2..."; Flags: waituntilterminated runhidden; Check: not IsWebView2RuntimeInstalled
-Filename: "{app}\\3rad.exe"; Description: "Запустить 3rad"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent
+Filename: "{tmp}\windowsdesktop-runtime-10.0.16-win-x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Установка .NET 10 Desktop Runtime..."; Flags: waituntilterminated runhidden
+Filename: "{tmp}\MicrosoftEdgeWebView2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Установка Microsoft Edge WebView2..."; Flags: waituntilterminated runhidden; Check: not IsWebView2RuntimeInstalled
+Filename: "{app}\3rad.exe"; Description: "Запустить 3rad"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}\\extensions"
+Type: filesandordirs; Name: "{app}\extensions"
 
 [Code]
 var
@@ -91,7 +91,7 @@ begin
   Result := '';
 
   if RegQueryStringValue(RootKey,
-    'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{F11471B9-25EA-4AE8-98D1-3A4D0B000001}_is1',
+    'Software\Microsoft\Windows\CurrentVersion\Uninstall\{F11471B9-25EA-4AE8-98D1-3A4D0B000001}_is1',
     'InstallLocation', Candidate) and Is3radInstallDir(Candidate) then
   begin
     Result := Candidate;
@@ -99,7 +99,7 @@ begin
   end;
 
   if RegQueryStringValue(RootKey,
-    'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{F11471B9-25EA-4AE8-98D1-3A4D0B000001}_is1',
+    'Software\Microsoft\Windows\CurrentVersion\Uninstall\{F11471B9-25EA-4AE8-98D1-3A4D0B000001}_is1',
     'Inno Setup: App Path', Candidate) and Is3radInstallDir(Candidate) then
   begin
     Result := Candidate;
@@ -107,7 +107,7 @@ begin
   end;
 
   if RegQueryStringValue(RootKey,
-    'Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\3rad.exe',
+    'Software\Microsoft\Windows\CurrentVersion\App Paths\3rad.exe',
     '', Candidate) and FileExists(Candidate) then
     Result := ExtractFileDir(Candidate);
 end;
@@ -136,7 +136,7 @@ begin
 
     if Result = '' then
     begin
-      Candidate := ExpandConstant('{autopf}\\3rad');
+      Candidate := ExpandConstant('{autopf}\3rad');
       if Is3radInstallDir(Candidate) then
         Result := Candidate;
     end;
@@ -150,14 +150,14 @@ begin
 
     if Result = '' then
     begin
-      if Is3radInstallDir('D:\\Program Files\\3rad') then
-        Result := 'D:\\Program Files\\3rad'
-      else if Is3radInstallDir('D:\\Program Files') then
-        Result := 'D:\\Program Files'
-      else if Is3radInstallDir('C:\\Program Files\\3rad') then
-        Result := 'C:\\Program Files\\3rad'
-      else if Is3radInstallDir('C:\\Program Files') then
-        Result := 'C:\\Program Files';
+      if Is3radInstallDir('D:\Program Files\3rad') then
+        Result := 'D:\Program Files\3rad'
+      else if Is3radInstallDir('D:\Program Files') then
+        Result := 'D:\Program Files'
+      else if Is3radInstallDir('C:\Program Files\3rad') then
+        Result := 'C:\Program Files\3rad'
+      else if Is3radInstallDir('C:\Program Files') then
+        Result := 'C:\Program Files';
     end;
 
     DetectedInstallDir := Result;
@@ -171,7 +171,7 @@ function GetDefaultInstallDir(Param: string): string;
 begin
   Result := FindExistingInstallDir;
   if Result = '' then
-    Result := ExpandConstant('{autopf}\\3rad');
+    Result := ExpandConstant('{autopf}\3rad');
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -185,7 +185,7 @@ var
 begin
   Version := '';
   Result := RegQueryStringValue(RootKey,
-    'Software\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+    'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
     'pv', Version) and (Version <> '') and (Version <> '0.0.0.0');
 end;
 
