@@ -15,6 +15,11 @@ AppPublisher={#AppPublisher}
 DefaultDirName={autopf}\3rad
 DefaultGroupName=3rad
 DisableProgramGroupPage=yes
+DisableDirPage=auto
+UsePreviousAppDir=yes
+UsePreviousGroup=yes
+UsePreviousTasks=yes
+Uninstallable=yes
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
@@ -26,7 +31,8 @@ OutputBaseFilename=3rad-Setup
 SetupIconFile=..\src\3rad\branding\3rad.ico
 UninstallDisplayIcon={app}\3rad.exe
 SetupLogging=yes
-CloseApplications=force
+CloseApplications=yes
+CloseApplicationsFilter=*.exe,*.dll
 RestartApplications=no
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription=3rad browser installer
@@ -38,6 +44,12 @@ LicenseFile=..\LICENSE
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[CustomMessages]
+russian.WelcomeUpdateTitle=Обновление 3rad
+russian.WelcomeUpdateBody=Будут обновлены только файлы программы. Ваши настройки, cookies, история, расширения и профиль останутся на месте.
+english.WelcomeUpdateTitle=Update 3rad
+english.WelcomeUpdateBody=Only application files will be updated. Your settings, cookies, history, extensions and browser profile will be kept.
 
 [Tasks]
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительные ярлыки:"; Flags: unchecked
@@ -60,3 +72,13 @@ Filename: "{app}\3rad.exe"; Description: "Запустить 3rad"; WorkingDir: 
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\extensions"
+
+[Code]
+procedure InitializeWizard;
+begin
+  if WizardForm.PrevAppDir <> '' then
+  begin
+    WizardForm.WelcomeLabel1.Caption := CustomMessage('WelcomeUpdateTitle');
+    WizardForm.WelcomeLabel2.Caption := CustomMessage('WelcomeUpdateBody');
+  end;
+end;
