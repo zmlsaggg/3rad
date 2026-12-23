@@ -3,6 +3,7 @@ using ThreeRad.Security;
 using ThreeRad.Themes;
 using System.IO;
 using System.Windows;
+using System.Windows.Media;
 
 namespace ThreeRad;
 
