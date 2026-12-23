@@ -35,9 +35,6 @@ internal sealed class SearchService
         Timeout = Timeout.InfiniteTimeSpan
     };
 
-    private static readonly JsonSerializerOptions JsonOptions =
-        new(JsonSerializerDefaults.Web);
-
     private const int MaxQueryLength = 256;
     private const int MaxRelatedTopics = 6;
     private const int MaxEncyclopediaResults = 8;
@@ -143,6 +140,10 @@ internal sealed class SearchService
         {
             return null;
         }
+        catch (IOException)
+        {
+            return null;
+        }
         catch (JsonException)
         {
             return null;
@@ -194,6 +195,10 @@ internal sealed class SearchService
             return Array.Empty<SearchResultItem>();
         }
         catch (HttpRequestException)
+        {
+            return Array.Empty<SearchResultItem>();
+        }
+        catch (IOException)
         {
             return Array.Empty<SearchResultItem>();
         }
