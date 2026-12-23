@@ -1,6 +1,7 @@
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using ThreeRad.Services;
+using ThreeRad.Themes;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
@@ -35,6 +36,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _settings = BrowserSettings.Load(SettingsPath);
+        ThemeService.Apply(_settings.ThemeId);
 
         Loaded += OnLoaded;
         Closing += (_, _) => _settings.Save(SettingsPath);
@@ -146,6 +148,7 @@ public partial class MainWindow : Window
 
         _tabs.Add(tab);
         TabBar.Children.Add(tab.Header);
+        AnimateTabEntrance(tab);
         await ActivateTabAsync(tab);
     }
 
@@ -400,9 +403,67 @@ public partial class MainWindow : Window
         foreach (var tab in _tabs)
         {
             if (tab.Header is not null)
-                tab.Header.Background = tab == _activeTab
-                    ? Brushes.White
-                    : new SolidColorBrush(Color.FromRgb(213, 219, 228));
+            {
+                tab.Header.Background = (Brush)Application.Current.Resources[
+                    tab == _activeTab ? "ActiveTabBackground" : "InactiveTabBackground"];
+                tab.Header.BorderBrush = (Brush)Application.Current.Resources["AccentBrush"];
+                tab.Header.BorderThickness = tab == _activeTab
+                    ? new Thickness(0, 0, 0, 2)
+                    : new Thickness(0);
+            }
+        }
+    }
+
+    private void AnimateTabEntrance(BrowserTab tab)
+    {
+        if (!_settings.AnimationsEnabled || tab.Header is null)
+            return;
+
+        var header = tab.Header;
+        header.Opacity = 0;
+        header.RenderTransform = new TranslateTransform(0, 5);
+
+        header.BeginAnimation(OpacityProperty,
+            new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))
+            {
+                EasingFunction = new System.Windows.Media.Animation.QuadraticEase
+                {
+                    EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut
+                }
+            });
+
+        if (header.RenderTransform is TranslateTransform transform)
+        {
+            transform.BeginAnimation(TranslateTransform.YProperty,
+                new System.Windows.Media.Animation.DoubleAnimation(5, 0, TimeSpan.FromMilliseconds(180))
+                {
+                    EasingFunction = new System.Windows.Media.Animation.QuadraticEase
+                    {
+                        EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut
+                    }
+                });
+        }
+    }
+
+    private void ApplyAppearance()
+    {
+        ThemeService.Apply(_settings.ThemeId);
+        UpdateSelectedTabHeaders();
+        UpdateProtectionButton();
+    }
+
+    private void OpenThemeStore()
+    {
+        var store = new ThemeStoreWindow(_settings.ThemeId, _settings.AnimationsEnabled)
+        {
+            Owner = this
+        };
+
+        if (store.ShowDialog() == true)
+        {
+            _settings.ThemeId = store.SelectedThemeId;
+            _settings.Save(SettingsPath);
+            ApplyAppearance();
         }
     }
 
@@ -504,11 +565,12 @@ public partial class MainWindow : Window
 
     private void OpenSettings()
     {
-        var window = new SettingsWindow(_settings) { Owner = this };
+        var window = new SettingsWindow(_settings, ApplyAppearance) { Owner = this };
         if (window.ShowDialog() == true)
         {
             _settings.Save(SettingsPath);
             ApplySettings();
+            ApplyAppearance();
         }
     }
 
@@ -574,6 +636,10 @@ public partial class MainWindow : Window
         var settings = new MenuItem { Header = "Настройки…" };
         settings.Click += (_, _) => OpenSettings();
         menu.Items.Add(settings);
+
+        var themes = new MenuItem { Header = "Магазин тем…" };
+        themes.Click += (_, _) => OpenThemeStore();
+        menu.Items.Add(themes);
         menu.Items.Add(new Separator());
 
         var tracking = new MenuItem
