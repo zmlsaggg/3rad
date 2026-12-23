@@ -649,6 +649,10 @@ public partial class MainWindow : Window
 
 
     private readonly SearchService _searchService = new();
+    private readonly UpdateService _updateService = new();
+    private UpdateManifest? _availableUpdate;
+    private bool _isUpdateCheckRunning;
+    private bool _isUpdateInstallRunning;
     private string? _brandLogoDataUri;
 
     private string HomeUrl => NewTabUrl;
@@ -696,6 +700,7 @@ public partial class MainWindow : Window
         AddressBox.KeyDown += OnAddressKeyDown;
         ShieldButton.Click += (_, _) => ToggleTrackingProtection();
         DownloadsButton.Click += (_, _) => OpenDownloads();
+        UpdateButton.Click += async (_, _) => await InstallAvailableUpdateAsync();
         MenuButton.Click += (_, _) => OpenMenu();
         MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
         MaximizeButton.Click += (_, _) =>
@@ -737,6 +742,7 @@ public partial class MainWindow : Window
 
             StartupMessage.Visibility = Visibility.Collapsed;
             await CreateTabAsync(HomeUrl);
+            _ = CheckForUpdatesAsync(force: false, showResult: false);
         }
         catch (Exception ex)
         {
@@ -1538,9 +1544,212 @@ public partial class MainWindow : Window
         });
     }
 
+    private void SetAvailableUpdate(UpdateManifest? manifest)
+    {
+        _availableUpdate = manifest;
+        UpdateButton.Visibility = manifest is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateButton.IsEnabled = true;
+        UpdateButton.Content = "↑";
+        UpdateButton.ToolTip = manifest is null
+            ? "Обновлений нет"
+            : $"Доступно обновление 3rad v{manifest.Version} — нажмите, чтобы установить";
+    }
+
+    private async Task CheckForUpdatesAsync(bool force, bool showResult)
+    {
+        if (_isUpdateCheckRunning)
+            return;
+
+        var now = DateTime.UtcNow;
+        var checkInterval = TimeSpan.FromHours(6);
+        if (!force && now - _settings.LastUpdateCheckUtc < checkInterval)
+        {
+            if (Version.TryParse(_settings.AvailableUpdateVersion, out var cachedVersion) &&
+                !string.IsNullOrWhiteSpace(_settings.AvailableUpdateSha256) &&
+                cachedVersion > UpdateService.CurrentVersion)
+            {
+                SetAvailableUpdate(new UpdateManifest(
+                    cachedVersion.ToString(),
+                    _settings.AvailableUpdateSha256,
+                    "v" + cachedVersion));
+            }
+            return;
+        }
+
+        _isUpdateCheckRunning = true;
+        var oldContent = UpdateButton.Content;
+        UpdateButton.Content = "…";
+        UpdateButton.ToolTip = "Проверяем наличие обновлений…";
+
+        try
+        {
+            var manifest = await _updateService.CheckForUpdateAsync();
+            _settings.LastUpdateCheckUtc = DateTime.UtcNow;
+
+            if (manifest.ParsedVersion > UpdateService.CurrentVersion)
+            {
+                _settings.AvailableUpdateVersion = manifest.Version;
+                _settings.AvailableUpdateSha256 = manifest.Sha256;
+                SetAvailableUpdate(manifest);
+                if (showResult)
+                {
+                    var choice = MessageBox.Show(
+                        this,
+                        $"Доступна новая версия 3rad: v{manifest.Version}.\n\nТекущая версия: v{UpdateService.CurrentVersion}.\n\nСкачать и установить обновление?",
+                        "3rad — доступно обновление",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Information);
+                    if (choice == MessageBoxResult.Yes)
+                        await InstallAvailableUpdateAsync();
+                }
+            }
+            else
+            {
+                _settings.AvailableUpdateVersion = null;
+                _settings.AvailableUpdateSha256 = null;
+                SetAvailableUpdate(null);
+                if (showResult)
+                {
+                    MessageBox.Show(
+                        this,
+                        $"У вас установлена актуальная версия 3rad (v{UpdateService.CurrentVersion}).",
+                        "3rad — обновлений нет",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                }
+            }
+
+            _settings.Save(SettingsPath);
+        }
+        catch (Exception ex)
+        {
+            UpdateButton.Content = oldContent;
+            UpdateButton.ToolTip = "Не удалось проверить обновления. Нажмите, чтобы повторить.";
+            if (showResult)
+            {
+                MessageBox.Show(
+                    this,
+                    "Не удалось проверить наличие обновлений. Проверьте подключение к интернету и попробуйте ещё раз.\n\n" + ex.Message,
+                    "3rad — проверка обновлений",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+        }
+        finally
+        {
+            _isUpdateCheckRunning = false;
+            if (_availableUpdate is not null)
+                SetAvailableUpdate(_availableUpdate);
+            else if (UpdateButton.Visibility == Visibility.Collapsed)
+                UpdateButton.Content = "↑";
+        }
+    }
+
+    private async Task InstallAvailableUpdateAsync()
+    {
+        if (_isUpdateInstallRunning)
+            return;
+
+        if (_availableUpdate is null)
+        {
+            await CheckForUpdatesAsync(force: true, showResult: true);
+            return;
+        }
+
+        var manifest = _availableUpdate;
+        var confirm = MessageBox.Show(
+            this,
+            $"Будет загружен 3rad v{manifest.Version}.\n\nПосле загрузки браузер закроется и запустится установщик. Он обновит файлы в текущей папке, не удаляя профиль, cookies, историю и настройки.\n\nДля обновления в Program Files Windows запросит подтверждение UAC.\n\nПродолжить?",
+            "3rad — обновление",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes)
+            return;
+
+        _isUpdateInstallRunning = true;
+        UpdateButton.IsEnabled = false;
+        UpdateButton.Content = "↓";
+        UpdateButton.ToolTip = "Загружаем обновление 3rad…";
+
+        try
+        {
+            var updateDirectory = Path.Combine(_dataRoot, "Updates");
+            var installerPath = Path.Combine(updateDirectory, $"3rad-Setup-{manifest.Version}.exe");
+            await _updateService.DownloadAndVerifyInstallerAsync(manifest, installerPath);
+
+            var start = MessageBox.Show(
+                this,
+                $"3rad v{manifest.Version} загружен и проверен по SHA-256.\n\nСейчас откроется установщик. Браузер закроется, а после установки его можно будет запустить с финального экрана.",
+                "3rad — обновление готово",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Information);
+
+            if (start != MessageBoxResult.OK)
+                return;
+
+            var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = installerPath,
+                UseShellExecute = true,
+                Verb = "runas"
+            });
+
+            if (process is null)
+                throw new InvalidOperationException("Windows не запустила установщик 3rad.");
+
+            Close();
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            MessageBox.Show(
+                this,
+                "Запуск установщика был отменён в запросе UAC. 3rad не изменён.",
+                "3rad — обновление отменено",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                this,
+                "Не удалось загрузить или запустить обновление. Текущая версия 3rad не изменена.\n\n" + ex.Message,
+                "3rad — ошибка обновления",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+        finally
+        {
+            _isUpdateInstallRunning = false;
+            if (!IsLoaded)
+                return;
+            UpdateButton.IsEnabled = true;
+            UpdateButton.Content = "↑";
+            UpdateButton.ToolTip = _availableUpdate is null
+                ? "Проверить обновления"
+                : $"Доступно обновление 3rad v{_availableUpdate.Version} — нажмите, чтобы установить";
+        }
+    }
+
     private void OpenMenu()
     {
         var menu = new ContextMenu();
+
+        var checkUpdates = new MenuItem { Header = "Проверить обновления…" };
+        checkUpdates.Click += async (_, _) => await CheckForUpdatesAsync(force: true, showResult: true);
+        menu.Items.Add(checkUpdates);
+
+        if (_availableUpdate is not null)
+        {
+            var installUpdate = new MenuItem
+            {
+                Header = $"Скачать и установить 3rad v{_availableUpdate.Version}…"
+            };
+            installUpdate.Click += async (_, _) => await InstallAvailableUpdateAsync();
+            menu.Items.Add(installUpdate);
+        }
+
+        menu.Items.Add(new Separator());
 
         var settings = new MenuItem { Header = "Настройки…" };
         settings.Click += (_, _) => OpenSettings();
