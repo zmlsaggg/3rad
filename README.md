@@ -43,9 +43,19 @@ GitHub Actions publishes `3rad-Setup.exe` and its SHA-256 checksum to every succ
 
 For automatic Release publishing, enable **Settings → Actions → General → Workflow permissions → Read and write permissions** in the repository. If organization policy prevents this, create a token with repository Contents read/write access and add it as the Actions secret `RELEASE_TOKEN`.
 
-## Visual design\n\nThe native shell uses a compact custom title bar with tabs and window controls integrated into one row, plus the Windows 11 DWM Mica backdrop for the main window and transient Acrylic for settings and theme dialogs on Windows 11 22H2 or newer. Older Windows versions use an opaque theme fallback. The tab strip, toolbar, address field and settings cards use subdued translucent surfaces, soft borders and neutral accent colors. No always-running blur process or third-party visual framework is used.\n\n## Start page and window chrome
+## Visual design
 
-New tabs open a small local 3rad start page rather than a search provider's promotional homepage. Its search form sends queries directly to the selected engine (DuckDuckGo or Brave Search). The native Windows title bar is integrated into the tab strip; window controls remain available at the right, and the browser toolbar is kept on the next compact row.
+The native shell uses a compact custom title bar with tabs and window controls integrated into one row, plus the Windows 11 DWM Mica backdrop for the main window and transient Acrylic for settings and theme dialogs on Windows 11 22H2 or newer. Older Windows versions use an opaque theme fallback. The tab strip, toolbar, address field and settings cards use subdued translucent surfaces, soft borders and neutral accent colors. No always-running blur process or third-party visual framework is used.
+
+## Start page and 3rad Search
+
+New tabs open a locally rendered 3rad page using the browser's bundled logo. Search queries from this page or the address bar are handled in the native C# layer with asynchronous HTTP requests directly from the user's device; there is no 3rad search server, API key, or separate search process.
+
+The in-page results combine DuckDuckGo Instant Answers (when available) and Russian Wikipedia article matches. The full web index is not exposed by the free DuckDuckGo Instant Answer API, so the **Весь интернет** button opens the selected full-search provider (DuckDuckGo or Brave Search) instead of pretending that the limited instant-answer response is a complete web SERP. The interface displays source attribution and links for returned material.
+
+Requests are sent only after the user submits a query. DuckDuckGo and Wikipedia lookups run concurrently with a 6-second timeout; a new query or navigation cancels obsolete work. Provider failures or rate limits leave the browser usable and the full-web-search button available. This avoids blocking the browser UI, but cannot eliminate network latency or guarantee that third-party providers will always respond.
+
+DuckDuckGo's Instant Answer API is documented as a limited answers API, not a full search-results API. Its published usage requirements include attribution, a descriptive `t` parameter, and non-commercial use unless DuckDuckGo grants written approval. See [DuckDuckGo Instant Answer API requirements](https://duckduckgo.com/api). Wikipedia requests use the [MediaWiki Action API](https://www.mediawiki.org/wiki/API:Search) and a descriptive User-Agent; Wikimedia applies rate limits, so the built-in results are best-effort rather than unlimited.
 
 ## Appearance and themes
 
