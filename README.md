@@ -53,11 +53,13 @@ The start page has an **Изображения** mode alongside Search. It expos
 
 On Windows, Variants 1, 2 and 4 are requested by the native C# service over HTTPS through the WebView2 message bridge. Variant 3 uses Puter.js within the browser profile. The public GitHub Pages page uses the browser APIs directly.
 
-After a successful generation, 3rad can publish a numbered share link such as `https://zmlsaggg.github.io/3rad/generated/123`. The image is optimized to WebP where possible, uploaded to TempFile.org and kept for **48 hours**. The lightweight route page lives in GitHub Pages; the image binary stays on TempFile.org, so it does not inflate the Pages repository or its traffic. The link carries the TempFile file ID in its query string, while a public CounterAPI counter assigns the next number. The counter is public and unauthenticated, so it is suitable for a hobby feature but is not tamper-proof; users could artificially advance the sequence. TempFile.org offers up to 48 hours of retention only, not permanent storage, and its API prohibits commercial use without permission.
+After a successful generation, 3rad publishes a link such as `https://zmlsaggg.github.io/3rad/generated/123` and updates the visible address on the start page. The share-page path is on the 3rad domain; the `f` and `e` query parameters carry the temporary file ID and expiry because GitHub Pages is static and has no database lookup for numbered paths. The image is optimized to WebP where possible, uploaded to TempFile.org and kept for **48 hours**. If the public number counter is unavailable, the share still stays on the 3rad domain under `/generated/unlisted`. The counter is public and unauthenticated, so it is not tamper-proof. TempFile.org offers up to 48 hours of retention only, not permanent storage.
 
 ## Build
 
 End users need only Windows 10/11 and the single `3rad-Setup.exe` file from GitHub Releases. No ZIP extraction or manual runtime installation is required.
+
+The **Загрузки** toolbar button opens the in-browser download library. It lists files downloaded by 3rad (not unrelated files from the Windows Downloads folder), tracks progress and status, and can open a file or reveal it in Explorer. Its recent-download history is stored separately in the 3rad profile; the files themselves stay in the standard Windows Downloads folder.
 
 The Inno Setup installer bundles the browser, SponsorBlock, uBlock Origin Lite, the .NET 10 Desktop Runtime installer, and the WebView2 Evergreen bootstrapper. Before copying or launching the WebView2 bootstrapper, Setup checks Microsoft's Runtime registration in both HKLM and HKCU and in both 32-bit and 64-bit registry views; an existing Runtime is reused, so repeat installs do not download or reinstall it. Setup locates an existing 3rad installation from its uninstall/App Paths registration and checks existing `3rad.exe` locations under Program Files (including `D:\\Program Files`). When found, the previous directory is selected automatically and the destination page is skipped, so the application files are updated in place. The same AppId and uninstall registration are retained. A running browser is offered for graceful closure before files are replaced. The browser profile is stored separately in `%LocalAppData%\\3rad`; the installer and uninstaller do not remove that profile.
 
@@ -134,6 +136,10 @@ Open the browser menu → **Настройки**, press **Ctrl+,** or type `3rad
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Alt+Left / Alt+Right | Back / forward |
 | Enter in address bar | Navigate or search |
+
+## Mobile preview
+
+The first cross-platform shell lives in `mobile/3rad.Mobile`. It reuses the hosted start page inside a native .NET MAUI WebView and shares web updates with the desktop browser. GitHub Actions builds an Android APK preview and an iOS Simulator app when the mobile shell or shared web UI changes. These are foundation builds, not feature-complete browser ports. A persistent Android signing key is needed for seamless APK updates; an Apple Developer signing identity and provisioning profile are required for an installable iOS IPA.
 
 ## Third-party components
 
