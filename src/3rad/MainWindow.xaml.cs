@@ -126,7 +126,6 @@ public partial class MainWindow : Window
         ReloadButton.Click += (_, _) => _activeTab?.View?.CoreWebView2?.Reload();
         AddressBox.KeyDown += OnAddressKeyDown;
         AddressBox.TextChanged += AddressBox_TextChanged;
-        AddressBox.TextChanged += AddressBox_TextChanged;
         ShieldButton.Click += (_, _) => ToggleTrackingProtection();
         DownloadsButton.Click += async (_, _) => await OpenDownloadsAsync();
         StoreButton.Click += async (_, _) => await OpenStoreAsync();
@@ -2787,6 +2786,10 @@ public partial class MainWindow : Window
             case (ModifierKeys.Alt, Key.Right):
                 e.Handled = true;
                 NavigateForward(focused);
+                break;
+            case (ModifierKeys.None, Key.Escape) when AddressSuggestionsPopup.IsOpen:
+                e.Handled = true;
+                CloseAddressSuggestions();
                 break;
             case (ModifierKeys.None, Key.Escape) when AddressBox.IsFocused:
                 e.Handled = true;
