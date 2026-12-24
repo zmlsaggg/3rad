@@ -1163,10 +1163,8 @@ public partial class MainWindow : Window
     {
         try
         {
-            if (!File.Exists(DownloadsHistoryPath))
-                return;
-
-            if (_isPrivateBrowsing)
+            if (_isPrivateBrowsing ||
+                (!File.Exists(DownloadsHistoryPath) && !File.Exists(DownloadsHistoryPath + ".enc")))
                 return;
             var history = EncryptedJsonStore.LoadOrMigrate(
                 DownloadsHistoryPath, static () => new List<DownloadHistoryEntry>());
@@ -2360,7 +2358,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            if (!File.Exists(SessionPath)) return [];
+            if (!File.Exists(SessionPath) && !File.Exists(SessionPath + ".enc")) return [];
             var saved = EncryptedJsonStore.LoadOrMigrate(
                 SessionPath, static () => new List<string>());
             return saved.Where(url => InternalPages.IsInternal(url) || BrowserHistoryStore.IsWebUrl(url))
