@@ -67,9 +67,21 @@ internal static class InternalPages
         IsExactWebAddress(url, StartUrl);
 
     public static bool IsInternal(string? url) =>
-        IsStart(url) || IsSettings(url) || IsExtensions(url) || IsDownloads(url) ||
-        IsHistory(url) || IsStore(url) ||
-        IsInternalAsset(url);
+        IsStart(url) || IsStartAsset(url) ||
+        IsSettings(url) || IsExtensions(url) || IsDownloads(url) ||
+        IsHistory(url) || IsStore(url) || IsInternalAsset(url);
+
+    private static bool IsStartAsset(string? value)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
+            !Uri.TryCreate(StartUrl, UriKind.Absolute, out var trusted) ||
+            !uri.Scheme.Equals(trusted.Scheme, StringComparison.OrdinalIgnoreCase) ||
+            !uri.Host.Equals(trusted.Host, StringComparison.OrdinalIgnoreCase) ||
+            uri.Port != trusted.Port || !string.IsNullOrEmpty(uri.UserInfo))
+            return false;
+
+        return Files.ContainsKey(uri.AbsolutePath);
+    }
 
     public static bool IsSettings(string? url) => IsExactInternalPage(url, "settings");
     public static bool IsExtensions(string? url) => IsExactInternalPage(url, "extensions");
