@@ -157,5 +157,64 @@
                 </StackPanel>
             </ContentControl>
         </local:SoftMenu>
-    </Grid>
+            <Popup x:Name="AddressSuggestionsPopup"
+               PlacementTarget="{Binding ElementName=AddressBox}"
+               Placement="Bottom" VerticalOffset="7" HorizontalOffset="0"
+               StaysOpen="True" AllowsTransparency="True" PopupAnimation="Fade">
+            <Border Width="{Binding ActualWidth, ElementName=AddressBox}"
+                    MaxHeight="390" CornerRadius="16" Padding="6"
+                    Background="{DynamicResource PopupBackground}"
+                    BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="24" ShadowDepth="8" Opacity="0.28"/>
+                </Border.Effect>
+                <ListBox x:Name="AddressSuggestionsList" Background="Transparent" BorderThickness="0"
+                         MaxHeight="378" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         PreviewMouseLeftButtonUp="AddressSuggestionsList_PreviewMouseLeftButtonUp">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="10,8"/>
+                            <Setter Property="Margin" Value="0,1"/>
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="Plate" Background="Transparent" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Plate" Property="Background" Value="{DynamicResource HoverBackground}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Plate" Property="Background" Value="{DynamicResource PressedBackground}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="30"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Kind, Converter={x:Static local:SuggestionKindGlyphConverter.Instance}}"
+                                           FontFamily="{StaticResource IconFont}" FontSize="15"
+                                           Foreground="{DynamicResource MutedForeground}" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding Text}" FontSize="13.5" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Detail}" FontSize="11"
+                                               Foreground="{DynamicResource MutedForeground}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
+        </Popup>
+</Grid>
 </Window>
