@@ -19,6 +19,7 @@ internal static class EncryptedJsonStore
 
     private static readonly byte[] KeyEntropy = Encoding.UTF8.GetBytes("3rad.local-key.v1");
     private static readonly byte[] AssociatedData = Encoding.UTF8.GetBytes("3rad.encrypted-json.v1");
+    private static readonly object KeyGate = new();
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     private sealed record Envelope(int Version, string Nonce, string Tag, string Ciphertext);
@@ -204,45 +205,51 @@ internal static class EncryptedJsonStore
 
     private static byte[] LoadOrCreateAesKey(string directory)
     {
-        var protectedKeyPath = Path.Combine(directory, "settings.key.dpapi");
-        if (File.Exists(protectedKeyPath))
+        // Several app stores can be saved for the first time at the same time (history,
+        // session, downloads and settings). Serialize key creation so they can never
+        // encrypt files with different freshly generated keys.
+        lock (KeyGate)
         {
-            var protectedKey = File.ReadAllBytes(protectedKeyPath);
+            var protectedKeyPath = Path.Combine(directory, "settings.key.dpapi");
+            if (File.Exists(protectedKeyPath))
+            {
+                var protectedKey = File.ReadAllBytes(protectedKeyPath);
+                try
+                {
+                    var key = ProtectedData.Unprotect(
+                        protectedKey, KeyEntropy, DataProtectionScope.CurrentUser);
+
+                    if (key.Length != KeySize)
+                    {
+                        CryptographicOperations.ZeroMemory(key);
+                        throw new CryptographicException("The protected 3rad key has an invalid length.");
+                    }
+
+                    return key;
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(protectedKey);
+                }
+            }
+
+            var newKey = RandomNumberGenerator.GetBytes(KeySize);
+            var protectedNewKey = ProtectedData.Protect(
+                newKey, KeyEntropy, DataProtectionScope.CurrentUser);
             try
             {
-                var key = ProtectedData.Unprotect(
-                    protectedKey, KeyEntropy, DataProtectionScope.CurrentUser);
-
-                if (key.Length != KeySize)
-                {
-                    CryptographicOperations.ZeroMemory(key);
-                    throw new CryptographicException("The protected 3rad key has an invalid length.");
-                }
-
-                return key;
+                WriteAtomically(protectedKeyPath, protectedNewKey);
+                return newKey;
+            }
+            catch
+            {
+                CryptographicOperations.ZeroMemory(newKey);
+                throw;
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(protectedKey);
+                CryptographicOperations.ZeroMemory(protectedNewKey);
             }
-        }
-
-        var newKey = RandomNumberGenerator.GetBytes(KeySize);
-        var protectedNewKey = ProtectedData.Protect(
-            newKey, KeyEntropy, DataProtectionScope.CurrentUser);
-        try
-        {
-            WriteAtomically(protectedKeyPath, protectedNewKey);
-            return newKey;
-        }
-        catch
-        {
-            CryptographicOperations.ZeroMemory(newKey);
-            throw;
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(protectedNewKey);
         }
     }
 
