@@ -49,7 +49,7 @@ public sealed class MainPage : ContentPage
         var toolbar = new Grid
         {
             Padding = new Thickness(8, 8),
-            ColumnSpacing = 5,
+            ColumnSpacing = 3,
             BackgroundColor = Color.FromArgb("#1b1e25")
         };
         toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
@@ -131,9 +131,9 @@ public sealed class MainPage : ContentPage
     private static Button CreateToolbarButton(string text, string hint) => new()
     {
         Text = text,
-        FontSize = 17,
-        WidthRequest = 38,
-        HeightRequest = 40,
+        FontSize = 16,
+        WidthRequest = 32,
+        HeightRequest = 38,
         Padding = 0,
         CornerRadius = 11,
         BackgroundColor = Color.FromArgb("#2b2f39"),

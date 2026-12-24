@@ -545,7 +545,7 @@ public partial class MainWindow : Window
             if (_adultAllowedNavigations.Remove((core, args.Uri)))
                 return;
 
-            if (!_isPrivateBrowsing && ownerTab is not null && args.IsUserInitiated && _adultSiteFilter.IsAdultUrl(args.Uri))
+            if (!_isPrivateBrowsing && ownerTab is not null && _adultSiteFilter.IsAdultUrl(args.Uri))
             {
                 args.Cancel = true;
                 Dispatcher.BeginInvoke(() => AskToOpenAdultSitePrivately(ownerTab!, core, args.Uri));
