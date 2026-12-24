@@ -41,7 +41,9 @@ internal sealed class TorService : IDisposable
     public TorService(string dataRoot)
     {
         _root = Path.Combine(dataRoot, "TorBundle");
-        _runtimeRoot = Path.Combine(dataRoot, "TorRuntime");
+        // torrc includes private bridge addresses and tor.log can record bridge endpoints.
+        // Keep runtime state in a per-instance temp directory and remove it when Tor stops.
+        _runtimeRoot = Path.Combine(Path.GetTempPath(), "3rad-tor-runtime-" + Guid.NewGuid().ToString("N"));
         _socksPort = FindFreeLoopbackPort();
     }
 
@@ -489,6 +491,15 @@ internal sealed class TorService : IDisposable
             // Closing the job handle is the final kill-on-close guarantee for every child process.
             job?.Dispose();
             process?.Dispose();
+            try
+            {
+                if (Directory.Exists(_runtimeRoot))
+                    Directory.Delete(_runtimeRoot, recursive: true);
+            }
+            catch
+            {
+                // The runtime contains bridge/configuration state; cleanup is best-effort on Windows.
+            }
         }
     }
 

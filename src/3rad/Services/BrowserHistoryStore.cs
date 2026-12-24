@@ -28,9 +28,17 @@ internal sealed class BrowserHistoryStore
             !File.Exists(_encryptedStorePath) &&
             File.Exists(_legacyDatabasePath))
         {
-            _entries = ReadLegacyDatabase();
-            SaveUnsafe();
-            RemoveLegacyDatabase();
+            try
+            {
+                _entries = ReadLegacyDatabase();
+                SaveUnsafe();
+                RemoveLegacyDatabase();
+            }
+            catch (SqliteException)
+            {
+                // Keep an unreadable legacy database intact; never replace it with an empty file.
+                _entries = new List<BrowserHistoryEntry>();
+            }
         }
         else
         {
@@ -38,7 +46,17 @@ internal sealed class BrowserHistoryStore
                 _encryptedStorePath, static () => new List<BrowserHistoryEntry>());
             NormalizeEntries();
             if (File.Exists(_legacyDatabasePath))
-                RemoveLegacyDatabase();
+            {
+                try
+                {
+                    Import(ReadLegacyDatabase());
+                    RemoveLegacyDatabase();
+                }
+                catch (SqliteException)
+                {
+                    // Preserve the old database if migration cannot read it.
+                }
+            }
         }
     }
 
@@ -171,47 +189,40 @@ internal sealed class BrowserHistoryStore
     private List<BrowserHistoryEntry> ReadLegacyDatabase()
     {
         var migrated = new List<BrowserHistoryEntry>();
-        try
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
-            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            DataSource = _legacyDatabasePath,
+            Mode = SqliteOpenMode.ReadOnly,
+            Cache = SqliteCacheMode.Shared,
+            Pooling = false
+        }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT url, title, last_visited_ms, visit_count
+            FROM history
+            ORDER BY last_visited_ms DESC
+            LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$limit", MaximumEntries);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            var url = reader.GetString(0);
+            if (!IsWebUrl(url))
+                continue;
+            try
             {
-                DataSource = _legacyDatabasePath,
-                Mode = SqliteOpenMode.ReadOnly,
-                Cache = SqliteCacheMode.Shared,
-                Pooling = false
-            }.ToString());
-            connection.Open();
-            using var command = connection.CreateCommand();
-            command.CommandText = """
-                SELECT url, title, last_visited_ms, visit_count
-                FROM history
-                ORDER BY last_visited_ms DESC
-                LIMIT $limit;
-                """;
-            command.Parameters.AddWithValue("$limit", MaximumEntries);
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                var url = reader.GetString(0);
-                if (!IsWebUrl(url))
-                    continue;
-                try
-                {
-                    migrated.Add(new BrowserHistoryEntry(
-                        url,
-                        reader.GetString(1),
-                        DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)).UtcDateTime,
-                        Math.Max(1, reader.GetInt32(3))));
-                }
-                catch (ArgumentOutOfRangeException)
-                {
-                    // Ignore a malformed timestamp rather than aborting the migration.
-                }
+                migrated.Add(new BrowserHistoryEntry(
+                    url,
+                    reader.GetString(1),
+                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)).UtcDateTime,
+                    Math.Max(1, reader.GetInt32(3))));
             }
-        }
-        catch (SqliteException)
-        {
-            // A damaged legacy database must not prevent the browser from starting.
+            catch (ArgumentOutOfRangeException)
+            {
+                // Ignore a malformed timestamp rather than aborting the migration.
+            }
         }
 
         return migrated;

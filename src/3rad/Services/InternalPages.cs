@@ -185,7 +185,7 @@ internal static class InternalPages
         }
 
         return "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; " +
-               "style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; " +
+               "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; " +
                "connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
     }
 
