@@ -11,7 +11,19 @@ A lightweight Chromium-based desktop browser for Windows, built with WPF and Mic
 - **SponsorBlock** — skips community-submitted sponsor segments on YouTube.
 - **uBlock Origin Lite** — declarative ad and tracker filtering.
 - **WebView2 Tracking Prevention** — browser-level tracker protection (Strict by default).
-- Extensions are downloaded from the Chrome Web Store update service during CI builds and installed into the 3rad profile as local unpacked extensions. Their source and licenses remain with their respective upstream projects.
+
+The two extensions are downloaded from the Chrome Web Store update service during CI builds. Their versions and switches are on the extensions page. Their source and licenses remain with their respective upstream projects.
+
+## Extensions
+
+Browser menu → **Расширения** (or `3rad://extensions`) is a catalog of Chrome Web Store extensions in the browser's own design: popular ones, categories, search, and a page for each extension with its pictures, description and requested access.
+
+- `Services/ExtensionStore.cs` asks the store directly from the user's device, without an account or a 3rad server. It uses the interface of the store's website, which Google does not document: if Google changes it, the catalog stops loading until 3rad is adapted, while installed extensions keep working.
+- `Security/CrxPackage.cs` verifies every downloaded package before unpacking it: its signature must be valid and must belong to the extension's ID.
+- `Services/ExtensionManager.cs` installs, updates, switches and removes extensions. Built-in ones can be switched off but not removed.
+- Updates are looked for at most once a day while the browser runs, and on request with **Проверить обновления**. This is also how the filter lists of uBlock Origin Lite stay current.
+
+WebView2 has no toolbar buttons for extensions, so an extension's popup opens in a tab. Popups that act on the current page see their own tab instead of the site. Themes and extensions that need interfaces missing from WebView2 are not supported.
 
 ## Memory strategy
 
@@ -80,13 +92,18 @@ The window, its menu and the built-in pages share one matte finish: the theme co
 
 `.github/workflows/pages.yml` publishes the `web` folder on pushes to `main` that change it.
 
-Inside the browser the start and settings pages are answered from app resources under the reserved address `https://0.0.0.1/`. No request leaves the device, and the pages behave like any other in the Back/Forward history. Only the settings page can send messages to the app.
+Inside the browser the built-in pages are answered from app resources and behave like any other in the Back/Forward history:
+
+- Settings and extensions use the browser's own scheme, `threerad://app/`. Extensions and filter lists only work on web addresses, so they cannot block or change these pages.
+- The start page uses the reserved address `https://0.3.3.3/`. Image generation needs a web address: Puter refuses sign-in from other schemes. It also loads a third-party script, and a separate origin keeps that script away from the pages that control the browser. The former address `0.0.0.1` is blocked by EasyPrivacy.
+
+Settings and extensions can send messages that change the browser; the start page can only ask for an image.
 
 ## In-app updates
 
 3rad checks the latest GitHub Release in the background at startup and every six hours while it stays open, never more often than once per six-hour interval. The check downloads a small `3rad-update.json` asset through GitHub's documented `releases/latest/download` URL; it does not call the GitHub REST API and needs no API token or 3rad backend. When a newer version is available, an update arrow appears in the toolbar and the browser menu offers the update action.
 
-The installer itself is downloaded only after the user chooses to update. 3rad verifies its SHA-256 against the release manifest before launching it, and pins the download URL to that exact release tag. The existing Inno Setup installer then updates the application in the current install directory. Browser data remains in `%LocalAppData%\3rad` and is not included in the update payload.
+The installer itself is downloaded only after the user chooses to update; the one question comes when it is ready to install. 3rad verifies its SHA-256 against the release manifest before launching it, and pins the download URL to that exact release tag. The existing Inno Setup installer then updates the application in the current install directory. Browser data remains in `%LocalAppData%\3rad` and is not included in the update payload.
 
 Because the current installer targets `Program Files`, Windows may request UAC approval. The update opens the normal installer UI; on its final page, keep **Запустить 3rad** checked to reopen the browser. The updater does not disable SmartScreen, remove Mark-of-the-Web, or guarantee that Windows reputation warnings will never appear. Downloading updates inside the app is not a substitute for code signing or publisher reputation.
 
@@ -106,7 +123,7 @@ Theme choice and the animation preference are stored in the encrypted app settin
 
 ## Settings
 
-Open the browser menu → **Настройки**, press **Ctrl+,** or type `3rad://settings`. Settings are a full page in a tab, and every change is saved immediately: search engine, theme, animations, tracker protection, HTTPS-only mode, memory saver, file checksums and updates.
+Open the browser menu → **Настройки**, press **Ctrl+,** or type `3rad://settings`. Settings are a full page in a tab, and every change is saved immediately: search engine, theme, animations, tracker protection, HTTPS-only mode, memory saver, file checksums, the AI panel and updates.
 
 ## Shortcuts
 

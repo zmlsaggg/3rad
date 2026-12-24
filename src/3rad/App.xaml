@@ -17,9 +17,9 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border CornerRadius="14" Background="{TemplateBinding Background}"
+                        <Border CornerRadius="10" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-                            <Border x:Name="Plate" CornerRadius="14" Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <Border x:Name="Plate" CornerRadius="10" Background="Transparent" Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                                   VerticalAlignment="Center" />
                             </Border>
@@ -44,15 +44,16 @@
         </Style>
 
         <Style x:Key="ToolbarButton" TargetType="Button" BasedOn="{StaticResource SoftButton}">
-            <Setter Property="Width" Value="44" />
-            <Setter Property="Height" Value="44" />
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="36" />
             <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
-            <Setter Property="FontSize" Value="17" />
+            <Setter Property="FontSize" Value="15" />
         </Style>
 
         <Style x:Key="WindowButton" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
-            <Setter Property="Height" Value="38" />
-            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Width" Value="42" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="FontSize" Value="10" />
             <Setter Property="Focusable" Value="False" />
         </Style>
 
@@ -66,13 +67,13 @@
                     <ControlTemplate TargetType="ContentControl">
                         <Grid>
                             <!-- SoftMenu compensates for this margin. The shadow has its own layer to keep text sharp. -->
-                            <Border Margin="24" CornerRadius="26" Background="{DynamicResource PopupBackground}"
+                            <Border Margin="24" CornerRadius="18" Background="{DynamicResource PopupBackground}"
                                     BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1">
                                 <Border.Effect>
                                     <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Opacity="0.3" />
                                 </Border.Effect>
                             </Border>
-                            <ContentPresenter Margin="35" />
+                            <ContentPresenter Margin="32" />
                         </Grid>
                     </ControlTemplate>
                 </Setter.Value>
@@ -83,34 +84,34 @@
         <DataTemplate x:Key="MenuItemContent">
             <DockPanel>
                 <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource AncestorType=ButtonBase}}"
-                           FontFamily="{StaticResource IconFont}" FontSize="18" Width="38" VerticalAlignment="Center" />
+                           FontFamily="{StaticResource IconFont}" FontSize="16" Width="32" VerticalAlignment="Center" />
                 <TextBlock Text="{Binding}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </DockPanel>
         </DataTemplate>
 
         <Style x:Key="MenuItemButton" TargetType="Button" BasedOn="{StaticResource SoftButton}">
-            <Setter Property="Height" Value="50" />
-            <Setter Property="Padding" Value="16,0" />
-            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontSize" Value="13.5" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="ContentTemplate" Value="{StaticResource MenuItemContent}" />
         </Style>
 
         <Style x:Key="MenuSwitch" TargetType="CheckBox">
             <Setter Property="ContentTemplate" Value="{StaticResource MenuItemContent}" />
-            <Setter Property="Height" Value="50" />
-            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="FontSize" Value="13.5" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Foreground" Value="{DynamicResource AppForeground}" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
-                        <Border x:Name="Plate" CornerRadius="14" Background="Transparent" Padding="16,0">
+                        <Border x:Name="Plate" CornerRadius="10" Background="Transparent" Padding="12,0">
                             <DockPanel>
-                                <Grid DockPanel.Dock="Right" Width="46" Height="26" VerticalAlignment="Center">
-                                    <Border x:Name="Track" CornerRadius="13" Background="{DynamicResource StrokeBrush}" />
-                                    <Border x:Name="Thumb" Width="20" Height="20" CornerRadius="10" Margin="3"
+                                <Grid DockPanel.Dock="Right" Width="38" Height="22" VerticalAlignment="Center">
+                                    <Border x:Name="Track" CornerRadius="11" Background="{DynamicResource StrokeBrush}" />
+                                    <Border x:Name="Thumb" Width="16" Height="16" CornerRadius="8" Margin="3"
                                             HorizontalAlignment="Left" Background="White" />
                                 </Grid>
                                 <ContentPresenter VerticalAlignment="Center" />

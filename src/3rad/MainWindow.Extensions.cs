@@ -1,0 +1,268 @@
+using System.Text.Json;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
+using ThreeRad.Services;
+
+namespace ThreeRad;
+
+/// <summary>The extensions page: catalog, installation, updates and switches.</summary>
+public partial class MainWindow
+{
+    private static readonly TimeSpan ExtensionCheckInterval = TimeSpan.FromHours(24);
+
+    // What is happening to an extension, or why it failed. Shown next to it until the next action.
+    private sealed record ExtensionJob(string Text, bool Busy);
+
+    private readonly ExtensionStore _extensionStore = new();
+    private readonly ExtensionManager _extensions;
+    private readonly Dictionary<string, ExtensionJob> _extensionJobs = new();
+    private string _extensionStatus = string.Empty;
+    private bool _extensionCheckBusy;
+
+    private Task OpenExtensionsAsync() => OpenInternalPageAsync(InternalPages.ExtensionsUrl);
+
+    private async Task StartExtensionsAsync(CoreWebView2Profile profile)
+    {
+        try
+        {
+            await _extensions.StartAsync(profile);
+        }
+        catch (Exception ex)
+        {
+            _extensionStatus = "Встроенные расширения не установлены: " + ex.Message;
+            SendExtensionsState();
+            return;
+        }
+
+        SendExtensionsState();
+        await UpdateExtensionsAsync(force: false);
+    }
+
+    private async Task HandleExtensionsMessageAsync(CoreWebView2 core, string json)
+    {
+        using var message = JsonDocument.Parse(json);
+        var root = message.RootElement;
+        var type = root.GetProperty("type").GetString();
+        switch (type)
+        {
+            case "ready":
+                core.PostWebMessageAsJson(BuildExtensionsState());
+                return;
+            case "list":
+                await SendStoreItemsAsync(core, root.GetProperty("source").GetString()!, root.GetProperty("value").GetString()!);
+                return;
+            case "update":
+                await UpdateExtensionsAsync(force: true);
+                return;
+        }
+
+        var id = root.GetProperty("id").GetString()!;
+        if (!ExtensionStore.IsId(id))
+            return;
+
+        var installed = _extensions.Installed.FirstOrDefault(extension => extension.Id == id);
+        switch (type)
+        {
+            case "details":
+                await SendStoreDetailsAsync(core, id);
+                break;
+            case "install":
+                await InstallExtensionAsync(core.Profile, id);
+                break;
+            case "enable":
+                var enabled = root.GetProperty("value").GetBoolean();
+                await RunExtensionJobAsync(id, enabled ? "Включаем…" : "Выключаем…",
+                    () => _extensions.SetEnabledAsync(core.Profile, id, enabled));
+                break;
+            case "options" when installed?.OptionsUrl is { } options:
+                await CreateTabAsync(options);
+                break;
+            case "popup" when installed?.PopupUrl is { } popup:
+                await CreateTabAsync(popup);
+                break;
+            case "remove" when installed is { BuiltIn: false }:
+                // A dialog must not run its message loop inside the WebView2 event that asked for it.
+                await Dispatcher.Yield();
+                if (DialogWindow.Show(this, $"Удалить «{installed.Name}»?", "Настройки расширения тоже будут удалены.",
+                        accept: "Удалить", cancel: "Отмена"))
+                {
+                    await RunExtensionJobAsync(id, "Удаляем…", async () =>
+                    {
+                        await ForgetFarewellPageAsync(core.Profile, id);
+                        await _extensions.RemoveAsync(core.Profile, id);
+                    });
+                }
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Many extensions ask Chromium to open a page once they are removed. WebView2 has no tab for it and shows
+    /// a bare window outside of 3rad, so the address is cleared first. Only the extension itself can do that.
+    /// </summary>
+    private async Task ForgetFarewellPageAsync(CoreWebView2Profile profile, string id)
+    {
+        CoreWebView2Controller? hidden = null;
+        try
+        {
+            // A disabled extension cannot open its own pages.
+            await _extensions.SetEnabledAsync(profile, id, enabled: true);
+
+            hidden = await _environment!.CreateCoreWebView2ControllerAsync(new WindowInteropHelper(this).Handle);
+            hidden.IsVisible = false;
+            var loaded = new TaskCompletionSource();
+            hidden.CoreWebView2.NavigationCompleted += (_, _) => loaded.TrySetResult();
+            hidden.CoreWebView2.Navigate($"chrome-extension://{_settings.Extensions[id]}/manifest.json");
+            await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await hidden.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
+                """{"expression":"chrome.runtime.setUninstallURL('')","awaitPromise":true}""")
+                .WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (Exception)
+        {
+            // The extension is still removed; at worst its page appears.
+        }
+        finally
+        {
+            hidden?.Close();
+        }
+    }
+
+    private Task InstallExtensionAsync(CoreWebView2Profile profile, string id) =>
+        RunExtensionJobAsync(id, "Загрузка…", () => _extensions.InstallAsync(
+            profile, _extensionStore, id, _environment!.BrowserVersionString.Split(' ')[0],
+            percent => SetExtensionJob(id, new ExtensionJob(
+                percent < 100 ? $"Загрузка {percent} %" : "Проверяем подпись…", Busy: true))));
+
+    private async Task RunExtensionJobAsync(string id, string text, Func<Task> action)
+    {
+        if (_extensionJobs.GetValueOrDefault(id) is { Busy: true })
+            return;
+
+        SetExtensionJob(id, new ExtensionJob(text, Busy: true));
+        try
+        {
+            await action();
+            SetExtensionJob(id, null);
+        }
+        catch (Exception ex)
+        {
+            SetExtensionJob(id, new ExtensionJob("Не получилось: " + ex.Message, Busy: false));
+        }
+    }
+
+    private void SetExtensionJob(string id, ExtensionJob? job)
+    {
+        if (job is null)
+            _extensionJobs.Remove(id);
+        else
+            _extensionJobs[id] = job;
+        SendExtensionsState();
+    }
+
+    /// <summary>Installs newer store versions. Filter lists of ad blockers only arrive this way.</summary>
+    private async Task UpdateExtensionsAsync(bool force)
+    {
+        if (_extensionCheckBusy ||
+            !force && DateTime.UtcNow - _settings.LastExtensionCheckUtc < ExtensionCheckInterval)
+            return;
+
+        _extensionCheckBusy = true;
+        _extensionStatus = "Проверяем обновления…";
+        SendExtensionsState();
+        try
+        {
+            var updates = await _extensions.FindUpdatesAsync(_extensionStore);
+            foreach (var id in updates)
+            {
+                if (_tabs.Select(tab => tab.View?.CoreWebView2).FirstOrDefault(core => core is not null) is { } core)
+                    await InstallExtensionAsync(core.Profile, id);
+            }
+
+            var failed = updates.Count(id => _extensionJobs.ContainsKey(id));
+            _extensionStatus = updates.Count == 0 ? "Обновлений нет"
+                : failed > 0 ? $"Обновлено: {updates.Count - failed}, с ошибкой: {failed}"
+                : $"Обновлено: {updates.Count}";
+            _settings.LastExtensionCheckUtc = DateTime.UtcNow;
+            _settings.Save(SettingsPath);
+        }
+        catch (Exception ex)
+        {
+            _extensionStatus = "Не удалось проверить обновления: " + ex.Message;
+        }
+
+        _extensionCheckBusy = false;
+        SendExtensionsState();
+    }
+
+    private async Task SendStoreItemsAsync(CoreWebView2 core, string source, string value)
+    {
+        try
+        {
+            var items = source switch
+            {
+                "search" => await _extensionStore.SearchAsync(value),
+                "category" => await _extensionStore.GetCategoryAsync(value),
+                _ => await _extensionStore.GetPopularAsync()
+            };
+            PostToExtensionsPage(core, new
+            {
+                type = "list", source, value,
+                items = items.Select(item => new { item.Id, item.Name, item.Icon, item.Rating, item.Users, item.Summary })
+            });
+        }
+        catch (Exception ex)
+        {
+            PostToExtensionsPage(core, new { type = "list", source, value, error = ex.Message });
+        }
+    }
+
+    private async Task SendStoreDetailsAsync(CoreWebView2 core, string id)
+    {
+        try
+        {
+            PostToExtensionsPage(core, new { type = "details", id, details = await _extensionStore.GetDetailsAsync(id) });
+        }
+        catch (Exception ex)
+        {
+            PostToExtensionsPage(core, new { type = "details", id, error = ex.Message });
+        }
+    }
+
+    private void PostToExtensionsPage(CoreWebView2 core, object message)
+    {
+        // The tab may have been closed or have left the page while the store was answering.
+        if (_tabs.Any(tab => tab.View?.CoreWebView2 == core) && InternalPages.IsExtensions(core.Source))
+            core.PostWebMessageAsJson(JsonSerializer.Serialize(message, JsonSerializerOptions.Web));
+    }
+
+    private void SendExtensionsState()
+    {
+        foreach (var tab in _tabs)
+        {
+            if (tab.View?.CoreWebView2 is { } core && InternalPages.IsExtensions(core.Source))
+                core.PostWebMessageAsJson(BuildExtensionsState());
+        }
+
+        SendSettingsState();
+    }
+
+    private string BuildExtensionsState() => JsonSerializer.Serialize(new
+    {
+        type = "state",
+        installed = _extensions.Installed.Select(extension => new
+        {
+            extension.Id,
+            extension.Name,
+            extension.Version,
+            extension.Enabled,
+            extension.BuiltIn,
+            hasOptions = extension.OptionsUrl is not null,
+            hasPopup = extension.PopupUrl is not null
+        }),
+        jobs = _extensionJobs,
+        status = _extensionStatus,
+        checking = _extensionCheckBusy
+    }, JsonSerializerOptions.Web);
+}

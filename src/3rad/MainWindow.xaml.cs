@@ -39,8 +39,7 @@ public partial class MainWindow : Window
     private readonly HashSet<string> _signedInAiServices = new();
     private bool _pageAskedToClose;
     private bool _closeConfirmed;
-    private bool _extensionsChecked;
-    private IReadOnlyList<string> _extensionStatuses = ["Расширения проверяются…"];
+    private bool _extensionsStarted;
 
     private string SettingsPath => Path.Combine(_dataRoot, "settings.json");
     private string ProfilePath => Path.Combine(_dataRoot, "Profile");
@@ -56,6 +55,9 @@ public partial class MainWindow : Window
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         _settings = BrowserSettings.Load(SettingsPath);
+        _extensions = new ExtensionManager(
+            Path.Combine(AppContext.BaseDirectory, "extensions"), Path.Combine(_dataRoot, "Extensions"),
+            _settings.Extensions, () => _settings.Save(SettingsPath));
         ThemeService.Apply(Theme);
         Motion.Enabled = _settings.AnimationsEnabled;
 
@@ -92,7 +94,11 @@ public partial class MainWindow : Window
 
         _memoryTimer.Tick += async (_, _) => await SuspendInactiveTabsAsync();
         _memoryTimer.Start();
-        _updateCheckTimer.Tick += async (_, _) => await CheckForUpdatesAsync(force: false);
+        _updateCheckTimer.Tick += async (_, _) =>
+        {
+            await CheckForUpdatesAsync(force: false);
+            await UpdateExtensionsAsync(force: false);
+        };
         UpdateProtectionButton();
     }
 
@@ -110,7 +116,7 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(_dataRoot);
             Directory.CreateDirectory(DownloadsPath);
 
-            var options = new CoreWebView2EnvironmentOptions
+            var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
             {
                 AreBrowserExtensionsEnabled = true,
                 EnableTrackingPrevention = true,
@@ -152,9 +158,9 @@ public partial class MainWindow : Window
         {
             Style = (Style)FindResource("ToolbarButton"),
             Content = "\uE711",
-            Width = 28,
-            Height = 28,
-            FontSize = 10,
+            Width = 24,
+            Height = 24,
+            FontSize = 9,
             ToolTip = "Закрыть вкладку (Ctrl+W)"
         };
         DockPanel.SetDock(closeButton, Dock.Right);
@@ -164,11 +170,11 @@ public partial class MainWindow : Window
             Style = (Style)FindResource("SoftButton"),
             Content = new DockPanel { Children = { closeButton, title } },
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Width = 220,
-            Height = 38,
-            Margin = new Thickness(0, 0, 6, 0),
-            Padding = new Thickness(16, 0, 5, 0),
-            FontSize = 13.5
+            Width = 200,
+            Height = 32,
+            Margin = new Thickness(0, 0, 4, 0),
+            Padding = new Thickness(12, 0, 4, 0),
+            FontSize = 12.5
         };
         WindowChrome.SetIsHitTestVisibleInChrome(header, true);
 
@@ -269,17 +275,20 @@ public partial class MainWindow : Window
         core.Profile.PreferredTrackingPreventionLevel = TrackingLevel;
         core.Settings.IsStatusBarEnabled = false;
 
-        core.AddWebResourceRequestedFilter(InternalPages.Filter, CoreWebView2WebResourceContext.All);
+        foreach (var filter in InternalPages.Filters)
+            core.AddWebResourceRequestedFilter(filter, CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += (_, args) =>
             args.Response = InternalPages.CreateResponse(
-                _environment!, args.Request.Uri, new PagePalette(Theme), SearchTemplate);
+                _environment!, args.Request.Uri, new PagePalette(Theme), SearchTemplate, _extensions.FindIcon);
 
         core.WebMessageReceived += async (_, args) =>
         {
-            // Only the built-in settings and start pages may call native browser features.
+            // Only the browser's own pages may talk to it.
             if (InternalPages.IsSettings(args.Source))
                 await HandleSettingsMessageAsync(core, args.WebMessageAsJson);
-            else if (InternalPages.IsStartPage(args.Source))
+            else if (InternalPages.IsExtensions(args.Source))
+                await HandleExtensionsMessageAsync(core, args.WebMessageAsJson);
+            else if (InternalPages.IsStart(args.Source))
                 await HandleImageGenerationMessageAsync(core, args.WebMessageAsJson);
         };
 
@@ -288,6 +297,10 @@ public partial class MainWindow : Window
         core.SourceChanged += (_, _) =>
         {
             tab.Url = core.Source;
+            // Chromium leaves an extension's page for its own new tab page once the extension is gone or
+            // switched off. WebView2 has no such page.
+            if (tab.Url.StartsWith("chrome-search://", StringComparison.Ordinal))
+                core.Navigate(InternalPages.StartUrl);
             if (_activeTab == tab && !AddressBox.IsKeyboardFocused)
                 AddressBox.Text = InternalPages.GetAddress(tab.Url);
         };
@@ -312,10 +325,10 @@ public partial class MainWindow : Window
 
         tab.View!.GotFocus += (_, _) => SoftMenu.CloseOpen();
 
-        if (!_extensionsChecked)
+        if (!_extensionsStarted)
         {
-            _extensionsChecked = true;
-            _ = InstallExtensionsAsync(core.Profile);
+            _extensionsStarted = true;
+            _ = StartExtensionsAsync(core.Profile);
         }
     }
 
@@ -356,7 +369,7 @@ public partial class MainWindow : Window
             });
         };
 
-        core.DownloadStarting += (_, args) => args.ResultFilePath = GetDownloadPath(args.DownloadOperation.Uri);
+        core.DownloadStarting += (_, args) => args.ResultFilePath = GetDownloadPath(args.ResultFilePath);
     }
 
     private async Task CloseTabAsync(BrowserTab tab)
@@ -437,7 +450,7 @@ public partial class MainWindow : Window
 
     private void UpdateTitle(BrowserTab tab, CoreWebView2 core)
     {
-        tab.Title = InternalPages.IsInternal(core.Source) && !InternalPages.IsSettings(core.Source)
+        tab.Title = InternalPages.IsStart(core.Source)
             ? "Новая вкладка"
             : string.IsNullOrWhiteSpace(core.DocumentTitle) ? core.Source : core.DocumentTitle;
         UpdateHeader(tab);
@@ -471,8 +484,8 @@ public partial class MainWindow : Window
 
     private string ResolveAddress(string value)
     {
-        if (value.Equals(InternalPages.SettingsAddress, StringComparison.OrdinalIgnoreCase))
-            return InternalPages.SettingsUrl;
+        if (InternalPages.FindByAddress(value) is { } page)
+            return page;
 
         if (Uri.TryCreate(value, UriKind.Absolute, out var absolute) &&
             (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps))
@@ -509,9 +522,10 @@ public partial class MainWindow : Window
         ForwardButton.IsEnabled = core?.CanGoForward == true;
     }
 
-    private string GetDownloadPath(string url)
+    /// <param name="suggestedPath">Chromium's choice: it knows the name given by the site and the file type.</param>
+    private string GetDownloadPath(string suggestedPath)
     {
-        var fileName = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? Path.GetFileName(uri.LocalPath) : "";
+        var fileName = Path.GetFileName(suggestedPath);
         if (string.IsNullOrWhiteSpace(fileName))
             fileName = "download";
 
@@ -538,20 +552,22 @@ public partial class MainWindow : Window
 
     private string SearchTemplate => SearchEngines.GetTemplate(_settings.SearchEngine, Theme);
 
-    private async Task OpenSettingsAsync(string section = "")
+    private Task OpenSettingsAsync(string section = "") => OpenInternalPageAsync(InternalPages.SettingsUrl, section);
+
+    private async Task OpenInternalPageAsync(string page, string section = "")
     {
-        var url = InternalPages.SettingsUrl + section;
-        var tab = _tabs.FirstOrDefault(item => InternalPages.IsSettings(item.Url))
-                  ?? (InternalPages.IsInternal(_activeTab?.Url) ? _activeTab : null);
+        var tab = _tabs.FirstOrDefault(IsOpenIn) ?? (InternalPages.IsInternal(_activeTab?.Url) ? _activeTab : null);
         if (tab?.View?.CoreWebView2 is not { } core)
         {
-            await CreateTabAsync(url);
+            await CreateTabAsync(page + section);
             return;
         }
 
         await ActivateTabAsync(tab);
-        if (section.Length > 0 || !InternalPages.IsSettings(tab.Url))
-            core.Navigate(url);
+        if (section.Length > 0 || !IsOpenIn(tab))
+            core.Navigate(page + section);
+
+        bool IsOpenIn(BrowserTab item) => item.Url.StartsWith(page, StringComparison.Ordinal);
     }
 
     private async Task HandleSettingsMessageAsync(CoreWebView2 core, string json)
@@ -577,6 +593,9 @@ public partial class MainWindow : Window
                 break;
             case "aiSignOut":
                 await SignOutOfAiAsync(core, root.GetProperty("id").GetString()!);
+                break;
+            case "extensions":
+                await OpenExtensionsAsync();
                 break;
             case "hashFile":
                 await HashFileAsync(core);
@@ -613,7 +632,7 @@ public partial class MainWindow : Window
 
         bool CanReply() =>
             _tabs.Any(tab => tab.View?.CoreWebView2 == core) &&
-            InternalPages.IsStartPage(core.Source);
+            InternalPages.IsStart(core.Source);
 
         try
         {
@@ -745,7 +764,11 @@ public partial class MainWindow : Window
             visible = !_settings.HiddenAiServices.Contains(service.Id),
             signedIn = service.SessionCookies.Length == 0 ? (bool?)null : _signedInAiServices.Contains(service.Id)
         }),
-        extensions = _extensionStatuses,
+        extensions = new
+        {
+            installed = _extensions.Installed.Count,
+            enabled = _extensions.Installed.Count(extension => extension.Enabled)
+        },
         update = new { version = _availableUpdate?.Version, busy = _updateBusy, status = _updateStatus },
         settings = new
         {
@@ -798,22 +821,6 @@ public partial class MainWindow : Window
         ShieldButton.ToolTip = _settings.TrackingProtectionEnabled
             ? "Защита от отслеживания включена"
             : "Защита от отслеживания выключена";
-    }
-
-    private async Task InstallExtensionsAsync(CoreWebView2Profile profile)
-    {
-        try
-        {
-            var bundled = Path.Combine(AppContext.BaseDirectory, "extensions");
-            var installed = Path.Combine(_dataRoot, "Extensions");
-            _extensionStatuses = await ExtensionManager.EnsureInstalledAsync(profile, bundled, installed);
-        }
-        catch (Exception ex)
-        {
-            _extensionStatuses = ["Ошибка установки расширений: " + ex.Message];
-        }
-
-        SendSettingsState();
     }
 
     // ---- AI panel ----
@@ -1016,11 +1023,6 @@ public partial class MainWindow : Window
         if (_updateBusy || _availableUpdate is not { } manifest)
             return;
 
-        if (!DialogWindow.Show(this, $"Обновить 3rad до {manifest.Version}?",
-                "После загрузки браузер закроется и откроется установщик. Профиль, cookies, история и настройки сохранятся.",
-                accept: "Загрузить", cancel: "Не сейчас"))
-            return;
-
         SetUpdateStatus($"Загружаем версию {manifest.Version}…", busy: true);
         try
         {
@@ -1064,6 +1066,8 @@ public partial class MainWindow : Window
         AddItem(MenuUpdate, () => _ = InstallUpdateAsync());
         AddItem(MenuNewTab, () => _ = CreateTabAsync(InternalPages.StartUrl));
         AddItem(MenuDownloads, OpenDownloads);
+        AddItem(MenuAi, () => _ = _settings.AiEnabled ? OpenAiAsync(_settings.LastAiService) : OpenSettingsAsync("#ai"));
+        AddItem(MenuExtensions, () => _ = OpenExtensionsAsync());
         AddItem(MenuThemes, () => _ = OpenSettingsAsync("#look"));
         AddItem(MenuSettings, () => _ = OpenSettingsAsync());
 
@@ -1084,7 +1088,8 @@ public partial class MainWindow : Window
     private void OpenMenu()
     {
         MenuUpdate.Visibility = _availableUpdate is null ? Visibility.Collapsed : Visibility.Visible;
-        MenuUpdate.Content = "Обновить до " + _availableUpdate?.Version;
+        MenuUpdate.Content = _updateBusy ? _updateStatus : "Обновить до " + _availableUpdate?.Version;
+        MenuUpdate.IsEnabled = !_updateBusy;
         MenuTracking.IsChecked = _settings.TrackingProtectionEnabled;
         MenuMemory.IsChecked = _settings.MemorySaverEnabled;
 

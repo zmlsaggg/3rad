@@ -6,15 +6,16 @@
   <title>Настройки</title>
   <link rel="icon" type="image/png" href="logo.png">
   <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="controls.css">
   <!--3rad:host-->
   <style>
-    html { scroll-behavior: smooth; scroll-padding-top: 48px; }
+    html { scroll-behavior: smooth; scroll-padding-top: 36px; }
     .layout {
       display: grid;
-      grid-template-columns: 264px minmax(0, 880px);
+      grid-template-columns: 220px minmax(0, 740px);
       justify-content: center;
-      gap: 72px;
-      padding: 0 48px;
+      gap: 56px;
+      padding: 0 36px;
     }
 
     /* Navigation */
@@ -24,101 +25,60 @@
       align-self: start;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 2px;
       height: 100vh;
-      padding: 48px 0;
+      padding: 36px 0;
     }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      margin: 0 0 28px 12px;
-      font-size: 26px;
-      font-weight: 700;
-      letter-spacing: -.045em;
-    }
-    .brand img { width: 44px; height: 44px; }
+    .brand { margin: 0 0 20px 10px; }
     nav a {
       display: flex;
       align-items: center;
-      gap: 16px;
-      height: 52px;
-      padding: 0 18px;
-      border-radius: 18px;
+      gap: 12px;
+      height: 42px;
+      padding: 0 14px;
+      border-radius: 14px;
       color: var(--muted);
-      font-size: 16px;
+      font-size: 14px;
       font-weight: 600;
       text-decoration: none;
       transition: background .15s ease, color .15s ease;
     }
     nav a:hover { color: var(--text); background: color-mix(in srgb, var(--surface) 60%, transparent); }
     nav a.current { color: var(--text); background: var(--surface-strong); }
-    nav svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    nav svg { flex: none; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
     /* Sections */
-    main { padding: 48px 0 60vh; }
-    h1 { margin: 0 0 40px; font-size: 48px; font-weight: 700; line-height: 1.1; letter-spacing: -.045em; }
-    section { margin-bottom: 52px; }
-    h2 { margin: 0 0 16px 4px; font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
-    .card {
-      padding: 8px 28px;
-      border: 1px solid var(--stroke);
-      border-radius: 28px;
-      background: var(--surface);
-      box-shadow: 0 24px 50px -30px rgb(0 0 0 / .3);
-    }
+    main { padding: 36px 0 60vh; }
+    h1 { margin: 0 0 28px; font-size: 32px; font-weight: 700; line-height: 1.1; letter-spacing: -.035em; }
+    section { margin-bottom: 36px; }
+    h2 { margin: 0 0 12px 4px; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+    .card { padding: 4px 22px; }
     .row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 32px;
-      min-height: 84px;
-      padding: 16px 0;
+      gap: 24px;
+      min-height: 64px;
+      padding: 12px 0;
     }
     .row + .row { border-top: 1px solid var(--stroke); }
-    .row b { display: block; font-size: 17px; font-weight: 600; }
-    .row span { display: block; margin-top: 4px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+    .row b { display: block; font-size: 15px; font-weight: 600; }
+    .row span { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.45; }
 
     /* Controls */
-    .switch { flex: none; position: relative; width: 60px; height: 34px; }
-    .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-    .switch i {
-      position: absolute;
-      inset: 0;
-      border-radius: 17px;
-      background: var(--stroke);
-      pointer-events: none;
-      transition: background .18s ease;
-    }
-    .switch i::after {
-      content: "";
-      position: absolute;
-      top: 4px;
-      left: 4px;
-      width: 26px;
-      height: 26px;
-      border-radius: 50%;
-      background: #fff;
-      box-shadow: 0 2px 6px rgb(0 0 0 / .28);
-      transition: transform .18s ease, background .18s ease;
-    }
-    .switch input:checked + i { background: var(--action); }
-    .switch input:checked + i::after { transform: translateX(26px); background: var(--on-action); }
-    .switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 3px; }
-
-    .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+    .choices { display: flex; flex-wrap: wrap; gap: 6px; }
     .choices label { position: relative; }
     .choices input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
     .choices span {
       display: grid;
       place-items: center;
-      height: 48px;
+      height: 38px;
       margin: 0;
-      padding: 0 20px;
+      padding: 0 16px;
       border: 1px solid var(--stroke);
-      border-radius: 24px;
+      border-radius: 19px;
       color: var(--text);
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 600;
       transition: background .15s ease, color .15s ease;
     }
@@ -128,43 +88,26 @@
     .choices input:disabled { cursor: default; }
     .choices input:disabled + span { opacity: .4; }
 
-    .button {
-      flex: none;
-      height: 48px;
-      padding: 0 24px;
-      border: 1px solid var(--stroke);
-      border-radius: 24px;
-      background: var(--surface-strong);
-      font-size: 15px;
-      font-weight: 600;
-      transition: background .15s ease, transform .15s ease;
-    }
-    .button:hover:enabled { background: color-mix(in srgb, var(--surface-strong) 88%, var(--text)); }
-    .button:active:enabled { transform: scale(.97); }
-    .button:disabled { cursor: default; opacity: .5; }
-    .button.primary { color: var(--on-action); border-color: var(--action); background: var(--action); }
-    .button.primary:hover:enabled { background: color-mix(in srgb, var(--action) 84%, var(--on-action)); }
-
     /* AI services */
     #ai-services:not(:empty) { border-top: 1px solid var(--stroke); }
-    .service { gap: 12px; }
+    .service { gap: 10px; }
     .service > i {
       display: grid;
       place-items: center;
       flex: none;
-      width: 48px;
-      height: 48px;
-      margin-right: 6px;
+      width: 38px;
+      height: 38px;
+      margin-right: 4px;
       border: 1px solid var(--stroke);
-      border-radius: 18px;
+      border-radius: 13px;
       background: var(--surface-strong);
-      font-size: 18px;
+      font-size: 15px;
       font-style: normal;
       font-weight: 700;
     }
     .service > div:not(.switch) { flex: 1; min-width: 0; }
-    .service .switch { margin-left: 12px; }
-    .account { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-top: 4px; }
+    .service .switch { margin-left: 10px; }
+    .account { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin-top: 3px; }
     .account span { margin: 0; color: var(--accent); }
     .account button {
       padding: 0;
@@ -172,8 +115,8 @@
       background: none;
       color: var(--muted);
       font: inherit;
-      font-size: 14px;
-      line-height: 1.5;
+      font-size: 13px;
+      line-height: 1.45;
       text-decoration: underline;
       text-underline-offset: 3px;
       cursor: pointer;
@@ -181,47 +124,47 @@
     .account button:hover { color: var(--text); }
 
     /* Themes */
-    .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; margin-bottom: 16px; }
+    .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-bottom: 12px; }
     .theme {
-      padding: 10px 10px 14px;
+      padding: 8px 8px 11px;
       border: 1px solid var(--stroke);
-      border-radius: 28px;
+      border-radius: 20px;
       background: var(--surface);
-      font-size: 16px;
+      font-size: 14px;
       font-weight: 600;
       transition: transform .18s ease;
     }
-    .theme:hover { transform: translateY(-3px); }
+    .theme:hover { transform: translateY(-2px); }
     .theme[aria-pressed=true] { border-color: var(--action); box-shadow: 0 0 0 2px var(--action); }
-    .preview { height: 128px; margin-bottom: 14px; padding: 12px; border-radius: 20px; overflow: hidden; }
-    .preview div { height: 26px; border-radius: 13px; }
-    .preview div + div { width: 62%; height: 12px; margin: 26px auto 0; border-radius: 6px; }
-    .preview div + div + div { width: 24%; margin-top: 10px; }
+    .preview { height: 96px; margin-bottom: 10px; padding: 9px; border-radius: 14px; overflow: hidden; }
+    .preview div { height: 20px; border-radius: 10px; }
+    .preview div + div { width: 62%; height: 9px; margin: 20px auto 0; border-radius: 5px; }
+    .preview div + div + div { width: 24%; margin-top: 8px; }
 
     pre {
-      margin: 0 0 24px;
-      padding: 18px 20px;
-      border-radius: 18px;
+      margin: 0 0 18px;
+      padding: 14px 16px;
+      border-radius: 14px;
       background: var(--page);
-      font: 13px/1.7 "Cascadia Mono", Consolas, monospace;
+      font: 12px/1.7 "Cascadia Mono", Consolas, monospace;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
       user-select: all;
     }
 
-    @media (max-width: 1040px) {
-      .layout { grid-template-columns: 72px minmax(0, 1fr); gap: 32px; padding: 0 28px; }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 56px minmax(0, 1fr); gap: 24px; padding: 0 20px; }
       nav a { justify-content: center; padding: 0; }
       nav a span, .brand span { display: none; }
       .brand { justify-content: center; margin-left: 0; }
     }
     /* The page gets this narrow when the AI panel is open next to it. */
-    @media (max-width: 680px) {
-      .layout { gap: 20px; padding: 0 16px; }
+    @media (max-width: 620px) {
+      .layout { gap: 16px; padding: 0 14px; }
       .row { gap: 12px; }
       .service > i { display: none; }
     }
-    @media (max-width: 560px) {
+    @media (max-width: 480px) {
       .layout { grid-template-columns: minmax(0, 1fr); }
       nav { display: none; }
     }
@@ -257,9 +200,9 @@
       </section>
 
       <section id="ai">
-        <h2>ИИ</h2>
+        <h2>ИИ (искусственный интеллект)</h2>
         <div class="card matte">
-          <label class="row"><div><b>Панель ИИ</b><span>Вход в свои аккаунты, без API-ключей. Закрытая панель выгружается из памяти</span></div><div class="switch"><input type="checkbox" role="switch" data-key="aiEnabled"><i></i></div></label>
+          <label class="row"><div><b>ИИ в боковой панели</b><span>Вход в свои аккаунты, без API-ключей. Закрытая панель выгружается из памяти</span></div><div class="switch"><input type="checkbox" role="switch" data-key="aiEnabled"><i></i></div></label>
           <div id="ai-services"></div>
         </div>
       </section>
@@ -269,7 +212,7 @@
         <div class="card matte">
           <label class="row"><div><b>Защита от отслеживания</b><span>Блокирует известные трекеры на всех сайтах</span></div><div class="switch"><input type="checkbox" role="switch" data-key="trackingProtectionEnabled"><i></i></div></label>
           <label class="row"><div><b>Только HTTPS</b><span>Сайты без шифрования не откроются</span></div><div class="switch"><input type="checkbox" role="switch" data-key="httpsOnlyEnabled"><i></i></div></label>
-          <div class="row"><div><b>Встроенные расширения</b><span id="extensions"></span></div></div>
+          <div class="row"><div><b>Расширения</b><span id="extensions"></span></div><button class="button" id="open-extensions" type="button">Открыть</button></div>
         </div>
       </section>
 
@@ -324,7 +267,7 @@
         card.setAttribute('aria-pressed', theme.id === selected);
         const preview = document.createElement('div');
         preview.className = 'preview matte';
-        preview.style.background = `linear-gradient(${theme.strip} 50px, ${theme.page} 0)`;
+        preview.style.background = `linear-gradient(${theme.strip} 38px, ${theme.page} 0)`;
         for (const color of [theme.address, theme.text, theme.accent]) {
           const bar = document.createElement('div');
           bar.style.background = color;
@@ -385,7 +328,7 @@
       renderThemes(state.themes, settings.themeId);
       renderAi(settings.aiEnabled ? state.aiServices : []);
       document.querySelectorAll('[data-key]').forEach(input => { input.checked = settings[input.dataset.key]; });
-      $('extensions').textContent = state.extensions.join(' · ');
+      $('extensions').textContent = `Установлено: ${state.extensions.installed} · включено: ${state.extensions.enabled}`;
       $('version').textContent = '3rad ' + state.version;
       $('update-status').textContent = update.status;
       $('update').textContent = update.version ? 'Обновить до ' + update.version : 'Проверить обновления';
@@ -397,6 +340,7 @@
 
     document.querySelectorAll('[data-key]').forEach(input =>
       input.addEventListener('change', () => set(input.dataset.key, input.checked)));
+    $('open-extensions').addEventListener('click', () => post({ type: 'extensions' }));
     $('hash').addEventListener('click', () => post({ type: 'hashFile' }));
     $('update').addEventListener('click', () => post({ type: 'update' }));
 
@@ -420,13 +364,13 @@
       }
     });
 
-    // Highlight the section under the upper third of the window.
+    // Highlight the section at the top of the window.
     const links = [...document.querySelectorAll('nav a')];
     const sections = links.map(link => document.querySelector(link.hash));
     const topOf = section => section.getBoundingClientRect().top;
     let current, currentTop;
     function highlight() {
-      current = sections.findLast(section => topOf(section) < innerHeight / 3) ?? sections[0];
+      current = sections.findLast(section => topOf(section) < 160) ?? sections[0];
       currentTop = topOf(current);
       links.forEach((link, i) => link.classList.toggle('current', sections[i] === current));
     }

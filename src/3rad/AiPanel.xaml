@@ -5,11 +5,11 @@
              Background="{DynamicResource ToolbarBackground}">
     <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="8,6">
-            <Button x:Name="ClosePanelButton" DockPanel.Dock="Right" Width="38" Height="38" FontSize="12" Content="&#xE711;"
+            <Button x:Name="ClosePanelButton" DockPanel.Dock="Right" Width="32" Height="32" FontSize="11" Content="&#xE711;"
                     ToolTip="Закрыть и освободить память" Style="{StaticResource ToolbarButton}" />
-            <Button x:Name="OpenInTabButton" DockPanel.Dock="Right" Width="38" Height="38" FontSize="15" Content="&#xE8A7;"
+            <Button x:Name="OpenInTabButton" DockPanel.Dock="Right" Width="32" Height="32" FontSize="14" Content="&#xE8A7;"
                     ToolTip="Перенести во вкладку" Style="{StaticResource ToolbarButton}" />
-            <Button x:Name="ServiceButton" HorizontalAlignment="Left" Height="38" Padding="14,0" FontSize="15"
+            <Button x:Name="ServiceButton" HorizontalAlignment="Left" Height="32" Padding="12,0" FontSize="14"
                     FontWeight="SemiBold" ToolTip="Выбрать ИИ" Style="{StaticResource SoftButton}">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="ServiceName" />
@@ -18,10 +18,10 @@
                 </StackPanel>
             </Button>
             <local:SoftMenu x:Name="ServiceMenu" PlacementTarget="{Binding ElementName=ServiceButton}">
-                <ContentControl Width="308" Style="{StaticResource MenuCard}">
+                <ContentControl Width="280" Style="{StaticResource MenuCard}">
                     <StackPanel>
                         <StackPanel x:Name="ServiceItems" />
-                        <Border Height="1" Margin="16,8" Background="{DynamicResource StrokeBrush}" />
+                        <Border Height="1" Margin="12,6" Background="{DynamicResource StrokeBrush}" />
                         <Button x:Name="ManageButton" Tag="&#xE713;" Content="Аккаунты" Style="{StaticResource MenuItemButton}" />
                     </StackPanel>
                 </ContentControl>
@@ -29,7 +29,7 @@
         </DockPanel>
         <Grid x:Name="Host">
             <TextBlock x:Name="ErrorText" Margin="32" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"
-                       FontSize="15" Foreground="{DynamicResource MutedForeground}" />
+                       FontSize="14" Foreground="{DynamicResource MutedForeground}" />
         </Grid>
     </DockPanel>
 </UserControl>
