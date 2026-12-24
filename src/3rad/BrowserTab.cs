@@ -1,4 +1,5 @@
 using System.Windows.Controls;
+using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
 namespace ThreeRad;
@@ -10,5 +11,12 @@ internal sealed class BrowserTab(string url, Button header, TextBlock headerText
     public Button Header { get; } = header;
     public TextBlock HeaderText { get; } = headerText;
     public WebView2? View { get; set; }
+
+    /// <summary>The tab to return to when this one closes, for tabs opened by a page.</summary>
+    public BrowserTab? Opener { get; init; }
+
+    /// <summary>Hands the new browser view to the page that opened this tab, instead of navigating it.</summary>
+    public Action<CoreWebView2>? AttachToOpener { get; set; }
+
     public DateTime LastActiveUtc { get; set; } = DateTime.UtcNow;
 }

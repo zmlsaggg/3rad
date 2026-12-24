@@ -20,6 +20,16 @@ A lightweight Chromium-based desktop browser for Windows, built with WPF and Mic
 - All tabs share one WebView2 environment and profile.
 - No Electron, Node.js runtime, bundled Chromium, or always-running adblock process.
 
+## AI panel
+
+Settings → ИИ turns on a side panel with Claude, ChatGPT, Gemini, Grok, DeepSeek, Perplexity, Copilot, Qwen, Kimi, Mistral and Alice. The panel shows each service's own website, and the user signs in there with their own account. There are no API keys, and 3rad does not send prompts or session data anywhere itself.
+
+- The panel is off by default. Its WebView is created when the panel opens and disposed when it closes, so a closed panel has no page in memory. Switching services reuses the same WebView.
+- Services can be hidden one by one. For services with a known sign-in cookie, Settings shows whether the user is signed in: it checks whether the cookie exists and does not use its value. Signing out deletes the service's cookies.
+- `Services/AiServices.cs` lists the services.
+
+Pages that open a sign-in window get a real tab connected to the page that opened it, and the tab closes itself when sign-in ends.
+
 ## Build
 
 End users need only Windows 10/11 and the single `3rad-Setup.exe` file from GitHub Releases. No ZIP extraction or manual runtime installation is required.
