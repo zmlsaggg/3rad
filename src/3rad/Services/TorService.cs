@@ -17,7 +17,7 @@ internal sealed class TorService : IDisposable
 {
     private const string BundleUrl =
         "https://dist.torproject.org/torbrowser/16.0.4/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz";
-    private const int SocksPort = 9150;
+    private const int SocksPort = 9151;
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(4) };
 
     private readonly string _root;
@@ -33,7 +33,7 @@ internal sealed class TorService : IDisposable
         _runtimeRoot = Path.Combine(dataRoot, "TorRuntime");
     }
 
-    public string Status => _process is { HasExited: false } ? "Tor запущен · SOCKS5 127.0.0.1:9150" : _status;
+    public string Status => _process is { HasExited: false } ? "Tor запущен · SOCKS5 127.0.0.1:9151" : _status;
     public bool IsInstalled => File.Exists(TorExecutable);
     public bool IsRunning => _process is { HasExited: false };
     public static bool IsOnionUrl(string? value) =>
@@ -51,7 +51,7 @@ internal sealed class TorService : IDisposable
             function FindProxyForURL(url, host) {
               host = (host || "").toLowerCase();
               if (host === "localhost" || host === "127.0.0.1" || host === "::1") return "DIRECT";
-              if (host.endsWith(".onion")) return "SOCKS5 127.0.0.1:9150";
+              if (host.endsWith(".onion")) return "SOCKS5 127.0.0.1:9151";
               return "DIRECT";
             }
             """;
@@ -145,7 +145,7 @@ internal sealed class TorService : IDisposable
 
                 if (await IsSocksReadyAsync(token))
                 {
-                    _status = "Tor запущен · SOCKS5 127.0.0.1:9150";
+                    _status = "Tor запущен · SOCKS5 127.0.0.1:9151";
                     progress?.Report(_status);
                     return;
                 }

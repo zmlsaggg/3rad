@@ -38,6 +38,7 @@ public partial class MainWindow : Window
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "3rad");
     private readonly TorService _torService;
     private readonly HashSet<string> _torPendingNavigations = new(StringComparer.OrdinalIgnoreCase);
+    private string? _lastExternalUrl;
     private readonly BrowserSettings _settings;
     private readonly List<BrowserTab> _tabs = new();
     private readonly ObservableCollection<BrowserDownloadItem> _downloadItems = new();
@@ -235,6 +236,8 @@ public partial class MainWindow : Window
         if (_activeTab is not null)
             _activeTab.LastActiveUtc = DateTime.UtcNow;
         _activeTab = tab;
+        if (BrowserHistoryStore.IsWebUrl(tab.Url) && !InternalPages.IsInternal(tab.Url))
+            _lastExternalUrl = tab.Url;
 
         // Keep initialized HwndHost controls in the same visual parent.
         // Re-parenting WebView2 controls between tabs can invalidate their native HWND.
@@ -387,6 +390,8 @@ public partial class MainWindow : Window
                 SaveSession();
             if (!InternalPages.IsStart(core.Source))
                 CancelImageRequestsFor(core);
+            if (BrowserHistoryStore.IsWebUrl(core.Source) && !InternalPages.IsInternal(core.Source))
+                _lastExternalUrl = core.Source;
 
             // Chromium leaves an extension's page for its own new tab page once the extension is gone or
             // switched off. WebView2 has no such page.
@@ -1573,7 +1578,12 @@ public partial class MainWindow : Window
 
     private void TrustCurrentSite()
     {
-        if (_activeTab?.View?.CoreWebView2 is not { } core ||
+        // The Settings page itself is internal; use the last real site tab if the current tab is 3rad://.
+        var target = _activeTab is { } active && BrowserHistoryStore.IsWebUrl(active.Url) &&
+                     !InternalPages.IsInternal(active.Url)
+            ? active
+            : _tabs.LastOrDefault(tab => tab.Url.Equals(_lastExternalUrl, StringComparison.OrdinalIgnoreCase));
+        if (target?.View?.CoreWebView2 is not { } core ||
             !Uri.TryCreate(core.Source, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
             return;
