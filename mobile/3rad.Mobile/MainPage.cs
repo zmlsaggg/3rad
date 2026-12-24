@@ -44,17 +44,19 @@ public sealed class MainPage : ContentPage
         var newTab = CreateToolbarButton("+", "Новая вкладка");
         var history = CreateToolbarButton("◷", "История");
         var settings = CreateToolbarButton("⚙", "Настройки");
+        var store = CreateToolbarButton("▦", "Магазин приложений и игр");
 
         var toolbar = new Grid
         {
             Padding = new Thickness(8, 8),
-            ColumnSpacing = 5,
+            ColumnSpacing = 3,
             BackgroundColor = Color.FromArgb("#1b1e25")
         };
         toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
@@ -65,6 +67,7 @@ public sealed class MainPage : ContentPage
         toolbar.Add(newTab, 4, 0);
         toolbar.Add(history, 5, 0);
         toolbar.Add(settings, 6, 0);
+        toolbar.Add(store, 7, 0);
 
         _tabsStrip = new HorizontalStackLayout { Spacing = 6, Padding = new Thickness(8, 5) };
         var tabsScroller = new ScrollView
@@ -116,6 +119,7 @@ public sealed class MainPage : ContentPage
         };
         history.Clicked += async (_, _) => await OpenHistoryAsync();
         settings.Clicked += async (_, _) => await OpenSettingsAsync();
+        store.Clicked += async (_, _) => await OpenStoreAsync();
 
         Appearing += async (_, _) =>
         {
@@ -127,9 +131,9 @@ public sealed class MainPage : ContentPage
     private static Button CreateToolbarButton(string text, string hint) => new()
     {
         Text = text,
-        FontSize = 17,
-        WidthRequest = 38,
-        HeightRequest = 40,
+        FontSize = 16,
+        WidthRequest = 32,
+        HeightRequest = 38,
         Padding = 0,
         CornerRadius = 11,
         BackgroundColor = Color.FromArgb("#2b2f39"),
@@ -368,6 +372,17 @@ public sealed class MainPage : ContentPage
             _status.Text = args.Result == WebNavigationResult.Success ? tab.Title : "Не удалось открыть страницу";
         }
         RefreshTabsStrip();
+    }
+
+    private async Task OpenStoreAsync()
+    {
+        var page = new MobileStorePage(async url =>
+        {
+            await Navigation.PopModalAsync();
+            if (_activeTab is null) await CreateTabAsync(url);
+            else _activeTab.Browser.Source = url;
+        });
+        await Navigation.PushModalAsync(new NavigationPage(page));
     }
 
     private async Task OpenSettingsAsync()

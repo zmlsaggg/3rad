@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 namespace ThreeRad.Services;
 
 internal sealed record BrowserHistoryEntry(string Url, string Title, DateTime LastVisitedUtc, int VisitCount);
+internal sealed record BrowserTopSite(string Url, string Title, string Domain, int Visits);
 
 /// <summary>Local searchable history, including entries imported from other Chromium browsers.</summary>
 internal sealed class BrowserHistoryStore
@@ -118,6 +119,36 @@ internal sealed class BrowserHistoryStore
             }
             return results;
         }
+    }
+
+
+    public IReadOnlyList<BrowserTopSite> GetTopSites(int limit, Func<string, bool> isExcluded)
+    {
+        var entries = Search(limit: 2000);
+        return entries
+            .Select(entry =>
+            {
+                if (!Uri.TryCreate(entry.Url, UriKind.Absolute, out var uri))
+                    return null;
+                var domain = uri.IdnHost.TrimEnd('.').ToLowerInvariant();
+                return new { Entry = entry, Uri = uri, Domain = domain };
+            })
+            .Where(item => item is not null && !isExcluded(item.Entry.Url))
+            .GroupBy(item => item!.Domain, StringComparer.OrdinalIgnoreCase)
+            .Select(group =>
+            {
+                var latest = group.OrderByDescending(item => item!.Entry.LastVisitedUtc).First()!;
+                var title = string.IsNullOrWhiteSpace(latest.Entry.Title) ? latest.Domain : latest.Entry.Title;
+                return new BrowserTopSite(
+                    latest.Uri.GetLeftPart(UriPartial.Authority) + "/",
+                    title,
+                    latest.Domain,
+                    group.Sum(item => item!.Entry.VisitCount));
+            })
+            .OrderByDescending(item => item.Visits)
+            .ThenByDescending(item => item.Domain, StringComparer.OrdinalIgnoreCase)
+            .Take(Math.Clamp(limit, 1, 24))
+            .ToArray();
     }
 
     public void Clear()

@@ -39,6 +39,12 @@ public partial class MainWindow : Window
     private readonly string _dataRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "3rad");
     private readonly TorService _torService;
+    private readonly AdultSiteFilter _adultSiteFilter;
+    private readonly bool _isPrivateBrowsing;
+    private readonly string? _privateProfilePath;
+    private readonly HashSet<(CoreWebView2 Core, string Url)> _adultAllowedNavigations = new();
+    private readonly SemaphoreSlim _sessionWriteGate = new(1, 1);
+    private long _sessionWriteVersion;
     private readonly Dictionary<CoreWebView2, string> _torPendingNavigations = new();
     private readonly HashSet<CoreWebView2> _torStartingViews = new();
     private readonly HashSet<(CoreWebView2 Core, string Url)> _torAllowedNavigations = new();
@@ -59,37 +65,51 @@ public partial class MainWindow : Window
     private string? _pendingStartupNavigation;
 
     private string SettingsPath => Path.Combine(_dataRoot, "settings.json");
-    private string ProfilePath => Path.Combine(_dataRoot, "Profile");
+    private string ProfilePath => _privateProfilePath ?? Path.Combine(_dataRoot, "Profile");
     private string DownloadsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
     private string DownloadsHistoryPath => Path.Combine(_dataRoot, "downloads.json");
     private string SessionPath => Path.Combine(_dataRoot, "session.json");
 
-    private BrowserTheme Theme => ThemeCatalog.Get(_settings.ThemeId);
+    private BrowserTheme Theme => ThemeCatalog.Get(_settings.ThemeId, _settings.ImportedThemes);
 
-    public MainWindow()
+    public MainWindow() : this(privateBrowsing: false, privateStartUrl: null) { }
+
+    public MainWindow(bool privateBrowsing, string? privateStartUrl = null)
     {
+        _isPrivateBrowsing = privateBrowsing;
+        _privateProfilePath = privateBrowsing
+            ? Path.Combine(Path.GetTempPath(), "3rad-private-" + Guid.NewGuid().ToString("N"))
+            : null;
+        _pendingStartupNavigation = privateBrowsing ? privateStartUrl : null;
         InitializeComponent();
         // On small or strongly scaled screens the default size would push the toolbar off screen.
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         _settings = BrowserSettings.Load(SettingsPath);
+        if (_privateProfilePath is not null)
+            Directory.CreateDirectory(_privateProfilePath);
         _torService = new TorService(_dataRoot);
-        _historyStore = new BrowserHistoryStore(Path.Combine(_dataRoot, "history.db"));
-        _passwordVault = new PasswordVault(Path.Combine(_dataRoot, "passwords.json"));
+        _adultSiteFilter = new AdultSiteFilter(_dataRoot);
+        var privateDataRoot = _privateProfilePath ?? _dataRoot;
+        _historyStore = new BrowserHistoryStore(Path.Combine(privateDataRoot, "history.db"));
+        _passwordVault = new PasswordVault(Path.Combine(privateDataRoot, "passwords.json"));
         _extensions = new ExtensionManager(
-            Path.Combine(AppContext.BaseDirectory, "extensions"), Path.Combine(_dataRoot, "Extensions"),
-            _settings.Extensions, () => _settings.Save(SettingsPath));
+            Path.Combine(AppContext.BaseDirectory, "extensions"), Path.Combine(privateDataRoot, "Extensions"),
+            _isPrivateBrowsing ? [] : _settings.Extensions,
+            () => { if (!_isPrivateBrowsing) _settings.Save(SettingsPath); });
         ThemeService.Apply(Theme);
         Motion.Enabled = _settings.AnimationsEnabled;
 
         Loaded += OnLoaded;
         Closing += OnClosing;
-        Closed += (_, _) =>
+        Closed += async (_, _) =>
         {
             _memoryTimer.Stop();
             _updateCheckTimer.Stop();
             _torService.Dispose();
+            if (_isPrivateBrowsing)
+                await CleanupPrivateProfileAsync();
         };
         PreviewKeyDown += OnPreviewKeyDown;
 
@@ -105,6 +125,7 @@ public partial class MainWindow : Window
         AddressBox.KeyDown += OnAddressKeyDown;
         ShieldButton.Click += (_, _) => ToggleTrackingProtection();
         DownloadsButton.Click += async (_, _) => await OpenDownloadsAsync();
+        StoreButton.Click += async (_, _) => await OpenStoreAsync();
         UpdateButton.Click += async (_, _) => await InstallUpdateAsync();
         MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
         MaximizeButton.Click += (_, _) =>
@@ -165,12 +186,14 @@ public partial class MainWindow : Window
         {
             Directory.CreateDirectory(_dataRoot);
             Directory.CreateDirectory(DownloadsPath);
-            LoadDownloadHistory();
+            if (!_isPrivateBrowsing)
+                LoadDownloadHistory();
+            _ = _adultSiteFilter.RefreshAsync();
             var pacUrl = _torService.StartPacServer().AbsoluteUri;
 
             var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
             {
-                AreBrowserExtensionsEnabled = true,
+                AreBrowserExtensionsEnabled = !_isPrivateBrowsing,
                 EnableTrackingPrevention = true,
                 Language = "ru-RU",
                 // Only .onion requests use the local SOCKS5 proxy; regular browsing stays direct.
@@ -190,11 +213,15 @@ public partial class MainWindow : Window
             }
             else
             {
-                var startupTabs = _settings.RestoreTabsOnStartup ? LoadSession() : [];
+                var startupTabs = !_isPrivateBrowsing && _settings.RestoreTabsOnStartup ? LoadSession() : [];
                 if (startupTabs.Count == 0)
                     startupTabs.Add(InternalPages.StartUrl);
+                // Restore tab headers immediately, but initialize only the selected WebView2.
+                // Creating every renderer during startup needlessly serializes cold-start work.
                 foreach (var startupTab in startupTabs)
-                    await CreateTabAsync(startupTab);
+                    await CreateTabAsync(startupTab, activate: false);
+                if (_tabs.LastOrDefault() is { } lastTab)
+                    await ActivateTabAsync(lastTab);
             }
             _ = CheckForUpdatesAsync(force: true);
             _updateCheckTimer.Start();
@@ -209,7 +236,7 @@ public partial class MainWindow : Window
 
     // ---- Tabs ----
 
-    private async Task CreateTabAsync(string url, Action<CoreWebView2>? attachToOpener = null)
+    private async Task CreateTabAsync(string url, Action<CoreWebView2>? attachToOpener = null, bool activate = true)
     {
         if (_environment is null)
             return;
@@ -258,7 +285,8 @@ public partial class MainWindow : Window
         TabBar.Children.Insert(insertAt, header);
         UpdateHeader(tab);
         Motion.Enter(header, offset: 5);
-        await ActivateTabAsync(tab);
+        if (activate)
+            await ActivateTabAsync(tab);
     }
 
     private async Task ActivateTabAsync(BrowserTab tab)
@@ -348,7 +376,8 @@ public partial class MainWindow : Window
 
     private void ConfigureWebView(BrowserTab tab, CoreWebView2 core)
     {
-        ConfigurePageAccess(core, () => _tabs.Contains(tab), () => _ = CloseTabAsync(tab));
+        ConfigurePageAccess(core, () => _tabs.Contains(tab), () => _ = CloseTabAsync(tab), tab);
+        _ = PrepareLinkPreconnectAsync(core);
         core.Profile.DefaultDownloadFolderPath = DownloadsPath;
         core.Profile.PreferredTrackingPreventionLevel = TrackingLevel;
         core.Settings.IsStatusBarEnabled = false;
@@ -448,6 +477,8 @@ public partial class MainWindow : Window
                 await HandleDownloadsMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsHistory(args.Source))
                 await HandleHistoryMessageAsync(core, args.WebMessageAsJson);
+            else if (InternalPages.IsStore(args.Source))
+                await HandleStoreMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsStart(args.Source))
                 await HandleImageGenerationMessageAsync(core, args.WebMessageAsJson);
         };
@@ -488,11 +519,9 @@ public partial class MainWindow : Window
             if (BrowserHistoryStore.IsWebUrl(core.Source) || InternalPages.IsInternal(core.Source))
                 SaveSession();
             // Store only real web addresses, never internal app pages or data URLs.
-            if (BrowserHistoryStore.IsWebUrl(core.Source) && !InternalPages.IsInternal(core.Source))
-            {
-                _historyStore.RecordVisit(core.Source, core.DocumentTitle);
-                SendHistoryState();
-            }
+            if (!_isPrivateBrowsing && BrowserHistoryStore.IsWebUrl(core.Source) &&
+                !InternalPages.IsInternal(core.Source) && !_adultSiteFilter.IsAdultUrl(core.Source))
+                _ = RecordVisitAsync(core.Source, core.DocumentTitle);
             // Pages restored from the back/forward cache keep the theme they were left with.
             SendTheme(core);
         };
@@ -505,7 +534,7 @@ public partial class MainWindow : Window
 
         tab.View!.GotFocus += (_, _) => SoftMenu.CloseOpen();
 
-        if (!_extensionsStarted)
+        if (!_extensionsStarted && !_isPrivateBrowsing)
         {
             _extensionsStarted = true;
             _ = StartExtensionsAsync(core.Profile);
@@ -513,10 +542,20 @@ public partial class MainWindow : Window
     }
 
     // Rules shared by tabs and the AI panel.
-    private void ConfigurePageAccess(CoreWebView2 core, Func<bool> isOpen, Action close)
+    private void ConfigurePageAccess(CoreWebView2 core, Func<bool> isOpen, Action close, BrowserTab? ownerTab = null)
     {
         core.NavigationStarting += (_, args) =>
         {
+            if (_adultAllowedNavigations.Remove((core, args.Uri)))
+                return;
+
+            if (!_isPrivateBrowsing && ownerTab is not null && _adultSiteFilter.IsAdultUrl(args.Uri))
+            {
+                args.Cancel = true;
+                Dispatcher.BeginInvoke(() => AskToOpenAdultSitePrivately(ownerTab!, core, args.Uri));
+                return;
+            }
+
             if (!_settings.HttpsOnlyEnabled || GetSecureUrl(args.Uri) is not { } secureUrl)
                 return;
 
@@ -652,7 +691,9 @@ public partial class MainWindow : Window
         tab.Header.ToolTip = tab.Title;
     }
 
-    private void UpdateWindowTitle() => Title = "3rad — " + _activeTab?.Title;
+    private void UpdateWindowTitle() => Title = _isPrivateBrowsing
+        ? "3rad — Инкогнито — " + _activeTab?.Title
+        : "3rad — " + _activeTab?.Title;
 
     // ---- Navigation ----
 
@@ -729,6 +770,120 @@ public partial class MainWindow : Window
         if (uri.IsDefaultPort)
             builder.Port = -1;
         return builder.Uri.AbsoluteUri;
+    }
+
+
+    private void AskToOpenAdultSitePrivately(BrowserTab tab, CoreWebView2 core, string url)
+    {
+        if (!_tabs.Contains(tab))
+            return;
+
+        var choice = MessageBox.Show(this,
+            "3rad распознал домен из списка сайтов для взрослых. Открыть его в отдельном приватном окне?\n\n" +
+            "Да — открыть в инкогнито. Нет — продолжить в обычном окне. Отмена — не открывать.",
+            "Фильтр сайтов 18+", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
+
+        if (choice == MessageBoxResult.Yes)
+        {
+            var privateWindow = new MainWindow(privateBrowsing: true, privateStartUrl: url);
+            privateWindow.Show();
+            privateWindow.Activate();
+        }
+        else if (choice == MessageBoxResult.No)
+        {
+            _adultAllowedNavigations.Add((core, url));
+            core.Navigate(url);
+        }
+    }
+
+    private async Task RecordVisitAsync(string url, string title)
+    {
+        try
+        {
+            await Task.Run(() => _historyStore.RecordVisit(url, title));
+            if (Dispatcher.HasShutdownStarted)
+                return;
+
+            var states = await Task.Run(() => (
+                History: BuildHistoryState(),
+                TopSites: _isPrivateBrowsing
+                    ? Array.Empty<BrowserTopSite>()
+                    : _historyStore.GetTopSites(12, _adultSiteFilter.IsAdultUrl)));
+
+            if (Dispatcher.HasShutdownStarted)
+                return;
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                foreach (var tab in _tabs)
+                {
+                    if (tab.View?.CoreWebView2 is not { } core)
+                        continue;
+                    if (InternalPages.IsHistory(core.Source))
+                        core.PostWebMessageAsJson(states.History);
+                    else if (InternalPages.IsStart(core.Source))
+                        PostTopSites(core, states.TopSites);
+                }
+            });
+        }
+        catch
+        {
+            // History is best-effort; slow or locked storage must not delay page navigation.
+        }
+    }
+
+    private async Task SendTopSitesAsync(CoreWebView2 core)
+    {
+        if (!InternalPages.IsStart(core.Source))
+            return;
+
+        try
+        {
+            var sites = await Task.Run(() => _isPrivateBrowsing
+                ? Array.Empty<BrowserTopSite>()
+                : _historyStore.GetTopSites(12, _adultSiteFilter.IsAdultUrl));
+
+            if (Dispatcher.HasShutdownStarted || !InternalPages.IsStart(core.Source))
+                return;
+            PostTopSites(core, sites);
+        }
+        catch
+        {
+            // A missing history database should not prevent the new-tab page from loading.
+        }
+    }
+
+    private static void PostTopSites(CoreWebView2 core, IReadOnlyList<BrowserTopSite> sites)
+    {
+        core.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        {
+            type = "topSites",
+            items = sites
+        }, JsonSerializerOptions.Web));
+    }
+
+    private async Task CleanupPrivateProfileAsync()
+    {
+        if (_privateProfilePath is null)
+            return;
+
+        foreach (var tab in _tabs)
+        {
+            try { tab.View?.Dispose(); } catch { }
+        }
+
+        // WebView2 releases the profile directory after its controllers shut down.
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(_privateProfilePath))
+                    Directory.Delete(_privateProfilePath, recursive: true);
+                return;
+            }
+            catch (IOException) { await Task.Delay(300); }
+            catch (UnauthorizedAccessException) { await Task.Delay(300); }
+        }
     }
 
     private static void NavigateBack(CoreWebView2? core)
@@ -861,6 +1016,8 @@ public partial class MainWindow : Window
 
     private void SaveDownloadHistory()
     {
+        if (_isPrivateBrowsing)
+            return;
         try
         {
             var history = _downloadItems
@@ -983,14 +1140,26 @@ public partial class MainWindow : Window
         items = _historyStore.Search(query, limit: 500)
     }, JsonSerializerOptions.Web);
 
-    private void SendHistoryState(string? query = null)
+    private async Task SendHistoryStateAsync(string? query = null)
     {
-        var json = BuildHistoryState(query);
+        var json = await Task.Run(() => BuildHistoryState(query));
+        if (Dispatcher.HasShutdownStarted)
+            return;
+
         foreach (var tab in _tabs)
         {
             if (tab.View?.CoreWebView2 is { } core && InternalPages.IsHistory(core.Source))
                 core.PostWebMessageAsJson(json);
         }
+    }
+
+    private async Task PostHistoryStateAsync(CoreWebView2 core, string? query = null)
+    {
+        var json = await Task.Run(() => BuildHistoryState(query));
+        if (Dispatcher.HasShutdownStarted || !InternalPages.IsHistory(core.Source))
+            return;
+
+        core.PostWebMessageAsJson(json);
     }
 
     private async Task HandleHistoryMessageAsync(CoreWebView2 core, string json)
@@ -1001,15 +1170,15 @@ public partial class MainWindow : Window
         switch (type)
         {
             case "ready":
-                core.PostWebMessageAsJson(BuildHistoryState());
+                await PostHistoryStateAsync(core);
                 break;
             case "search":
                 var query = root.TryGetProperty("query", out var queryElement) ? queryElement.GetString() : null;
-                core.PostWebMessageAsJson(BuildHistoryState(query));
+                await PostHistoryStateAsync(core, query);
                 break;
             case "clear":
-                _historyStore.Clear();
-                SendHistoryState();
+                await Task.Run(() => _historyStore.Clear());
+                await SendHistoryStateAsync();
                 break;
             case "open":
                 var url = root.TryGetProperty("url", out var urlElement) ? urlElement.GetString() : null;
@@ -1017,8 +1186,6 @@ public partial class MainWindow : Window
                     NavigateTab(tab, url);
                 break;
         }
-
-        await Task.CompletedTask;
     }
 
     private async Task<string> ImportBrowserDataAsync(BrowserImportRequest request)
@@ -1064,7 +1231,7 @@ public partial class MainWindow : Window
             }
         }
 
-        SendHistoryState();
+        await SendHistoryStateAsync();
         return $"Импорт завершён. История: {imported.History.Count:N0}; cookies: {importedCookies:N0}; пароли: {imported.Passwords.Count:N0}. " +
                $"Защита App-Bound пропустила cookies: {imported.SkippedAppBoundCookies:N0}, пароли: {imported.SkippedAppBoundPasswords:N0}. " +
                $"Не удалось расшифровать или добавить: cookies {imported.SkippedUndecryptableCookies + failedCookies:N0}, пароли {imported.SkippedUndecryptablePasswords:N0}. " +
@@ -1078,6 +1245,12 @@ public partial class MainWindow : Window
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
         {
             DialogWindow.Show(this, "Пароли для сайта", "Откройте сайт, для которого нужно заполнить сохранённые данные.", accept: "Понятно");
+            return;
+        }
+
+        if (_isPrivateBrowsing)
+        {
+            DialogWindow.Show(this, "Пароли в инкогнито", "Сохранение и автозаполнение паролей в приватном окне отключены.", accept: "Понятно");
             return;
         }
 
@@ -1210,9 +1383,19 @@ public partial class MainWindow : Window
                 await OpenExtensionsAsync();
                 break;
             case "importBrowserData":
+                if (_isPrivateBrowsing)
+                {
+                    DialogWindow.Show(this, "Импорт в инкогнито",
+                        "Импорт профиля и сохранение паролей в приватном окне отключены.", accept: "Понятно");
+                    break;
+                }
                 // Show the modal import wizard after the WebView2 message callback has unwound.
                 await Dispatcher.Yield();
                 OpenBrowserImport();
+                break;
+            case "importTheme":
+                await Dispatcher.Yield();
+                await ImportBrowserThemeAsync();
                 break;
             case "openDownloads":
                 await OpenDownloadsAsync();
@@ -1376,7 +1559,9 @@ public partial class MainWindow : Window
                 _settings.SearchEngine = value.GetString()!;
                 break;
             case "themeId":
-                _settings.ThemeId = value.GetString()!;
+                var selectedTheme = value.GetString();
+                if (ThemeCatalog.GetAll(_settings.ImportedThemes).Any(theme => theme.Id == selectedTheme))
+                    _settings.ThemeId = selectedTheme!;
                 break;
             case "animationsEnabled":
                 _settings.AnimationsEnabled = value.GetBoolean();
@@ -1453,7 +1638,8 @@ public partial class MainWindow : Window
 
     private void SaveAndApplySettings()
     {
-        _settings.Save(SettingsPath);
+        if (!_isPrivateBrowsing)
+            _settings.Save(SettingsPath);
         ThemeService.Apply(Theme);
         WindowFrame.Apply(this, Theme.IsDark);
         Motion.Enabled = _settings.AnimationsEnabled;
@@ -1490,6 +1676,39 @@ public partial class MainWindow : Window
             variables = palette.CssVariables,
             searchUrl = SearchTemplate
         }));
+        _ = SendTopSitesAsync(core);
+    }
+
+    private static async Task PrepareLinkPreconnectAsync(CoreWebView2 core)
+    {
+        const string script = """
+            (() => {
+              if (window.__threeRadPreconnectInstalled) return;
+              window.__threeRadPreconnectInstalled = true;
+              const origins = new Set();
+              const warm = event => {
+                const link = event.target?.closest?.('a[href]');
+                if (!link || link.relList?.contains('noreferrer')) return;
+                try {
+                  const target = new URL(link.href, location.href);
+                  if ((target.protocol !== 'https:' && target.protocol !== 'http:') ||
+                      target.origin === location.origin || target.hostname.endsWith('.onion') ||
+                      target.hostname === 'localhost' || target.hostname === '127.0.0.1' ||
+                      origins.has(target.origin) || origins.size >= 6) return;
+                  origins.add(target.origin);
+                  const hint = document.createElement('link');
+                  hint.rel = 'preconnect';
+                  hint.href = target.origin;
+                  hint.crossOrigin = 'anonymous';
+                  (document.head || document.documentElement).append(hint);
+                } catch { }
+              };
+              document.addEventListener('pointerover', warm, { capture: true, passive: true });
+              document.addEventListener('focusin', warm, { capture: true, passive: true });
+            })();
+            """;
+        try { await core.AddScriptToExecuteOnDocumentCreatedAsync(script); }
+        catch { /* Preconnect is only a latency hint; it must never delay page navigation. */ }
     }
 
     private void SendSettingsState()
@@ -1506,7 +1725,7 @@ public partial class MainWindow : Window
         type = "state",
         version = UpdateService.CurrentVersion.ToString(),
         engines = SearchEngines.All.Select(engine => new { id = engine.Id, name = engine.Name, category = engine.Category }),
-        themes = ThemeCatalog.All.Select(theme => new
+        themes = ThemeCatalog.GetAll(_settings.ImportedThemes).Select(theme => new
         {
             id = theme.Id,
             name = theme.Name,
@@ -1735,7 +1954,8 @@ public partial class MainWindow : Window
         {
             _settings.TrustedScriptSites.Add(uri.Host.ToLowerInvariant());
             _settings.TrustedScriptSites = ParseTrustedSites(string.Join(Environment.NewLine, _settings.TrustedScriptSites));
-            _settings.Save(SettingsPath);
+            if (!_isPrivateBrowsing)
+                _settings.Save(SettingsPath);
             core.Settings.IsScriptEnabled = true;
             core.Reload();
         }
@@ -1759,6 +1979,9 @@ public partial class MainWindow : Window
 
     private void SaveSession()
     {
+        if (_isPrivateBrowsing)
+            return;
+
         try
         {
             var urls = _tabs
@@ -1770,10 +1993,36 @@ public partial class MainWindow : Window
 
             if (_activeTab is { } active && urls.Remove(active.Url))
                 urls.Add(active.Url);
-            urls = urls.TakeLast(40).ToList();
-            File.WriteAllText(SessionPath, JsonSerializer.Serialize(urls));
+            var snapshot = urls.TakeLast(40).ToArray();
+            var version = Interlocked.Increment(ref _sessionWriteVersion);
+
+            _ = Task.Run(async () =>
+            {
+                await _sessionWriteGate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    if (version != Volatile.Read(ref _sessionWriteVersion))
+                        return;
+
+                    var json = JsonSerializer.Serialize(snapshot);
+                    var temporary = SessionPath + ".tmp";
+                    await File.WriteAllTextAsync(temporary, json).ConfigureAwait(false);
+                    File.Move(temporary, SessionPath, overwrite: true);
+                }
+                catch
+                {
+                    // A session file must never prevent browsing or shutdown.
+                }
+                finally
+                {
+                    _sessionWriteGate.Release();
+                }
+            });
         }
-        catch { /* A session file must never prevent browsing or shutdown. */ }
+        catch
+        {
+            // Snapshotting should never prevent navigation.
+        }
     }
 
     private void ToggleTrackingProtection()
@@ -2123,10 +2372,13 @@ public partial class MainWindow : Window
         foreach (var request in _imageRequests.Values.ToArray())
             request.Source.Cancel();
 
-        RememberAiPanelWidth();
-        SaveSession();
-        _settings.Save(SettingsPath);
-        _torService.Stop();
+        if (!_isPrivateBrowsing)
+        {
+            RememberAiPanelWidth();
+            SaveSession();
+            _settings.Save(SettingsPath);
+            _torService.Stop();
+        }
         if (_closeConfirmed)
             return;
 

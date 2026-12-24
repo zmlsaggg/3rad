@@ -1,4 +1,5 @@
 using ThreeRad.Security;
+using ThreeRad.Themes;
 
 namespace ThreeRad;
 
@@ -6,6 +7,7 @@ internal sealed class BrowserSettings
 {
     public string SearchEngine { get; set; } = "duckduckgo";
     public string ThemeId { get; set; } = "chrome";
+    public List<ImportedBrowserTheme> ImportedThemes { get; set; } = [];
     public bool AnimationsEnabled { get; set; } = true;
     public bool TrackingProtectionEnabled { get; set; } = true;
     // Empty means follow the legacy boolean until the user chooses a new explicit level.

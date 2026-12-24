@@ -142,6 +142,38 @@ internal static class CrxPackage
         }
     }
 
+
+    public static byte[] ExtractTheme(string packagePath, string destination)
+    {
+        var info = new FileInfo(packagePath);
+        if (!info.Exists || info.Length is < 12 or > MaximumPackageBytes)
+            throw new InvalidDataException("Пакет темы отсутствует или превышает 128 МБ.");
+
+        using var package = File.OpenRead(packagePath);
+        using var reader = new BinaryReader(package);
+        if (!reader.ReadBytes(4).AsSpan().SequenceEqual("Cr24"u8) || reader.ReadUInt32() != 3)
+            throw new InvalidDataException("Поддерживаются только подписанные CRX3-пакеты Chrome.");
+
+        var headerLength = reader.ReadInt32();
+        if (headerLength is < 0 or > 1024 * 1024 || package.Length - package.Position < headerLength)
+            throw new InvalidDataException("Повреждён заголовок CRX.");
+
+        var headerBytes = reader.ReadBytes(headerLength);
+        if (headerBytes.Length != headerLength)
+            throw new InvalidDataException("Заголовок CRX обрезан.");
+
+        var header = ReadFields(headerBytes).ToLookup(field => field.Number, field => field.Value);
+        var proof = header[RsaProofs]
+            .Select(value => ReadFields(value).ToDictionary(field => field.Number, field => field.Value))
+            .FirstOrDefault(value => value.TryGetValue(PublicKey, out var key) && key.Length > 0)
+            ?? throw new CryptographicException("В CRX отсутствует подпись издателя.");
+
+        // Derive the CRX id from its signing key, then run the same signature/path/size checks
+        // as a normal browser extension. The imported theme manifest is read only; no code runs.
+        var id = GetExtensionId(proof[PublicKey]);
+        return Extract(packagePath, id, destination);
+    }
+
     private static string GetExtensionId(byte[] publicKey) => string.Concat(
         Convert.ToHexString(SHA256.HashData(publicKey), 0, 16).Select(digit => (char)('a' + Uri.FromHex(digit))));
 

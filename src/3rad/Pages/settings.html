@@ -220,6 +220,7 @@
         <div class="themes" id="themes"></div>
         <div class="card matte">
           <label class="row"><div><b>Анимации интерфейса</b></div><div class="switch"><input type="checkbox" role="switch" data-key="animationsEnabled"><i></i></div></label>
+          <div class="row"><div><b>Импорт оформления из других браузеров</b><span>Импорт цветовых палитр Chrome/Edge (.crx) и Firefox (.xpi). Скрипты и расширения из пакета не запускаются.</span></div><button class="button" id="import-theme" type="button">Импортировать тему</button></div>
         </div>
       </section>
 
@@ -494,6 +495,7 @@
       post({ type: 'torReconnect' });
     });
     $('open-extensions').addEventListener('click', () => post({ type: 'extensions' }));
+    $('import-theme').addEventListener('click', () => post({ type: 'importTheme' }));
     $('import-browser-data').addEventListener('click', () => post({ type: 'importBrowserData' }));
     $('open-downloads').addEventListener('click', () => post({ type: 'openDownloads' }));
     $('open-history').addEventListener('click', () => post({ type: 'openHistory' }));
