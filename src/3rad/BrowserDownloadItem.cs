@@ -9,16 +9,16 @@ internal sealed record DownloadHistoryEntry(
     string SourceUri,
     DateTime StartedAt,
     string State,
-    long BytesReceived,
-    long? TotalBytesToReceive,
+    ulong BytesReceived,
+    ulong? TotalBytesToReceive,
     string? InterruptReason);
 
 internal sealed class BrowserDownloadItem : INotifyPropertyChanged
 {
     private readonly CoreWebView2DownloadOperation? _operation;
     private string _state;
-    private long _bytesReceived;
-    private long? _totalBytesToReceive;
+    private ulong _bytesReceived;
+    private ulong? _totalBytesToReceive;
     private string? _interruptReason;
     private bool _canResume;
 
@@ -139,10 +139,10 @@ internal sealed class BrowserDownloadItem : INotifyPropertyChanged
         return ext.Length is > 0 and <= 5 ? ext : "ФАЙЛ";
     }
 
-    private static string FormatBytes(long bytes)
+    private static string FormatBytes(ulong bytes)
     {
         string[] units = ["Б", "КБ", "МБ", "ГБ"];
-        double value = Math.Max(0, bytes);
+        double value = bytes;
         var unit = 0;
         while (value >= 1024 && unit < units.Length - 1)
         {
