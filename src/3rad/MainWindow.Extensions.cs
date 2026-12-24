@@ -340,3 +340,4 @@ public partial class MainWindow
             PinnedExtensionsPanel.Children.Add(button);
         }
     }
+}
