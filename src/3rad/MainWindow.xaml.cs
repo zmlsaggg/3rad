@@ -2221,7 +2221,7 @@ public partial class MainWindow : Window
     private static bool IsClearnetHttpResource(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
         (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
-        !uri.Host.EndsWith(".onion", StringComparison.OrdinalIgnoreCase);
+        !TorService.IsOnionUrl(url);
 
     private bool IsTrustedScriptSite(string host)
     {

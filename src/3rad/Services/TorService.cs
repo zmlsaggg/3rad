@@ -53,7 +53,7 @@ internal sealed class TorService : IDisposable
     public bool IsRunning => _process is { HasExited: false };
     public static bool IsOnionUrl(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
-        uri.Host.EndsWith(".onion", StringComparison.OrdinalIgnoreCase);
+        uri.Host.TrimEnd('.').EndsWith(".onion", StringComparison.OrdinalIgnoreCase);
 
     private static int FindFreeLoopbackPort()
     {
@@ -65,7 +65,7 @@ internal sealed class TorService : IDisposable
     private string BuildPacContents() => string.Join("\n", new[]
     {
         "function FindProxyForURL(url, host) {",
-        "  host = (host || \"\").toLowerCase();",
+        "  host = (host || \"\").toLowerCase().replace(/\\.$/, \"\");",
         "  if (host === \"localhost\" || host === \"127.0.0.1\" || host === \"::1\") return \"DIRECT\";",
         $"  if (host.endsWith(\".onion\")) return \"SOCKS5 127.0.0.1:{_socksPort}\";",
         "  return \"DIRECT\";",
