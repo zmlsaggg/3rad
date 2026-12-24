@@ -121,9 +121,12 @@ internal sealed class ExtensionManager(
             ReadManifest(GetFolder(id))["icons"] is not JsonObject { Count: > 0 } icons)
             return null;
 
+        var folder = Path.GetFullPath(GetFolder(id)).TrimEnd(Path.DirectorySeparatorChar) +
+                     Path.DirectorySeparatorChar;
         var largest = icons.MaxBy(icon => int.TryParse(icon.Key, out var size) ? size : 0).Value!.GetValue<string>();
-        var path = Path.GetFullPath(Path.Combine(GetFolder(id), largest.TrimStart('/')));
-        return path.StartsWith(GetFolder(id), StringComparison.OrdinalIgnoreCase) && File.Exists(path) ? path : null;
+        var relative = largest.TrimStart('/', '\\\\');
+        var path = Path.GetFullPath(Path.Combine(folder, relative));
+        return path.StartsWith(folder, StringComparison.OrdinalIgnoreCase) && File.Exists(path) ? path : null;
     }
 
     // One change at a time: each of them moves folders or edits the profile.

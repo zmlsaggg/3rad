@@ -137,8 +137,7 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(_dataRoot);
             Directory.CreateDirectory(DownloadsPath);
             LoadDownloadHistory();
-            TorService.WritePacFile(_dataRoot);
-            var pacUrl = new Uri(TorService.PacFilePath(_dataRoot)).AbsoluteUri;
+            var pacUrl = _torService.StartPacServer().AbsoluteUri;
 
             var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
             {
@@ -336,6 +335,15 @@ public partial class MainWindow : Window
                 return;
             }
 
+            // Onion pages must not silently load clearnet resources: those requests would bypass
+            // the Tor-only PAC rule and could expose the user's real IP to the third-party host.
+            if (TorService.IsOnionUrl(tab.Url) && IsClearnetHttpResource(requestUrl))
+            {
+                args.Response = _environment!.CreateWebResourceResponse(
+                    Stream.Null, 403, "Blocked to prevent leaving Tor", "Content-Type: text/plain; charset=utf-8");
+                return;
+            }
+
             if (_settings.DoNotTrackEnabled)
             {
                 try { args.Request.Headers.SetHeader("DNT", "1"); }
@@ -355,6 +363,20 @@ public partial class MainWindow : Window
             if (InternalPages.IsInternal(args.Uri))
             {
                 core.Settings.IsScriptEnabled = true;
+                return;
+            }
+
+            if (TorService.IsOnionUrl(tab.Url) && IsClearnetHttpResource(args.Uri))
+            {
+                args.Cancel = true;
+                if (args.IsUserInitiated)
+                {
+                    Dispatcher.BeginInvoke(() => DialogWindow.Show(
+                        this, "Ссылка покидает Tor",
+                        "Переход на обычный сайт будет выполнен напрямую и раскроет ваш обычный IP. " +
+                        "Скопируйте адрес и откройте его отдельно после закрытия onion-вкладки.",
+                        accept: "Понятно"));
+                }
                 return;
             }
 
@@ -1491,15 +1513,36 @@ public partial class MainWindow : Window
         }
     });
 
-    private static List<string> ParseTrustedSites(string? text) =>
-        (text ?? "").Split(new[] { '\r', '\n', ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
-            .Select(value => value.Trim().TrimStart('.').ToLowerInvariant())
-            .Where(value => value.Length > 0 && value.Length <= 253 &&
-                value.All(character => char.IsLetterOrDigit(character) || character is '.' or '-' or '*') &&
-                value.Contains('.') && !value.Contains("..", StringComparison.Ordinal))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(200)
-            .ToList();
+    private static List<string> ParseTrustedSites(string? text)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in (text ?? "").Split(['\\r', '\\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var entry = raw.Trim().ToLowerInvariant();
+            var wildcard = entry.StartsWith("*.", StringComparison.Ordinal);
+            var host = wildcard ? entry[2..] : entry;
+            if (host.Length is 0 or > 253 || host.Contains('*') ||
+                host.StartsWith('.') || host.EndsWith('.') ||
+                Uri.CheckHostName(host) != UriHostNameType.Dns)
+                continue;
+
+            var labels = host.Split('.');
+            if (labels.Any(label => label.Length is 0 or > 63 ||
+                label[0] == '-' || label[^1] == '-' ||
+                label.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '-')))
+                continue;
+
+            result.Add(wildcard ? "*." + host : host);
+            if (result.Count >= 200) break;
+        }
+
+        return result.ToList();
+    }
+
+    private static bool IsClearnetHttpResource(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+        !uri.Host.EndsWith(".onion", StringComparison.OrdinalIgnoreCase);
 
     private bool IsTrustedScriptSite(string host)
     {
@@ -1508,9 +1551,13 @@ public partial class MainWindow : Window
         {
             var allowed = entry.Trim().ToLowerInvariant();
             if (allowed.StartsWith("*.", StringComparison.Ordinal))
-                allowed = allowed[2..];
-            return normalized.Equals(allowed, StringComparison.OrdinalIgnoreCase) ||
-                   normalized.EndsWith("." + allowed, StringComparison.OrdinalIgnoreCase);
+            {
+                var suffix = allowed[1..]; // Includes leading dot: the apex is not trusted.
+                return normalized.EndsWith(suffix, StringComparison.OrdinalIgnoreCase);
+            }
+
+            // A plain entry trusts only that exact host. Subdomains require an explicit wildcard.
+            return normalized.Equals(allowed, StringComparison.OrdinalIgnoreCase);
         });
     }
 
