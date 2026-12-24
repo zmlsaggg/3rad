@@ -3,77 +3,59 @@ using System.Windows.Media;
 namespace ThreeRad.Themes;
 
 /// <summary>
-/// CSS variables for the built-in start page, derived from the active browser theme so the page
-/// and the window chrome read as one surface.
+/// Colors derived from a browser theme and shared by the window and the built-in pages, so both
+/// read as one surface. Variable names match web/base.css.
 /// </summary>
-internal sealed record PagePalette(string ColorScheme, IReadOnlyDictionary<string, string> Variables)
+internal sealed class PagePalette
 {
     private static readonly Color Graphite = Color.FromRgb(0x18, 0x18, 0x1B);
 
-    public string ToCss() =>
-        string.Join(" ", Variables.Select(variable => $"{variable.Key}: {variable.Value};"));
-
-    public static PagePalette FromTheme(BrowserTheme theme)
+    public PagePalette(BrowserTheme theme)
     {
-        var dark = ThemeService.IsDark(theme.AppBackground);
+        Dark = theme.IsDark;
+        Page = theme.Page;
+        Surface = ThemeColors.Mix(Page, Colors.White, Dark ? 0.07 : 0.80);
+        SurfaceStrong = ThemeColors.Mix(Page, Colors.White, Dark ? 0.12 : 1.0);
+        Text = theme.Text;
 
-        // Same color as BrowserHost, so there is no visible seam around the WebView2 control.
-        var page = theme.AppBackground;
-        var surface = Mix(page, Colors.White, dark ? 0.07 : 0.80);
-        var surfaceStrong = Mix(page, Colors.White, dark ? 0.12 : 1.0);
-
-        // Theme accents and muted tones are tuned for large native surfaces. Small text needs more
-        // contrast, measured against the least favorable background it can appear on.
-        var textBackdrop = dark ? surfaceStrong : page;
-        var muted = EnsureContrast(theme.MutedText, textBackdrop, theme.Text, 5.0);
-        var accent = EnsureContrast(theme.Accent, textBackdrop, theme.Text, 4.5);
-
-        return new PagePalette(dark ? "dark" : "light", new Dictionary<string, string>
-        {
-            ["--page"] = Css(page),
-            ["--glow"] = Css(Mix(page, Colors.White, dark ? 0.06 : 0.70)),
-            ["--surface"] = Css(surface),
-            ["--surface-strong"] = Css(surfaceStrong),
-            ["--text"] = Css(theme.Text),
-            ["--muted"] = Css(muted),
-            ["--stroke"] = Css(dark ? Colors.White : theme.Text, dark ? (byte)0x24 : (byte)0x26),
-            ["--accent"] = Css(accent),
-            ["--accent-soft"] = Css(accent, 0x33),
-            ["--action"] = Css(dark ? theme.Text : Graphite),
-            ["--on-action"] = Css(dark ? page : Colors.White)
-        });
+        // Small text needs more contrast than the theme's own muted tones give it, measured against
+        // the least favorable background it can appear on.
+        var backdrop = Dark ? SurfaceStrong : theme.Address;
+        Muted = ThemeColors.EnsureContrast(theme.MutedText, backdrop, theme.Text, 5.0);
+        Accent = ThemeColors.EnsureContrast(theme.Accent, backdrop, theme.Text, 4.5);
+        Stroke = ThemeColors.WithAlpha(Dark ? Colors.White : theme.Text, Dark ? (byte)0x24 : (byte)0x26);
+        Action = Dark ? theme.Text : Graphite;
+        OnAction = Dark ? Page : Colors.White;
+        Grain = Dark ? 0.07 : 0.055;
     }
 
-    private static Color EnsureContrast(Color color, Color background, Color towards, double ratio)
+    public bool Dark { get; }
+    public Color Page { get; }
+    public Color Surface { get; }
+    public Color SurfaceStrong { get; }
+    public Color Text { get; }
+    public Color Muted { get; }
+    public Color Accent { get; }
+    public Color Stroke { get; }
+    public Color Action { get; }
+    public Color OnAction { get; }
+    public double Grain { get; }
+
+    public string ColorScheme => Dark ? "dark" : "light";
+
+    public IReadOnlyDictionary<string, string> CssVariables => new Dictionary<string, string>
     {
-        const int steps = 20;
-        for (var step = 0; step < steps; step++)
-        {
-            var candidate = Mix(color, towards, (double)step / steps);
-            if (Contrast(candidate, background) >= ratio)
-                return candidate;
-        }
-
-        return towards;
-    }
-
-    // WCAG 2 contrast ratio. ScR/ScG/ScB are the linear-light channel values.
-    private static double Contrast(Color first, Color second)
-    {
-        var a = Luminance(first);
-        var b = Luminance(second);
-        return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
-    }
-
-    private static double Luminance(Color color) =>
-        0.2126 * color.ScR + 0.7152 * color.ScG + 0.0722 * color.ScB;
-
-    private static Color Mix(Color from, Color to, double amount)
-    {
-        byte Channel(byte a, byte b) => (byte)Math.Round(a + (b - a) * amount);
-        return Color.FromRgb(Channel(from.R, to.R), Channel(from.G, to.G), Channel(from.B, to.B));
-    }
-
-    private static string Css(Color color, byte alpha = 0xFF) =>
-        $"#{color.R:X2}{color.G:X2}{color.B:X2}{alpha:X2}";
+        ["--page"] = ThemeColors.Css(Page),
+        ["--glow"] = ThemeColors.Css(ThemeColors.Mix(Page, Colors.White, Dark ? 0.06 : 0.70)),
+        ["--surface"] = ThemeColors.Css(Surface),
+        ["--surface-strong"] = ThemeColors.Css(SurfaceStrong),
+        ["--text"] = ThemeColors.Css(Text),
+        ["--muted"] = ThemeColors.Css(Muted),
+        ["--stroke"] = ThemeColors.Css(Stroke),
+        ["--accent"] = ThemeColors.Css(Accent),
+        ["--accent-soft"] = ThemeColors.Css(ThemeColors.WithAlpha(Accent, 0x33)),
+        ["--action"] = ThemeColors.Css(Action),
+        ["--on-action"] = ThemeColors.Css(OnAction),
+        ["--grain"] = Grain.ToString(System.Globalization.CultureInfo.InvariantCulture)
+    };
 }

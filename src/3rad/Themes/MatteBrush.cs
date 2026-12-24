@@ -1,0 +1,51 @@
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace ThreeRad.Themes;
+
+/// <summary>Bakes the noise texture of the built-in pages into a solid color.</summary>
+internal static class MatteBrush
+{
+    private static readonly Lazy<(byte[] Pixels, int Size)> Noise = new(LoadNoise);
+
+    // One texture pixel per screen pixel: scaled noise turns into blur.
+    private static readonly double DpiScale = VisualTreeHelper.GetDpi(new DrawingVisual()).DpiScaleX;
+
+    public static Brush Create(Color color, double grain)
+    {
+        var (noise, size) = Noise.Value;
+        var pixels = new byte[noise.Length];
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            var amount = noise[i + 3] / 255.0 * grain;
+            pixels[i] = Blend(color.B, noise[i], amount);
+            pixels[i + 1] = Blend(color.G, noise[i + 1], amount);
+            pixels[i + 2] = Blend(color.R, noise[i + 2], amount);
+        }
+
+        var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgr32, null, pixels, size * 4);
+        bitmap.Freeze();
+
+        var brush = new ImageBrush(bitmap)
+        {
+            TileMode = TileMode.Tile,
+            ViewportUnits = BrushMappingMode.Absolute,
+            Viewport = new Rect(0, 0, size / DpiScale, size / DpiScale)
+        };
+        brush.Freeze();
+        return brush;
+    }
+
+    private static byte Blend(byte from, byte to, double amount) =>
+        (byte)Math.Round(from + (to - from) * amount);
+
+    private static (byte[] Pixels, int Size) LoadNoise()
+    {
+        var image = new BitmapImage(new Uri("pack://application:,,,/Pages/noise.png"));
+        var source = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        var pixels = new byte[source.PixelWidth * source.PixelHeight * 4];
+        source.CopyPixels(pixels, source.PixelWidth * 4, 0);
+        return (pixels, source.PixelWidth);
+    }
+}

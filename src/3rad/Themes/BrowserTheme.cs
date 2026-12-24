@@ -5,17 +5,13 @@ namespace ThreeRad.Themes;
 internal sealed record BrowserTheme(
     string Id,
     string Name,
-    string Description,
-    Color AppBackground,
-    Color TabStripBackground,
-    Color ToolbarBackground,
-    Color AddressBackground,
+    Color Page,
+    Color TabStrip,
+    Color Toolbar,
+    Color Address,
     Color Text,
     Color MutedText,
-    Color Accent,
-    Color Border,
-    Color Hover,
-    Color Pressed,
-    Color InactiveTab,
-    Color PreviewStart,
-    Color PreviewEnd);
+    Color Accent)
+{
+    public bool IsDark => ThemeColors.Luminance(Page) < 0.2;
+}

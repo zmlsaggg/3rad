@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3rad</title>
+  <meta name="description" content="Поиск 3rad">
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="apple-touch-icon" href="logo.png">
+  <link rel="search" type="application/opensearchdescription+xml" title="3rad" href="opensearch.xml">
+  <link rel="stylesheet" href="base.css">
+  <!--3rad:host-->
+  <script>
+    // The desktop browser fills window.threeRad with the engine chosen in its settings.
+    window.search = {
+      template: window.threeRad?.searchUrl ?? (matchMedia('(prefers-color-scheme: dark)').matches
+        ? 'https://duckduckgo.com/?q=%s&kae=d&k7=17181b&kj=17181b'
+        : 'https://duckduckgo.com/?q=%s&k7=f1f3f5&kj=f1f3f5'),
+      url(query) { return this.template.replace('%s', () => encodeURIComponent(query)); }
+    };
+
+    // /?q=... opens results straight away, so the page works as a search engine address.
+    const sharedQuery = new URLSearchParams(location.search).get('q')?.trim();
+    if (sharedQuery) {
+      document.documentElement.hidden = true;
+      location.replace(search.url(sharedQuery));
+    }
+  </script>
+  <style>
+    main {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 32px 24px 16vh;
+    }
+    .mark {
+      width: 104px;
+      height: 104px;
+      filter: drop-shadow(0 18px 30px rgb(0 0 0 / .22));
+      user-select: none;
+    }
+    h1 {
+      margin: 20px 0 40px;
+      font-size: clamp(56px, 7vw, 84px);
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -.055em;
+      user-select: none;
+    }
+    form {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      width: min(760px, 100%);
+      height: 76px;
+      padding: 0 10px 0 28px;
+      border: 1px solid var(--stroke);
+      border-radius: 38px;
+      background: var(--surface);
+      box-shadow: 0 24px 60px -18px rgb(0 0 0 / .22), inset 0 1px rgb(255 255 255 / .1);
+      transition: border-color .18s ease, box-shadow .18s ease;
+    }
+    form:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 24px 60px -18px rgb(0 0 0 / .28), 0 0 0 5px var(--accent-soft);
+    }
+    form > svg { flex: none; color: var(--muted); }
+    input {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      border: 0;
+      background: none;
+      font-size: 20px;
+    }
+    input:focus-visible { outline: 0; }
+    input::placeholder { color: var(--muted); opacity: 1; }
+    input::-webkit-search-cancel-button { display: none; }
+    form button {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 56px;
+      height: 56px;
+      border: 0;
+      border-radius: 28px;
+      color: var(--on-action);
+      background: var(--action);
+      transition: background .15s ease, transform .15s ease;
+    }
+    form button:hover { background: color-mix(in srgb, var(--action) 84%, var(--on-action)); }
+    form button:active { transform: scale(.95); }
+    @media (max-width: 560px) {
+      .mark { width: 84px; height: 84px; }
+      h1 { margin-bottom: 30px; }
+      form { height: 64px; padding: 0 7px 0 20px; gap: 12px; }
+      form button { width: 50px; height: 50px; }
+      input { font-size: 17px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <img class="mark" src="logo.png" alt="" draggable="false">
+    <h1>3rad</h1>
+    <form class="matte" id="search-form" role="search">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input id="search-input" name="q" type="search" aria-label="Поиск" placeholder="Поиск" autocomplete="off" autofocus required>
+      <button type="submit" aria-label="Искать">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+    </form>
+  </main>
+
+  <script>
+    const input = document.getElementById('search-input');
+    document.getElementById('search-form').addEventListener('submit', event => {
+      event.preventDefault();
+      const query = input.value.trim();
+      if (query) location.href = search.url(query);
+    });
+
+    // The browser restyles open pages and updates the engine without reloading them.
+    window.chrome?.webview?.addEventListener('message', ({ data }) => {
+      if (data?.type !== 'theme') return;
+      const root = document.documentElement;
+      root.style.colorScheme = data.colorScheme;
+      Object.entries(data.variables).forEach(([name, value]) => root.style.setProperty(name, value));
+      search.template = data.searchUrl;
+    });
+  </script>
+</body>
+</html>

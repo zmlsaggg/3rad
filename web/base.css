@@ -1,0 +1,76 @@
+/* Shared by the public search page and the pages built into the browser.
+   The browser overrides these variables with its active theme. */
+:root {
+  color-scheme: light;
+  --page: #f1f3f5;
+  --glow: #fbfcfc;
+  --surface: #fcfdfd;
+  --surface-strong: #ffffff;
+  --text: #25303a;
+  --muted: #5b6772;
+  --stroke: #25303a26;
+  --accent: #5f7080;
+  --accent-soft: #5f708033;
+  --action: #18181b;
+  --on-action: #ffffff;
+  --grain: .055;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #17181b;
+    --glow: #212227;
+    --surface: #222328;
+    --surface-strong: #2c2d33;
+    --text: #f1f1f3;
+    --muted: #a7a8af;
+    --stroke: #ffffff24;
+    --accent: #a9b6c6;
+    --accent-soft: #a9b6c633;
+    --action: #f1f1f3;
+    --on-action: #17181b;
+    --grain: .07;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--text);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 50% 0, var(--glow), transparent 65%) fixed, var(--page);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Matte film: balanced dark and light specks under the content, so text stays crisp and the
+   average color does not change. The browser window uses the same noise.png. */
+body::before, .matte::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--grain);
+  background-image: url("noise.png");
+}
+
+.matte { position: relative; isolation: isolate; }
+.matte::before { position: absolute; border-radius: inherit; }
+
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

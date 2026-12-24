@@ -15,6 +15,10 @@
 
   <ItemGroup>
     <Resource Include="branding\3rad-icon.png" />
+    <Resource Include="Pages\settings.html" />
+    <Resource Include="..\..\web\index.html" Link="Pages\index.html" />
+    <Resource Include="..\..\web\base.css" Link="Pages\base.css" />
+    <Resource Include="..\..\web\noise.png" Link="Pages\noise.png" />
   </ItemGroup>
 
   <ItemGroup>

@@ -5,49 +5,34 @@ namespace ThreeRad.Themes;
 
 internal static class ThemeService
 {
-    private static SolidColorBrush Brush(Color color)
+    public static void Apply(BrowserTheme theme)
+    {
+        var palette = new PagePalette(theme);
+        var resources = Application.Current.Resources;
+
+        Brush Matte(Color color) => MatteBrush.Create(color, palette.Grain);
+
+        resources["PageBackground"] = Matte(palette.Page);
+        resources["TabStripBackground"] = Matte(theme.TabStrip);
+        resources["ActiveTabBackground"] = Matte(palette.SurfaceStrong);
+        resources["ToolbarBackground"] = Matte(theme.Toolbar);
+        resources["AddressBackground"] = Matte(theme.Address);
+        resources["PopupBackground"] = Matte(palette.Surface);
+
+        resources["AppForeground"] = Solid(palette.Text);
+        resources["MutedForeground"] = Solid(palette.Muted);
+        resources["AccentBrush"] = Solid(palette.Accent);
+        resources["StrokeBrush"] = Solid(palette.Stroke);
+        resources["HoverBackground"] = Solid(ThemeColors.WithAlpha(palette.Text, 0x16));
+        resources["PressedBackground"] = Solid(ThemeColors.WithAlpha(palette.Text, 0x28));
+        resources["ActionBrush"] = Solid(palette.Action);
+        resources["OnActionBrush"] = Solid(palette.OnAction);
+    }
+
+    private static SolidColorBrush Solid(Color color)
     {
         var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
-    }
-
-    private static Color WithAlpha(Color color, byte alpha) =>
-        Color.FromArgb(alpha, color.R, color.G, color.B);
-
-    public static bool IsDark(Color color) =>
-        (0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B) < 128;
-
-    public static bool IsDark(string? themeId) =>
-        IsDark(ThemeCatalog.Get(themeId).AppBackground);
-
-    public static void Apply(string? themeId)
-    {
-        var theme = ThemeCatalog.Get(themeId);
-        var resources = Application.Current.Resources;
-        var glassCard = WithAlpha(theme.AppBackground, IsDark(theme.AppBackground) ? (byte)0xD8 : (byte)0xD6);
-        var activeTab = WithAlpha(theme.AppBackground, IsDark(theme.AppBackground) ? (byte)0xDE : (byte)0xDF);
-        var highlight = Color.FromArgb(0x28, 255, 255, 255);
-
-        resources["AppBackground"] = Brush(theme.AppBackground);
-        resources["WindowFallbackBackground"] = Brush(theme.AppBackground);
-        resources["AppForeground"] = Brush(theme.Text);
-        resources["MutedForeground"] = Brush(theme.MutedText);
-        resources["TabStripBackground"] = Brush(theme.TabStripBackground);
-        resources["ToolbarBackground"] = Brush(theme.ToolbarBackground);
-        resources["AddressBackground"] = Brush(theme.AddressBackground);
-        resources["AddressBorder"] = Brush(theme.Border);
-        resources["AccentBrush"] = Brush(theme.Accent);
-        resources["InactiveTabBackground"] = Brush(theme.InactiveTab);
-        resources["ActiveTabBackground"] = Brush(activeTab);
-        resources["ToolbarButtonForeground"] = Brush(theme.Text);
-        resources["ToolbarButtonHover"] = Brush(theme.Hover);
-        resources["ToolbarButtonPressed"] = Brush(theme.Pressed);
-        resources["ToolbarButtonBackground"] = Brush(Colors.Transparent);
-        resources["GlassCardBackground"] = Brush(glassCard);
-        resources["GlassBorder"] = Brush(theme.Border);
-        resources["GlassHighlight"] = Brush(highlight);
-        resources["ThemeCardBackground"] = Brush(glassCard);
-        resources["ThemeCardBorder"] = Brush(theme.Border);
     }
 }
