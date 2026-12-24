@@ -24,6 +24,7 @@ public partial class MainWindow : Window
 
     private readonly UpdateService _updateService = new();
     private readonly ImageGenerationService _imageGeneration = new();
+    private readonly Dictionary<string, (CoreWebView2 Core, CancellationTokenSource Source)> _imageRequests = new();
     private UpdateManifest? _availableUpdate;
     private string _updateStatus = "Обновления проверяются автоматически";
     private bool _updateBusy;
@@ -297,6 +298,9 @@ public partial class MainWindow : Window
         core.SourceChanged += (_, _) =>
         {
             tab.Url = core.Source;
+            if (!InternalPages.IsStart(core.Source))
+                CancelImageRequestsFor(core);
+
             // Chromium leaves an extension's page for its own new tab page once the extension is gone or
             // switched off. WebView2 has no such page.
             if (tab.Url.StartsWith("chrome-search://", StringComparison.Ordinal))
@@ -382,6 +386,7 @@ public partial class MainWindow : Window
         TabBar.Children.Remove(tab.Header);
         if (tab.View is not null)
         {
+            CancelImageRequestsFor(tab.View.CoreWebView2);
             BrowserHost.Children.Remove(tab.View);
             tab.View.Dispose();
         }
@@ -613,12 +618,26 @@ public partial class MainWindow : Window
     {
         using var message = JsonDocument.Parse(json);
         var root = message.RootElement;
-        if (!root.TryGetProperty("type", out var type) || type.GetString() != "generateImage")
+        if (!root.TryGetProperty("type", out var typeElement))
             return;
 
+        var type = typeElement.GetString();
         var requestId = root.TryGetProperty("requestId", out var requestIdElement)
             ? requestIdElement.GetString()
             : null;
+
+        if (type == "cancelImage")
+        {
+            if (requestId is not null &&
+                _imageRequests.TryGetValue(requestId, out var pending) &&
+                pending.Core == core)
+                pending.Source.Cancel();
+            return;
+        }
+
+        if (type != "generateImage")
+            return;
+
         var variant = root.TryGetProperty("variant", out var variantElement)
             ? variantElement.GetString()
             : null;
@@ -634,9 +653,27 @@ public partial class MainWindow : Window
             _tabs.Any(tab => tab.View?.CoreWebView2 == core) &&
             InternalPages.IsStart(core.Source);
 
+        using var cancellation = new CancellationTokenSource();
+        if (!_imageRequests.TryAdd(requestId, (core, cancellation)))
+            return;
+
+        var progress = new Progress<string>(status =>
+        {
+            if (CanReply())
+            {
+                core.PostWebMessageAsJson(JsonSerializer.Serialize(new
+                {
+                    type = "imageProgress",
+                    requestId,
+                    message = status
+                }));
+            }
+        });
+
         try
         {
-            var generated = await _imageGeneration.GenerateAsync(variant, prompt);
+            var generated = await _imageGeneration.GenerateAsync(
+                variant, prompt, progress, cancellation.Token);
             if (!CanReply())
                 return;
 
@@ -647,18 +684,36 @@ public partial class MainWindow : Window
                 dataUrl = generated.ToDataUrl()
             }));
         }
+        catch (OperationCanceledException)
+        {
+            if (CanReply())
+                core.PostWebMessageAsJson(JsonSerializer.Serialize(new
+                {
+                    type = "imageError",
+                    requestId,
+                    message = "Генерация отменена."
+                }));
+        }
         catch (Exception ex)
         {
-            if (!CanReply())
-                return;
-
-            core.PostWebMessageAsJson(JsonSerializer.Serialize(new
-            {
-                type = "imageError",
-                requestId,
-                message = ex.Message
-            }));
+            if (CanReply())
+                core.PostWebMessageAsJson(JsonSerializer.Serialize(new
+                {
+                    type = "imageError",
+                    requestId,
+                    message = ex.Message
+                }));
         }
+        finally
+        {
+            _imageRequests.Remove(requestId);
+        }
+    }
+
+    private void CancelImageRequestsFor(CoreWebView2 core)
+    {
+        foreach (var request in _imageRequests.Values.Where(item => item.Core == core).ToArray())
+            request.Source.Cancel();
     }
 
     private void ChangeSetting(string? key, JsonElement value)
@@ -1102,6 +1157,9 @@ public partial class MainWindow : Window
     // names the page comes right after, so the window waits for it before it closes.
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        foreach (var request in _imageRequests.Values.ToArray())
+            request.Source.Cancel();
+
         RememberAiPanelWidth();
         _settings.Save(SettingsPath);
         if (_closeConfirmed)
