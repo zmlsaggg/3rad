@@ -9,7 +9,7 @@ public partial class DownloadsWindow : Window
 {
     private readonly string _downloadsPath;
 
-    public DownloadsWindow(ObservableCollection<BrowserDownloadItem> items, string downloadsPath)
+    internal DownloadsWindow(ObservableCollection<BrowserDownloadItem> items, string downloadsPath)
     {
         InitializeComponent();
         _downloadsPath = downloadsPath;
