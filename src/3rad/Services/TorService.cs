@@ -1,3 +1,4 @@
+using System.IO;
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
@@ -224,7 +225,7 @@ internal sealed class TorService : IDisposable
         var root = Path.GetFullPath(destinationRoot);
         var prefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         using var input = File.OpenRead(archivePath);
-        using var gzip = new GZipStream(input, CompressionMode.Decompress);
+        using var gzip = new GZipStream(input, CompressionMode.Decompress, leaveOpen: false);
         using var reader = new TarReader(gzip, leaveOpen: false);
 
         TarEntry? entry;
