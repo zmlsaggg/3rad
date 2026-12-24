@@ -119,6 +119,7 @@ public partial class MainWindow : Window
         AddressBox.KeyDown += OnAddressKeyDown;
         ShieldButton.Click += (_, _) => ToggleTrackingProtection();
         DownloadsButton.Click += async (_, _) => await OpenDownloadsAsync();
+        StoreButton.Click += async (_, _) => await OpenStoreAsync();
         UpdateButton.Click += async (_, _) => await InstallUpdateAsync();
         MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
         MaximizeButton.Click += (_, _) =>
@@ -469,6 +470,8 @@ public partial class MainWindow : Window
                 await HandleDownloadsMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsHistory(args.Source))
                 await HandleHistoryMessageAsync(core, args.WebMessageAsJson);
+            else if (InternalPages.IsStore(args.Source))
+                await HandleStoreMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsStart(args.Source))
                 await HandleImageGenerationMessageAsync(core, args.WebMessageAsJson);
         };
@@ -1338,6 +1341,10 @@ public partial class MainWindow : Window
                 // Show the modal import wizard after the WebView2 message callback has unwound.
                 await Dispatcher.Yield();
                 OpenBrowserImport();
+                break;
+            case "importTheme":
+                await Dispatcher.Yield();
+                await ImportBrowserThemeAsync();
                 break;
             case "openDownloads":
                 await OpenDownloadsAsync();

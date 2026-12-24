@@ -32,10 +32,12 @@ internal static class InternalPages
     public const string ExtensionsUrl = Origin + "extensions";
     public const string DownloadsUrl = Origin + "downloads";
     public const string HistoryUrl = Origin + "history";
+    public const string StoreUrl = Origin + "store";
     private const string SettingsAddress = "3rad://settings";
     private const string ExtensionsAddress = "3rad://extensions";
     private const string DownloadsAddress = "3rad://downloads";
     private const string HistoryAddress = "3rad://history";
+    private const string StoreAddress = "3rad://store";
     public static readonly string[] Filters = [StartUrl + "*", Origin + "*"];
 
     private static readonly Dictionary<string, string> Pages = new()
@@ -44,7 +46,8 @@ internal static class InternalPages
         [SettingsUrl] = "Pages/settings.html",
         [ExtensionsUrl] = "Pages/extensions.html",
         [DownloadsUrl] = "Pages/downloads.html",
-        [HistoryUrl] = "Pages/history.html"
+        [HistoryUrl] = "Pages/history.html",
+        [StoreUrl] = "Pages/store.html"
     };
 
     private static readonly Dictionary<string, (string Resource, string ContentType)> Files = new()
@@ -78,12 +81,16 @@ internal static class InternalPages
     public static bool IsHistory(string? url) =>
         url is not null && url.StartsWith(HistoryUrl, StringComparison.OrdinalIgnoreCase);
 
+    public static bool IsStore(string? url) =>
+        url is not null && url.StartsWith(StoreUrl, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>What the address field shows for a page.</summary>
     public static string GetAddress(string url) =>
         IsSettings(url) ? SettingsAddress
         : IsExtensions(url) ? ExtensionsAddress
         : IsDownloads(url) ? DownloadsAddress
         : IsHistory(url) ? HistoryAddress
+        : IsStore(url) ? StoreAddress
         : IsInternal(url) ? string.Empty : url;
 
     /// <returns>The page that <see cref="GetAddress"/> shows as the given address, or null.</returns>
@@ -92,6 +99,7 @@ internal static class InternalPages
         : address.Equals(ExtensionsAddress, StringComparison.OrdinalIgnoreCase) ? ExtensionsUrl
         : address.Equals(DownloadsAddress, StringComparison.OrdinalIgnoreCase) ? DownloadsUrl
         : address.Equals(HistoryAddress, StringComparison.OrdinalIgnoreCase) ? HistoryUrl
+        : address.Equals(StoreAddress, StringComparison.OrdinalIgnoreCase) ? StoreUrl
         : null;
 
     public static CoreWebView2WebResourceResponse CreateResponse(
