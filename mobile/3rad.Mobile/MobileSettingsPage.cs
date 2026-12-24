@@ -62,7 +62,7 @@ internal sealed class MobileSettingsPage : ContentPage
                 Toggle("NoScript · блокировать JavaScript", _noScript),
                 Field("Режим NoScript", _scriptMode),
                 Field("Доверенные домены (один на строку)", _trustedSites),
-                MakeButton("Сохранить доверенные домены", SaveTrustedSites),
+                MakeButton("Сохранить доверенные домены", SaveTrustedSitesAsync),
                 Toggle("Только HTTPS", _httpsOnly),
                 Toggle("Do Not Track", _dnt),
                 Toggle("Блокировать сторонние cookie (Android)", _thirdPartyCookies),
@@ -134,10 +134,11 @@ internal sealed class MobileSettingsPage : ContentPage
         SettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void SaveTrustedSites()
+    private Task SaveTrustedSitesAsync()
     {
         _settings.TrustedScriptSites = ParseTrustedSites(_trustedSites.Text);
         SaveSettings();
+        return Task.CompletedTask;
     }
 
     private async Task TestNotificationsAsync()

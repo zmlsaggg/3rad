@@ -1,12 +1,39 @@
-# 3rad Mobile (preview)
+# 3rad Mobile (Android + macOS + iOS simulator)
 
-This is the first cross-platform shell for the 3rad mobile port. It wraps the shared public 3rad start page in a native .NET MAUI WebView and adds a compact address/search bar with Back, Forward and Reload navigation.
+The mobile app now shares browser logic with the Windows project instead of only opening the hosted start page:
 
-It is intentionally a small foundation, not feature parity with the Windows browser yet. Desktop-only functionality such as extension management, native downloads UI, the AI side panel and profile sync will be ported in separate steps.
+- Shared search-engine catalog (41 engines, including Mail.ru, Rambler, specialist and Tor search entries).
+- Multiple tabs, address/search, Back/Forward/Reload, session restore and local visit history.
+- Native settings for tracker protection, NoScript-style JavaScript restrictions, trusted domains, HTTPS-only, third-party cookie blocking and notifications.
+- Native notification permission and local test notification on Android and Apple platforms.
+- Android WebView privacy defaults: Safe Browsing, block mixed content, block local file/content access, disable third-party cookies, and intercept known tracker hosts while retaining MAUI navigation callbacks.
+- WKWebView JavaScript policy for iOS and Mac Catalyst.
 
-## Builds
+## Engine architecture
 
-- Android: GitHub Actions builds an APK artifact for device smoke testing. A stable release/update channel needs a persistent Android signing keystore stored as GitHub Actions secrets; do not install a different CI-signed APK over a previous signing identity.
-- iOS: GitHub Actions builds an iOS Simulator `.app` artifact. A device-installable IPA and App Store release require an Apple Developer signing identity, provisioning profile and related secrets.
+3rad uses the native MAUI WebView for external pages:
+- Android: Android System WebView (Chromium; version depends on the system WebView provider).
+- macOS: Mac Catalyst with WKWebView (WebKit).
+- iOS Simulator: WKWebView.
+- Windows desktop remains the separate WPF + WebView2 application.
 
-The mobile shell points at the same hosted 3rad page, so start-page and image-generator web changes are shared. The app reloads that shared web experience whenever its start page is opened; a later native release can therefore pick up the same Pages deployment without waiting for a separate mobile UI release.
+MAUI HybridWebView remains a suitable component for packaged internal HTML/JS pages and a C#↔JavaScript bridge. It is not a shared browser engine; external pages still use each platform's native WebView.
+
+## Deliberate platform limits
+
+The mobile app does **not** yet run Tor or load .onion domains. It blocks .onion navigation so those hostnames are not sent to ordinary DNS. The Windows Tor Expert Bundle cannot be reused as an Android/macOS binary. A mobile Tor integration requires a separate native Arti/Orbot integration and proxy hand-off, which needs its own security review.
+
+Chrome CRX extensions are also not supported by Android WebView or WKWebView. The desktop extension manager remains Windows-only. Download handling and password-vault migration to platform SecureStorage are future parity work; mobile settings/history do not store passwords or session secrets.
+
+## Builds and signing
+
+GitHub Actions builds:
+- Android preview APK (CI signature).
+- iOS Simulator .app ZIP.
+- Mac Catalyst arm64 .app ZIP.
+
+The Mac Catalyst artifact is unsigned and intended for CI inspection/smoke testing. A user-installable macOS package/notarized app and iPhone IPA/App Store release require Apple Developer signing identities, provisioning profiles and notarization/signing secrets. Android update-over-install needs a persistent release keystore.
+
+## Local data
+
+Settings use MAUI Preferences. History and session data are stored in the app's private data directory. No passwords are saved in the mobile browser yet; do not enter credentials into a shared test build on untrusted devices.
