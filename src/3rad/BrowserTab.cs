@@ -7,6 +7,7 @@ namespace ThreeRad;
 internal sealed class BrowserTab(string url, Button header, TextBlock headerText)
 {
     public string Url { get; set; } = url;
+    public string? AddressOverride { get; set; }
     public string Title { get; set; } = "Новая вкладка";
     public Button Header { get; } = header;
     public TextBlock HeaderText { get; } = headerText;

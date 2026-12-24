@@ -187,11 +187,20 @@ internal sealed class ImageGenerationService
             if (absolute.Scheme != Uri.UriSchemeHttps ||
                 !absolute.Host.Equals("black-forest-labs-flux-1-schnell.hf.space", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Variant 2 вернул небезопасный адрес изображения.");
-            return absolute;
+
+            // Gradio 5 moved file responses under /gradio_api/file=.
+            var builder = new UriBuilder(absolute);
+            if (builder.Path.StartsWith("/file=", StringComparison.Ordinal))
+                builder.Path = "/gradio_api" + builder.Path;
+            return builder.Uri;
         }
 
         var path = value.StartsWith('/') ? value : "/" + value;
-        return new Uri(FluxSpaceBase + "/file=" + path);
+        if (path.StartsWith("/gradio_api/file=", StringComparison.Ordinal))
+            return new Uri(FluxSpaceBase + path);
+        if (path.StartsWith("/file=", StringComparison.Ordinal))
+            return new Uri(FluxSpaceBase + "/gradio_api" + path);
+        return new Uri(FluxSpaceBase + "/gradio_api/file=" + path);
     }
 
     private static async Task<GeneratedImage> GenerateAiHordeAsync(

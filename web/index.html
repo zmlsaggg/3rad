@@ -25,7 +25,7 @@
   </script>
   <style>
     main { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; padding:40px 24px 12vh; }
-    .mark { width:104px; height:104px; filter:drop-shadow(0 18px 30px rgb(0 0 0 / .22)); user-select:none; }
+    .brand-logo { display:block; width:min(360px,72vw); max-height:190px; height:auto; object-fit:contain; padding:14px 22px; border-radius:24px; background:#0b0c0e; filter:drop-shadow(0 18px 30px rgb(0 0 0 / .22)); user-select:none; }
     h1 { margin:20px 0 28px; font-size:clamp(56px,7vw,84px); font-weight:700; line-height:1; letter-spacing:-.055em; user-select:none; }
     .mode-switch { display:flex; align-items:center; gap:5px; margin:0 0 24px; padding:5px; border:1px solid var(--stroke); border-radius:28px; background:var(--surface); box-shadow:0 10px 28px -16px rgb(0 0 0 / .2); }
     .mode-switch button { min-width:116px; height:42px; padding:0 18px; border:0; border-radius:22px; color:var(--muted); background:transparent; font-size:15px; font-weight:600; transition:background .15s ease,color .15s ease,transform .15s ease; }
@@ -70,8 +70,7 @@
     .result-actions button:hover,.result-actions a:hover { background:color-mix(in srgb,var(--surface-strong) 86%,var(--text)); }
     @media (max-width:760px) {
       main { justify-content:flex-start; padding-top:36px; }
-      .mark { width:84px; height:84px; }
-      h1 { margin:16px 0 24px; font-size:64px; }
+      .brand-logo { width:min(310px,78vw); max-height:160px; padding:12px 18px; }
       .variants { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .studio-actions { align-items:stretch; flex-direction:column; }
       .primary-button { width:100%; }
@@ -90,8 +89,7 @@
 </head>
 <body>
   <main>
-    <img class="mark" src="logo.png" alt="" draggable="false">
-    <h1>3rad</h1>
+    <img class="brand-logo" src="logo.png" alt="3rad" draggable="false">
     <nav class="mode-switch" aria-label="Режим стартовой страницы">
       <button id="search-mode" type="button" aria-pressed="true">Поиск</button>
       <button id="image-mode" type="button" aria-pressed="false">Изображения</button>
@@ -335,9 +333,17 @@
         const file = result?.data?.[0];
         let url = typeof file === 'string' ? file : (file?.url || file?.path);
         if (!url) throw new Error('Сервер не вернул ссылку на изображение.');
-        if (!/^https?:\/\//i.test(url)) {
+        const fluxOrigin = 'https://black-forest-labs-flux-1-schnell.hf.space';
+        if (/^https?:\/\//i.test(url)) {
+          const parsed = new URL(url);
+          if (parsed.origin !== fluxOrigin) throw new Error('Variant 2 вернул неожиданный адрес изображения.');
+          if (parsed.pathname.startsWith('/file=')) parsed.pathname = '/gradio_api' + parsed.pathname;
+          url = parsed.href;
+        } else {
           const path = url.startsWith('/') ? url : '/' + url;
-          url = 'https://black-forest-labs-flux-1-schnell.hf.space/file=' + path;
+          url = fluxOrigin + (path.startsWith('/gradio_api/file=')
+            ? path
+            : path.startsWith('/file=') ? '/gradio_api' + path : '/gradio_api/file=' + path);
         }
         return await waitForImage(url, 180000);
       }
@@ -471,8 +477,24 @@
         shareUrl.searchParams.set('e', String(file.expiryTime));
         return { number, url: shareUrl.href, fileUrl: file.url, expiryTime: file.expiryTime };
       } catch (error) {
-        // The image is already safely uploaded, so preserve the direct fallback link.
-        return { number: null, url: file.url, fileUrl: file.url, expiryTime: file.expiryTime, counterError: error.message };
+        // Keep share actions on the 3rad domain even if the public counter is unavailable.
+        const fallbackUrl = new URL('generated/unlisted', PUBLIC_SITE_BASE);
+        fallbackUrl.searchParams.set('f', file.id);
+        fallbackUrl.searchParams.set('e', String(file.expiryTime));
+        return { number: null, url: fallbackUrl.href, fileUrl: file.url, expiryTime: file.expiryTime, counterError: error.message };
+      }
+    }
+
+    function updateShareAddress(url) {
+      try {
+        if (webview) {
+          webview.postMessage({ type: 'shareAddress', url });
+          return;
+        }
+        if (location.origin === new URL(PUBLIC_SITE_BASE).origin)
+          history.replaceState({ threeRadGeneratedImage: true }, '', url);
+      } catch {
+        // Copy/Open remain available when address-bar replacement is unavailable.
       }
     }
 
@@ -509,8 +531,8 @@
         anchor.remove();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
       } catch {
-        window.open(lastImageUrl, '_blank', 'noopener');
-        imageStatus.textContent = 'Изображение открыто отдельно — сохраните его через меню браузера.';
+        if (lastShareUrl) window.open(lastShareUrl, '_blank', 'noopener');
+        else imageStatus.textContent = 'Не удалось скачать изображение: ссылка публикации ещё не готова.';
       }
     }
 
@@ -543,8 +565,9 @@
         try {
           const shared = await publishGeneratedImage(url);
           lastShareUrl = shared.url;
+          updateShareAddress(shared.url);
           openImage.href = shared.url;
-          openImage.textContent = shared.number ? 'Открыть #' + shared.number : 'Открыть оригинал';
+          openImage.textContent = shared.number ? 'Открыть #' + shared.number : 'Открыть изображение';
           openImage.hidden = false;
           copyImageLink.hidden = false;
           copyImageLink.disabled = false;
@@ -552,8 +575,8 @@
             imageStatus.textContent = 'Готово · изображение #' + shared.number + ' сохранено на 48 часов';
             shareNote.textContent = 'Публичная ссылка на изображение #' + shared.number + ' · срок хранения 48 часов.';
           } else {
-            imageStatus.textContent = 'Изображение сохранено на 48 часов, но нумерация временно недоступна.';
-            shareNote.textContent = 'Пока доступна прямая ссылка на TempFile.org. ' + (shared.counterError || '');
+            imageStatus.textContent = 'Изображение сохранено на 48 часов, но счётчик номеров временно недоступен.';
+            shareNote.textContent = 'Ссылка остаётся на домене 3rad, но номер пока не присвоен. ' + (shared.counterError || '');
           }
         } catch (shareError) {
           imageStatus.textContent = 'Изображение создано, но ссылка не сохранена: ' +

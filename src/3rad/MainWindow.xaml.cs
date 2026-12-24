@@ -5,6 +5,7 @@ using ThreeRad.Security;
 using ThreeRad.Services;
 using ThreeRad.Themes;
 using System.ComponentModel;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
@@ -33,6 +34,8 @@ public partial class MainWindow : Window
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "3rad");
     private readonly BrowserSettings _settings;
     private readonly List<BrowserTab> _tabs = new();
+    private readonly ObservableCollection<BrowserDownloadItem> _downloadItems = new();
+    private DownloadsWindow? _downloadsWindow;
     private readonly DispatcherTimer _memoryTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer _updateCheckTimer = new() { Interval = UpdateCheckInterval };
     private CoreWebView2Environment? _environment;
@@ -46,6 +49,7 @@ public partial class MainWindow : Window
     private string ProfilePath => Path.Combine(_dataRoot, "Profile");
     private string DownloadsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+    private string DownloadsHistoryPath => Path.Combine(_dataRoot, "downloads.json");
 
     private BrowserTheme Theme => ThemeCatalog.Get(_settings.ThemeId);
 
@@ -116,6 +120,7 @@ public partial class MainWindow : Window
         {
             Directory.CreateDirectory(_dataRoot);
             Directory.CreateDirectory(DownloadsPath);
+            LoadDownloadHistory();
 
             var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
             {
@@ -213,7 +218,7 @@ public partial class MainWindow : Window
 
         UpdateSelectedTabHeaders();
         tab.Header.BringIntoView();
-        AddressBox.Text = InternalPages.GetAddress(tab.Url);
+        AddressBox.Text = tab.AddressOverride ?? InternalPages.GetAddress(tab.Url);
         UpdateWindowTitle();
 
         if (tab.View is null)
@@ -297,7 +302,10 @@ public partial class MainWindow : Window
         // which never raises NavigationCompleted.
         core.SourceChanged += (_, _) =>
         {
+            var previousUrl = tab.Url;
             tab.Url = core.Source;
+            if (!string.Equals(previousUrl, tab.Url, StringComparison.OrdinalIgnoreCase))
+                tab.AddressOverride = null;
             if (!InternalPages.IsStart(core.Source))
                 CancelImageRequestsFor(core);
 
@@ -306,7 +314,7 @@ public partial class MainWindow : Window
             if (tab.Url.StartsWith("chrome-search://", StringComparison.Ordinal))
                 core.Navigate(InternalPages.StartUrl);
             if (_activeTab == tab && !AddressBox.IsKeyboardFocused)
-                AddressBox.Text = InternalPages.GetAddress(tab.Url);
+                AddressBox.Text = tab.AddressOverride ?? InternalPages.GetAddress(tab.Url);
         };
         core.HistoryChanged += (_, _) =>
         {
@@ -373,7 +381,7 @@ public partial class MainWindow : Window
             });
         };
 
-        core.DownloadStarting += (_, args) => args.ResultFilePath = GetDownloadPath(args.ResultFilePath);
+        core.DownloadStarting += (_, args) => TrackDownload(args);
     }
 
     private async Task CloseTabAsync(BrowserTab tab)
@@ -483,6 +491,7 @@ public partial class MainWindow : Window
         if (value.Length == 0 || _activeTab?.View is not { CoreWebView2: { } core } view)
             return;
 
+        _activeTab.AddressOverride = null;
         core.Navigate(ResolveAddress(value));
         view.Focus();
     }
@@ -546,7 +555,77 @@ public partial class MainWindow : Window
     private void OpenDownloads()
     {
         Directory.CreateDirectory(DownloadsPath);
-        Process.Start(new ProcessStartInfo { FileName = DownloadsPath, UseShellExecute = true });
+        if (_downloadsWindow is null || !_downloadsWindow.IsLoaded)
+        {
+            _downloadsWindow = new DownloadsWindow(_downloadItems, DownloadsPath) { Owner = this };
+            _downloadsWindow.Closed += (_, _) => _downloadsWindow = null;
+        }
+
+        if (_downloadsWindow.WindowState == WindowState.Minimized)
+            _downloadsWindow.WindowState = WindowState.Normal;
+        _downloadsWindow.Show();
+        _downloadsWindow.Activate();
+    }
+
+    private void TrackDownload(CoreWebView2DownloadStartingEventArgs args)
+    {
+        var path = GetDownloadPath(args.ResultFilePath);
+        args.ResultFilePath = path;
+        args.Handled = true;
+
+        var operation = args.DownloadOperation;
+        var item = new BrowserDownloadItem(operation, path);
+        _downloadItems.Insert(0, item);
+        SaveDownloadHistory();
+
+        void RefreshDownload(object? sender, object eventArgs)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                item.Refresh();
+                SaveDownloadHistory();
+            });
+        }
+
+        operation.BytesReceivedChanged += RefreshDownload;
+        operation.StateChanged += RefreshDownload;
+    }
+
+    private void LoadDownloadHistory()
+    {
+        try
+        {
+            if (!File.Exists(DownloadsHistoryPath))
+                return;
+
+            var history = JsonSerializer.Deserialize<List<DownloadHistoryEntry>>(
+                File.ReadAllText(DownloadsHistoryPath)) ?? [];
+            foreach (var item in history
+                         .Where(item => !string.IsNullOrWhiteSpace(item.FilePath))
+                         .OrderByDescending(item => item.StartedAt)
+                         .Take(150))
+                _downloadItems.Add(new BrowserDownloadItem(item));
+        }
+        catch
+        {
+            // A damaged history file must never prevent the browser from starting.
+        }
+    }
+
+    private void SaveDownloadHistory()
+    {
+        try
+        {
+            var history = _downloadItems
+                .Take(150)
+                .Select(item => item.ToHistory())
+                .ToArray();
+            File.WriteAllText(DownloadsHistoryPath, JsonSerializer.Serialize(history));
+        }
+        catch
+        {
+            // Downloading must continue even if the history cannot be written.
+        }
     }
 
     // ---- Settings ----
@@ -622,6 +701,25 @@ public partial class MainWindow : Window
             return;
 
         var type = typeElement.GetString();
+        if (type == "shareAddress")
+        {
+            var url = root.TryGetProperty("url", out var urlElement) ? urlElement.GetString() : null;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var shareUri) ||
+                shareUri.Scheme != Uri.UriSchemeHttps ||
+                !shareUri.Host.Equals("zmlsaggg.github.io", StringComparison.OrdinalIgnoreCase) ||
+                !shareUri.AbsolutePath.StartsWith("/3rad/generated/", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            var tab = _tabs.FirstOrDefault(item => item.View?.CoreWebView2 == core);
+            if (tab is null || !InternalPages.IsStart(core.Source))
+                return;
+
+            tab.AddressOverride = shareUri.AbsoluteUri;
+            if (_activeTab == tab)
+                AddressBox.Text = tab.AddressOverride;
+            return;
+        }
+
         var requestId = root.TryGetProperty("requestId", out var requestIdElement)
             ? requestIdElement.GetString()
             : null;

@@ -1,0 +1,103 @@
+name: Mobile preview builds
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - "web/**"
+      - "scripts/Prepare-Branding.ps1"
+      - ".github/workflows/mobile.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - "web/**"
+      - "scripts/Prepare-Branding.ps1"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 3rad-mobile-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: "17"
+
+      - name: Install Android workload
+        run: dotnet workload install maui-android
+
+      - name: Build Android APK
+        run: dotnet publish ./mobile/3rad.Mobile/3rad.Mobile.csproj -f net10.0-android -c Release -p:TargetFrameworks=net10.0-android -p:AndroidPackageFormats=apk
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          mkdir -p artifacts/android
+          apk="$(find mobile/3rad.Mobile/bin/Release/net10.0-android -type f -name '*-Signed.apk' -print -quit)"
+          if [ -z "$apk" ]; then
+            apk="$(find mobile/3rad.Mobile/bin/Release/net10.0-android -type f -name '*.apk' -print -quit)"
+          fi
+          test -n "$apk" || { echo "No APK was produced"; exit 1; }
+          cp "$apk" artifacts/android/3rad-android-preview.apk
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3rad-android-preview
+          path: artifacts/android/3rad-android-preview.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  ios-simulator:
+    name: iOS Simulator
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install MAUI workloads
+        run: dotnet workload install maui-ios
+
+      - name: Build iOS Simulator app
+        run: dotnet publish ./mobile/3rad.Mobile/3rad.Mobile.csproj -f net10.0-ios -c Release -r iossimulator-arm64 -p:TargetFrameworks=net10.0-ios -p:EnableCodeSigning=false
+
+      - name: Package simulator app
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          app="$(find mobile/3rad.Mobile/bin/Release/net10.0-ios/iossimulator-arm64 -type d -name '*.app' -print -quit)"
+          test -n "$app" || { echo "No iOS Simulator app bundle was produced"; exit 1; }
+          ditto -c -k --sequesterRsrc --keepParent "$app" artifacts/3rad-ios-simulator.zip
+
+      - name: Upload iOS Simulator artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3rad-ios-simulator
+          path: artifacts/3rad-ios-simulator.zip
+          if-no-files-found: error
+          retention-days: 14

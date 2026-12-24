@@ -50,6 +50,10 @@ russian.WelcomeUpdateTitle=Обновление 3rad
 russian.WelcomeUpdateBody=Будут обновлены только файлы программы. Ваши настройки, cookies, история, расширения и профиль останутся на месте.
 english.WelcomeUpdateTitle=Update 3rad
 english.WelcomeUpdateBody=Only application files will be updated. Your settings, cookies, history, extensions and browser profile will be kept.
+russian.UpdateProgressTitle=Обновление 3rad
+russian.UpdateProgressBody=Заменяем файлы программы. Ваш профиль и история браузера останутся без изменений.
+english.UpdateProgressTitle=Updating 3rad
+english.UpdateProgressBody=Replacing application files. Your browser profile and history will remain untouched.
 
 [Tasks]
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительные ярлыки:"; Flags: unchecked
@@ -77,6 +81,7 @@ Type: filesandordirs; Name: "{app}\extensions"
 var
   DetectedInstallDir: string;
   DetectionCompleted: Boolean;
+  IsUpdateInstallation: Boolean;
 
 function Is3radInstallDir(const Candidate: string): Boolean;
 begin
@@ -212,9 +217,21 @@ end;
 
 procedure InitializeWizard;
 begin
-  if FindExistingInstallDir <> '' then
+  IsUpdateInstallation := FindExistingInstallDir <> '';
+  if IsUpdateInstallation then
   begin
+    WizardForm.Caption := CustomMessage('UpdateProgressTitle');
     WizardForm.WelcomeLabel1.Caption := CustomMessage('WelcomeUpdateTitle');
     WizardForm.WelcomeLabel2.Caption := CustomMessage('WelcomeUpdateBody');
+  end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if IsUpdateInstallation and (CurPageID = wpInstalling) then
+  begin
+    WizardForm.PageNameLabel.Caption := CustomMessage('UpdateProgressTitle');
+    WizardForm.PageDescriptionLabel.Caption := CustomMessage('UpdateProgressBody');
+    WizardForm.Caption := CustomMessage('UpdateProgressTitle');
   end;
 end;
