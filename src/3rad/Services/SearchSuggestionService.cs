@@ -26,7 +26,7 @@ internal static class SearchSuggestionService
         string query, string engineId, CancellationToken cancellationToken = default)
     {
         query = query.Trim();
-        if (query.Length < 2 || query.Length > 120 || LooksLikeAddress(query))
+        if (query.Length == 0 || query.Length > 120 || LooksLikeAddress(query))
             return [];
 
         var escaped = Uri.EscapeDataString(query);
@@ -79,12 +79,26 @@ internal static class SearchSuggestionService
 
     private static IEnumerable<string> ExtractSuggestions(JsonElement root)
     {
-        if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() > 1)
+        if (root.ValueKind == JsonValueKind.Array)
         {
-            var values = root[1];
-            if (values.ValueKind == JsonValueKind.Array)
+            // Google/Bing use [query, [suggestions, ...]], while DuckDuckGo returns
+            // an array of objects such as [{ phrase: "..." }, ...].
+            if (root.GetArrayLength() > 1 && root[1].ValueKind == JsonValueKind.Array)
             {
-                foreach (var item in values.EnumerateArray())
+                foreach (var item in root[1].EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.String && item.GetString() is { } text)
+                        yield return text;
+                    else if (item.ValueKind == JsonValueKind.Object &&
+                             item.TryGetProperty("phrase", out var phrase) &&
+                             phrase.ValueKind == JsonValueKind.String &&
+                             phrase.GetString() is { } phraseText)
+                        yield return phraseText;
+                }
+            }
+            else
+            {
+                foreach (var item in root.EnumerateArray())
                 {
                     if (item.ValueKind == JsonValueKind.String && item.GetString() is { } text)
                         yield return text;

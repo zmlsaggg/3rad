@@ -739,7 +739,7 @@ public partial class MainWindow : Window
             return;
 
         var query = AddressBox.Text.Trim();
-        if (query.Length < 2 || SearchSuggestionService.LooksLikeAddress(query))
+        if (query.Length == 0 || SearchSuggestionService.LooksLikeAddress(query))
         {
             CloseAddressSuggestions();
             return;
@@ -1749,7 +1749,7 @@ public partial class MainWindow : Window
         string query, CancellationToken cancellationToken)
     {
         query = query.Trim();
-        if (query.Length < 2 || query.Length > 120 || SearchSuggestionService.LooksLikeAddress(query))
+        if (query.Length == 0 || query.Length > 120 || SearchSuggestionService.LooksLikeAddress(query))
             return [];
 
         var history = _isPrivateBrowsing

@@ -320,7 +320,7 @@
     function requestSearchSuggestions() {
       clearTimeout(suggestionTimer);
       const query = input.value.trim();
-      if (!webview || activeMode !== 'search' || query.length < 2 ||
+      if (!webview || activeMode !== 'search' || query.length === 0 ||
           query.toLowerCase().startsWith('http://') ||
           query.toLowerCase().startsWith('https://') ||
           query.toLowerCase().startsWith('www.')) {
