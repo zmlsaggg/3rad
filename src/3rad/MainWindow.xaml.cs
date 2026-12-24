@@ -500,10 +500,12 @@ public partial class MainWindow : Window
         TabBar.Children.Remove(tab.Header);
         if (tab.View is not null)
         {
-            var core = tab.View.CoreWebView2;
-            CancelImageRequestsFor(core);
-            _torPendingNavigations.Remove(core);
-            _torAllowedNavigations.RemoveWhere(item => ReferenceEquals(item.Core, core));
+            if (tab.View.CoreWebView2 is { } core)
+            {
+                CancelImageRequestsFor(core);
+                _torPendingNavigations.Remove(core);
+                _torAllowedNavigations.RemoveWhere(item => ReferenceEquals(item.Core, core));
+            }
             BrowserHost.Children.Remove(tab.View);
             tab.View.Dispose();
         }
