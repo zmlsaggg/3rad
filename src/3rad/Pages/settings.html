@@ -286,7 +286,12 @@
         <h2>Импорт из других браузеров</h2>
         <div class="card matte">
           <div class="row">
-            <div><b>Перенести профиль</b><span>История, cookies и сохранённые пароли из Chrome, Edge, Brave, Yandex и Opera. Пароли также можно импортировать из CSV.</span></div>
+            <div><b>Менеджер паролей</b><span>Добавление, редактирование, генерация и безопасное автозаполнение паролей. Хранилище шифруется для текущего пользователя Windows.</span></div>
+            <button class="button" id="open-password-manager" type="button">Открыть</button>
+          </div>
+          <label class="row"><div><b>Запрашивать Windows Hello</b><span>Подтверждать доступ к менеджеру и автозаполнению через PIN, отпечаток или лицо. При отключении остаётся защита DPAPI.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="useWindowsHelloForPasswords"><i></i></div></label>
+          <div class="row">
+            <div><b>Перенести профиль</b><span>История, cookies, пароли и расширения из Chromium-браузеров. Safari Web Extensions можно добавить из экспортированной ZIP-папки.</span></div>
             <button class="button" id="import-browser-data" type="button">Импортировать</button>
           </div>
           <div class="row">
@@ -496,6 +501,7 @@
     });
     $('open-extensions').addEventListener('click', () => post({ type: 'extensions' }));
     $('import-theme').addEventListener('click', () => post({ type: 'importTheme' }));
+    $('open-password-manager').addEventListener('click', () => post({ type: 'openPasswordManager' }));
     $('import-browser-data').addEventListener('click', () => post({ type: 'importBrowserData' }));
     $('open-downloads').addEventListener('click', () => post({ type: 'openDownloads' }));
     $('open-history').addEventListener('click', () => post({ type: 'openHistory' }));
