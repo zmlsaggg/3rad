@@ -69,7 +69,33 @@ jobs:
       - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
-      - uses: github/codeql-action/autobuild@v4
+
+      - name: Setup .NET 10
+        if: matrix.language == 'csharp'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build Windows C# project
+        if: matrix.language == 'csharp'
+        run: |
+          dotnet restore ./src/3rad/3rad.csproj
+          dotnet build ./src/3rad/3rad.csproj -c Release --no-restore
+
+      - name: Install Android workload for C# analysis
+        if: matrix.language == 'csharp'
+        run: dotnet workload install maui-android
+
+      - name: Build Android C# target
+        if: matrix.language == 'csharp'
+        run: |
+          dotnet restore ./mobile/3rad.Mobile/3rad.Mobile.csproj -p:TargetFrameworks=net10.0-android
+          dotnet build ./mobile/3rad.Mobile/3rad.Mobile.csproj -f net10.0-android -c Release -p:TargetFrameworks=net10.0-android --no-restore
+
+      - name: Auto-build JavaScript
+        if: matrix.language == 'javascript'
+        uses: github/codeql-action/autobuild@v4
+
       - uses: github/codeql-action/analyze@v4
 
 # Dependency Review is not enabled for this repository's GitHub dependency graph (API returns 403).
