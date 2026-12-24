@@ -30,15 +30,21 @@ internal static class InternalPages
 
     public const string SettingsUrl = Origin + "settings";
     public const string ExtensionsUrl = Origin + "extensions";
+    public const string DownloadsUrl = Origin + "downloads";
+    public const string HistoryUrl = Origin + "history";
     private const string SettingsAddress = "3rad://settings";
     private const string ExtensionsAddress = "3rad://extensions";
+    private const string DownloadsAddress = "3rad://downloads";
+    private const string HistoryAddress = "3rad://history";
     public static readonly string[] Filters = [StartUrl + "*", Origin + "*"];
 
     private static readonly Dictionary<string, string> Pages = new()
     {
         [StartUrl] = "Pages/index.html",
         [SettingsUrl] = "Pages/settings.html",
-        [ExtensionsUrl] = "Pages/extensions.html"
+        [ExtensionsUrl] = "Pages/extensions.html",
+        [DownloadsUrl] = "Pages/downloads.html",
+        [HistoryUrl] = "Pages/history.html"
     };
 
     private static readonly Dictionary<string, (string Resource, string ContentType)> Files = new()
@@ -65,14 +71,26 @@ internal static class InternalPages
     public static bool IsExtensions(string? url) =>
         url is not null && url.StartsWith(ExtensionsUrl, StringComparison.OrdinalIgnoreCase);
 
+    public static bool IsDownloads(string? url) =>
+        url is not null && url.StartsWith(DownloadsUrl, StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsHistory(string? url) =>
+        url is not null && url.StartsWith(HistoryUrl, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>What the address field shows for a page.</summary>
     public static string GetAddress(string url) =>
-        IsSettings(url) ? SettingsAddress : IsExtensions(url) ? ExtensionsAddress : IsInternal(url) ? string.Empty : url;
+        IsSettings(url) ? SettingsAddress
+        : IsExtensions(url) ? ExtensionsAddress
+        : IsDownloads(url) ? DownloadsAddress
+        : IsHistory(url) ? HistoryAddress
+        : IsInternal(url) ? string.Empty : url;
 
     /// <returns>The page that <see cref="GetAddress"/> shows as the given address, or null.</returns>
     public static string? FindByAddress(string address) =>
         address.Equals(SettingsAddress, StringComparison.OrdinalIgnoreCase) ? SettingsUrl
         : address.Equals(ExtensionsAddress, StringComparison.OrdinalIgnoreCase) ? ExtensionsUrl
+        : address.Equals(DownloadsAddress, StringComparison.OrdinalIgnoreCase) ? DownloadsUrl
+        : address.Equals(HistoryAddress, StringComparison.OrdinalIgnoreCase) ? HistoryUrl
         : null;
 
     public static CoreWebView2WebResourceResponse CreateResponse(

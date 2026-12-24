@@ -180,6 +180,7 @@
       <a href="#privacy" title="Приватность" aria-label="Приватность"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.8 7 9.5 4.1-1.7 7-5.2 7-9.5V6l-7-3Z"/></svg><span>Приватность</span></a>
       <a href="#memory" title="Память" aria-label="Память"><svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0"/><path d="m12 15 4-5"/></svg><span>Память</span></a>
       <a href="#files" title="Проверка файлов" aria-label="Проверка файлов"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="m9 14 2 2 4-4"/></svg><span>Проверка файлов</span></a>
+      <a href="#import" title="Импорт данных" aria-label="Импорт данных"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M4 17v3h16v-3"/></svg><span>Импорт данных</span></a>
       <a href="#about" title="О браузере" aria-label="О браузере"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>О браузере</span></a>
     </nav>
 
@@ -229,6 +230,24 @@
         <div class="card matte">
           <div class="row"><div><b>Контрольные суммы</b><span>BLAKE3 и SHA-256 для любого файла на диске</span></div><button class="button" id="hash" type="button">Выбрать файл</button></div>
           <pre id="hash-result" hidden></pre>
+        </div>
+      </section>
+
+      <section id="import">
+        <h2>Импорт из других браузеров</h2>
+        <div class="card matte">
+          <div class="row">
+            <div><b>Перенести профиль</b><span>История, cookies и сохранённые пароли из Chrome, Edge, Brave, Yandex и Opera. Пароли также можно импортировать из CSV.</span></div>
+            <button class="button" id="import-browser-data" type="button">Импортировать</button>
+          </div>
+          <div class="row">
+            <div><b>Загрузки</b><span>Полная история файлов в отдельной вкладке браузера.</span></div>
+            <button class="button" id="open-downloads" type="button">Открыть</button>
+          </div>
+          <div class="row">
+            <div><b>История</b><span>Недавние и импортированные посещения.</span></div>
+            <button class="button" id="open-history" type="button">Открыть</button>
+          </div>
         </div>
       </section>
 
@@ -341,6 +360,9 @@
     document.querySelectorAll('[data-key]').forEach(input =>
       input.addEventListener('change', () => set(input.dataset.key, input.checked)));
     $('open-extensions').addEventListener('click', () => post({ type: 'extensions' }));
+    $('import-browser-data').addEventListener('click', () => post({ type: 'importBrowserData' }));
+    $('open-downloads').addEventListener('click', () => post({ type: 'openDownloads' }));
+    $('open-history').addEventListener('click', () => post({ type: 'openHistory' }));
     $('hash').addEventListener('click', () => post({ type: 'hashFile' }));
     $('update').addEventListener('click', () => post({ type: 'update' }));
 

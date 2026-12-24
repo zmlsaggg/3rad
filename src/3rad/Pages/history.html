@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>История · 3rad</title>
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="stylesheet" href="base.css">
+  <!--3rad:host-->
+  <style>
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--text); background:var(--page); font:14px/1.5 "Segoe UI",system-ui,sans-serif; }
+    main { width:min(1000px,100%); margin:0 auto; padding:42px clamp(18px,4vw,48px) 80px; }
+    header { display:flex; justify-content:space-between; align-items:flex-start; gap:18px; margin-bottom:28px; }
+    h1 { margin:0; font-size:clamp(30px,4vw,42px); line-height:1.1; letter-spacing:-.045em; }
+    .subtitle { margin:8px 0 0; color:var(--muted); }
+    button { font:inherit; cursor:pointer; }
+    .button { min-height:42px; padding:0 16px; border:1px solid var(--stroke); border-radius:22px; color:var(--text); background:var(--surface); font-weight:600; }
+    .button:hover { background:var(--surface-strong); }
+    input { width:100%; height:48px; padding:0 18px; border:1px solid var(--stroke); border-radius:24px; color:var(--text); background:var(--surface); font:inherit; outline:0; }
+    input:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+    #list { display:grid; gap:8px; margin-top:18px; }
+    .entry { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:16px 18px; border:1px solid var(--stroke); border-radius:16px; background:var(--surface); }
+    .entry-main { min-width:0; flex:1; }
+    .title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:650; }
+    .url { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px; color:var(--muted); font-size:12px; }
+    .meta { margin-top:4px; color:var(--muted); font-size:11px; }
+    .empty { padding:70px 20px; color:var(--muted); text-align:center; border:1px dashed var(--stroke); border-radius:20px; margin-top:18px; }
+    [hidden]{display:none!important}
+    @media(max-width:620px){main{padding-top:26px}header{flex-direction:column}.entry{align-items:flex-start;flex-direction:column}}
+  </style>
+</head>
+<body>
+  <main>
+    <header><div><h1>История</h1><p class="subtitle">Недавние страницы, включая импортированную историю из других браузеров.</p></div><button class="button" id="clear">Очистить историю</button></header>
+    <input id="search" type="search" placeholder="Поиск по адресу или названию страницы" autocomplete="off">
+    <section id="list"></section>
+    <div class="empty" id="empty" hidden>История пуста. Посещённые сайты будут появляться здесь.</div>
+  </main>
+  <script>
+    const host=window.chrome?.webview, post=m=>host?.postMessage(m);
+    const search=document.getElementById('search'),list=document.getElementById('list'),empty=document.getElementById('empty');
+    let items=[];
+    function render(){
+      list.replaceChildren(...items.map((item,index)=>{
+        const row=document.createElement('article');row.className='entry';
+        const text=document.createElement('div');text.className='entry-main';
+        const title=Object.assign(document.createElement('div'),{className:'title',textContent:item.title||item.url});
+        const url=Object.assign(document.createElement('div'),{className:'url',textContent:item.url});
+        const meta=Object.assign(document.createElement('div'),{className:'meta',textContent:new Date(item.lastVisitedUtc).toLocaleString()+' · посещений: '+item.visitCount});
+        text.append(title,url,meta);
+        const open=Object.assign(document.createElement('button'),{className:'button',textContent:'Открыть'});
+        open.addEventListener('click',()=>post({type:'open',url:item.url}));
+        row.append(text,open);return row;
+      }));
+      empty.hidden=items.length>0;
+    }
+    let timer;
+    search.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>post({type:'search',query:search.value}),120);});
+    document.getElementById('clear').addEventListener('click',()=>{
+      if(confirm('Удалить всю историю 3rad и импортированные записи?'))post({type:'clear'});
+    });
+    host?.addEventListener('message',({data})=>{if(data?.type==='state'){items=data.items||[];render();}});
+    post({type:'ready'});
+  </script>
+</body>
+</html>

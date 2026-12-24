@@ -12,11 +12,11 @@
     * { box-sizing:border-box; }
     body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px; color:var(--text); background:radial-gradient(ellipse at 50% 0,color-mix(in srgb,var(--surface) 80%,transparent),transparent 65%),var(--page); font:15px/1.5 "Segoe UI",system-ui,sans-serif; }
     main { width:min(820px,100%); padding:clamp(22px,5vw,42px); border:1px solid var(--stroke); border-radius:28px; background:var(--surface); box-shadow:0 24px 70px -35px #0008; }
-    .brand-logo { display:block; width:145px; height:auto; padding:7px 12px; border-radius:14px; background:#0b0c0e; }
+    .brand-logo { display:block; width:145px; height:auto; padding:0; border:0; border-radius:0; background:transparent; filter:drop-shadow(0 8px 18px rgb(0 0 0 / .14)); }
     h1 { margin:24px 0 6px; font-size:clamp(27px,5vw,40px); line-height:1.1; letter-spacing:-.04em; }
     p { margin:8px 0; color:var(--muted); }
     .preview { margin:24px 0 18px; overflow:hidden; border:1px solid var(--stroke); border-radius:20px; background:var(--page); }
-    iframe { display:block; width:100%; height:min(66vh,640px); min-height:360px; border:0; background:var(--page); }
+    .preview img { display:block; width:100%; max-height:min(66vh,640px); min-height:240px; object-fit:contain; background:var(--page); }
     .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:20px; }
     a { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:0 18px; border:1px solid var(--stroke); border-radius:24px; color:var(--text); text-decoration:none; font-weight:650; }
     a.primary { color:var(--on-action); border-color:var(--action); background:var(--action); }
@@ -31,7 +31,7 @@
     <section id="valid" hidden>
       <h1 id="title">Изображение</h1>
       <p id="expiry"></p>
-      <div class="preview"><iframe id="preview" title="Опубликованное изображение" loading="eager" referrerpolicy="no-referrer"></iframe></div>
+      <div class="preview"><img id="preview" alt="Опубликованное изображение" loading="eager" referrerpolicy="no-referrer"></div>
       <div class="actions">
         <a class="primary" id="download" target="_blank" rel="noopener noreferrer">Открыть и скачать</a>
         <a href="/3rad/">Открыть 3rad</a>
@@ -45,25 +45,28 @@
     </section>
   </main>
   <script>
-    const match = location.pathname.match(/\/generated\/(\d+|unlisted)\/?$/);
+    const match = location.pathname.match(/\/generated\/(\d+|[a-z0-9]{12,24}|unlisted)\/?$/i);
     const params = new URLSearchParams(location.search);
     const fileId = params.get('f') || '';
     const imageUrl = params.get('u') || '';
     const expiry = Number(params.get('e'));
-    const number = match && match[1] !== 'unlisted' ? Number(match[1]) : 0;
+    const routeId = match?.[1] || '';
+    const isLegacyNumber = /^\d+$/.test(routeId) && Number.isSafeInteger(Number(routeId)) && Number(routeId) > 0;
+    const isOpaqueId = /^[a-z0-9]{12,24}$/i.test(routeId);
+    const validRouteId = isLegacyNumber || isOpaqueId || routeId === 'unlisted';
     const validId = /^[A-Za-z0-9]{11}$/.test(fileId);
     let validPixelVaultUrl = false;
     try {
       const parsed = new URL(imageUrl);
       validPixelVaultUrl = parsed.protocol === 'https:' &&
         parsed.hostname === 'img.pixelvault.dev' &&
-        /^\/anonymous\/anon_[A-Za-z0-9_-]+\.(?:png|jpe?g|gif|webp|avif)$/i.test(parsed.pathname);
+        /^\/anonymous\/anon_[A-Za-z0-9_-]+(?:\.(?:png|jpe?g|gif|webp|avif))?$/i.test(parsed.pathname);
     } catch {}
     const validStorage = validPixelVaultUrl || validId;
     const expired = Number.isFinite(expiry) && expiry > 0 && Date.now() >= expiry;
-    if (match && (number === 0 || (Number.isSafeInteger(number) && number > 0)) && validStorage && !expired) {
+    if (match && validRouteId && validStorage && !expired) {
       document.getElementById('valid').hidden = false;
-      document.getElementById('title').textContent = number > 0 ? 'Изображение #' + number : 'Изображение';
+      document.getElementById('title').textContent = isLegacyNumber ? 'Изображение #' + routeId : 'Изображение';
       document.getElementById('expiry').textContent = expiry
         ? 'Ссылка действует до ' + new Date(expiry).toLocaleString()
         : 'Временная ссылка';

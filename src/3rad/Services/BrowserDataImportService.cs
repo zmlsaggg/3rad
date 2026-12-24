@@ -1,0 +1,551 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+namespace ThreeRad.Services;
+
+internal sealed record BrowserProfileInfo(
+    string BrowserName,
+    string ProfileName,
+    string UserDataPath,
+    string ProfilePath)
+{
+    public string DisplayName => $"{BrowserName} · {ProfileName}";
+    public string HistoryPath => Path.Combine(ProfilePath, "History");
+    public string LoginDataPath => Path.Combine(ProfilePath, "Login Data");
+    public string CookiesPath
+    {
+        get
+        {
+            var networkPath = Path.Combine(ProfilePath, "Network", "Cookies");
+            return File.Exists(networkPath) ? networkPath : Path.Combine(ProfilePath, "Cookies");
+        }
+    }
+    public string LocalStatePath => Path.Combine(UserDataPath, "Local State");
+}
+
+internal sealed record BrowserImportRequest(
+    BrowserProfileInfo? Profile,
+    bool IncludeHistory,
+    bool IncludeCookies,
+    bool IncludePasswords,
+    string? PasswordCsvPath);
+
+internal sealed record ImportedBrowserCookie(
+    string Domain,
+    string Name,
+    string Value,
+    string Path,
+    DateTime? ExpiresUtc,
+    bool Secure,
+    bool HttpOnly,
+    int SameSite);
+
+internal sealed record BrowserImportData(
+    IReadOnlyList<BrowserHistoryEntry> History,
+    IReadOnlyList<ImportedBrowserCookie> Cookies,
+    IReadOnlyList<SavedCredential> Passwords,
+    int SkippedAppBoundCookies,
+    int SkippedAppBoundPasswords,
+    int SkippedUndecryptableCookies,
+    int SkippedUndecryptablePasswords);
+
+/// <summary>
+/// Reads Chromium profile databases locally. App-Bound Encryption values are intentionally skipped:
+/// only the source browser's trusted elevation service is allowed to decrypt those secrets.
+/// </summary>
+internal static class BrowserDataImportService
+{
+    private sealed record SecretResult(string? Value, bool AppBound, bool Failed);
+
+    public static IReadOnlyList<BrowserProfileInfo> DetectProfiles()
+    {
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var roots = new (string Name, string Path)[]
+        {
+            ("Google Chrome", Path.Combine(local, "Google", "Chrome", "User Data")),
+            ("Microsoft Edge", Path.Combine(local, "Microsoft", "Edge", "User Data")),
+            ("Brave", Path.Combine(local, "BraveSoftware", "Brave-Browser", "User Data")),
+            ("Yandex Browser", Path.Combine(local, "Yandex", "YandexBrowser", "User Data")),
+            ("Opera", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Opera Software", "Opera Stable"))
+        };
+
+        var profiles = new List<BrowserProfileInfo>();
+        foreach (var (name, root) in roots)
+        {
+            if (!Directory.Exists(root))
+                continue;
+
+            IEnumerable<string> directories;
+            if (name == "Opera")
+            {
+                directories = [root];
+            }
+            else
+            {
+                try
+                {
+                    directories = Directory.EnumerateDirectories(root)
+                        .Where(path =>
+                        {
+                            var folder = Path.GetFileName(path);
+                            return folder.Equals("Default", StringComparison.OrdinalIgnoreCase) ||
+                                   folder.StartsWith("Profile ", StringComparison.OrdinalIgnoreCase) ||
+                                   folder.Equals("Guest Profile", StringComparison.OrdinalIgnoreCase);
+                        })
+                        .ToArray();
+                }
+                catch (IOException)
+                {
+                    continue;
+                }
+            }
+
+            foreach (var profilePath in directories)
+            {
+                if (!File.Exists(Path.Combine(profilePath, "History")) &&
+                    !File.Exists(Path.Combine(profilePath, "Login Data")) &&
+                    !File.Exists(Path.Combine(profilePath, "Network", "Cookies")) &&
+                    !File.Exists(Path.Combine(profilePath, "Cookies")))
+                    continue;
+
+                var profileName = ReadProfileName(profilePath);
+                profiles.Add(new BrowserProfileInfo(name, profileName, root, profilePath));
+            }
+        }
+
+        return profiles
+            .OrderBy(profile => profile.BrowserName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(profile => profile.ProfileName, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    public static Task<BrowserImportData> ReadAsync(BrowserImportRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReadCore(request, cancellationToken), cancellationToken);
+
+    private static BrowserImportData ReadCore(BrowserImportRequest request, CancellationToken token)
+    {
+        var history = new List<BrowserHistoryEntry>();
+        var cookies = new List<ImportedBrowserCookie>();
+        var passwords = new List<SavedCredential>();
+        var skippedAppCookies = 0;
+        var skippedAppPasswords = 0;
+        var skippedCookies = 0;
+        var skippedPasswords = 0;
+
+        byte[]? encryptionKey = request.Profile is null ? null : ReadLegacyMasterKey(request.Profile.LocalStatePath);
+        try
+        {
+            if (request.Profile is { } profile)
+            {
+                if (request.IncludeHistory && File.Exists(profile.HistoryPath))
+                    history.AddRange(ReadHistory(profile.HistoryPath, token));
+
+                if (request.IncludeCookies && File.Exists(profile.CookiesPath))
+                {
+                    var cookieResult = ReadCookies(profile.CookiesPath, encryptionKey, token);
+                    cookies.AddRange(cookieResult.Items);
+                    skippedAppCookies += cookieResult.AppBound;
+                    skippedCookies += cookieResult.Failed;
+                }
+
+                if (request.IncludePasswords && File.Exists(profile.LoginDataPath))
+                {
+                    var passwordResult = ReadPasswords(profile.LoginDataPath, encryptionKey, token);
+                    passwords.AddRange(passwordResult.Items);
+                    skippedAppPasswords += passwordResult.AppBound;
+                    skippedPasswords += passwordResult.Failed;
+                }
+            }
+
+            if (request.IncludePasswords && !string.IsNullOrWhiteSpace(request.PasswordCsvPath))
+                passwords.AddRange(ReadPasswordCsv(request.PasswordCsvPath!, token));
+
+            return new BrowserImportData(
+                history, cookies, passwords,
+                skippedAppCookies, skippedAppPasswords,
+                skippedCookies, skippedPasswords);
+        }
+        finally
+        {
+            if (encryptionKey is not null)
+                CryptographicOperations.ZeroMemory(encryptionKey);
+        }
+    }
+
+    private static IReadOnlyList<BrowserHistoryEntry> ReadHistory(string path, CancellationToken token)
+    {
+        var result = new List<BrowserHistoryEntry>();
+        using var connection = OpenReadOnly(path);
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT url, COALESCE(title, ''), last_visit_time, COALESCE(visit_count, 1)
+            FROM urls
+            WHERE last_visit_time > 0
+            ORDER BY last_visit_time DESC
+            LIMIT 20000;
+            """;
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            var url = reader.GetString(0);
+            if (!BrowserHistoryStore.IsWebUrl(url))
+                continue;
+
+            var chromeTime = reader.GetInt64(2);
+            DateTime visited;
+            try { visited = DateTime.FromFileTimeUtc(checked(chromeTime * 10)); }
+            catch (ArgumentOutOfRangeException) { continue; }
+            catch (OverflowException) { continue; }
+
+            result.Add(new BrowserHistoryEntry(
+                url, reader.IsDBNull(1) ? string.Empty : reader.GetString(1),
+                visited, Math.Max(1, reader.GetInt32(3))));
+        }
+        return result;
+    }
+
+    private static (List<ImportedBrowserCookie> Items, int AppBound, int Failed) ReadCookies(
+        string path, byte[]? key, CancellationToken token)
+    {
+        var result = new List<ImportedBrowserCookie>();
+        var appBound = 0;
+        var failed = 0;
+        using var connection = OpenReadOnly(path);
+        var columns = GetColumns(connection, "cookies");
+        if (!columns.Contains("host_key") || !columns.Contains("name"))
+            return (result, appBound, failed);
+
+        static string Column(HashSet<string> columns, string name, string fallback) =>
+            columns.Contains(name) ? $"COALESCE({name}, {fallback})" : fallback;
+
+        var encryptedColumn = columns.Contains("encrypted_value") ? "encrypted_value" : "NULL";
+        var valueColumn = Column(columns, "value", "''");
+        var pathColumn = Column(columns, "path", "'/'");
+        var expiryColumn = Column(columns, "expires_utc", "0");
+        var secureColumn = Column(columns, "is_secure", "0");
+        var httpOnlyColumn = Column(columns, "is_httponly", "0");
+        var sameSiteColumn = Column(columns, "samesite", "0");
+
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT host_key, name, {valueColumn}, {encryptedColumn}, {pathColumn},
+                   {expiryColumn}, {secureColumn}, {httpOnlyColumn}, {sameSiteColumn}
+            FROM cookies;
+            """;
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            var domain = reader.GetString(0);
+            var name = reader.GetString(1);
+            if (string.IsNullOrWhiteSpace(domain) || string.IsNullOrWhiteSpace(name))
+                continue;
+
+            var value = reader.IsDBNull(2) ? string.Empty : reader.GetString(2);
+            if (string.IsNullOrEmpty(value) && !reader.IsDBNull(3))
+            {
+                var encrypted = (byte[])reader[3];
+                if (encrypted.Length == 0)
+                    continue;
+
+                var decrypted = DecryptSecret(encrypted, key);
+                if (decrypted.AppBound) { appBound++; continue; }
+                if (decrypted.Value is null) { failed++; continue; }
+                value = decrypted.Value;
+            }
+
+            DateTime? expires = null;
+            var chromeExpiry = reader.GetInt64(5);
+            if (chromeExpiry > 0)
+            {
+                try
+                {
+                    var fileTime = checked(chromeExpiry * 10);
+                    expires = DateTime.FromFileTimeUtc(fileTime);
+                    if (expires <= DateTime.UtcNow)
+                        continue;
+                }
+                catch (Exception ex) when (ex is ArgumentOutOfRangeException or OverflowException)
+                {
+                    continue;
+                }
+            }
+
+            result.Add(new ImportedBrowserCookie(
+                domain, name, value,
+                reader.IsDBNull(4) ? "/" : reader.GetString(4),
+                expires,
+                reader.GetInt64(6) != 0,
+                reader.GetInt64(7) != 0,
+                checked((int)reader.GetInt64(8))));
+        }
+
+        return (result, appBound, failed);
+    }
+
+    private static (List<SavedCredential> Items, int AppBound, int Failed) ReadPasswords(
+        string path, byte[]? key, CancellationToken token)
+    {
+        var result = new List<SavedCredential>();
+        var appBound = 0;
+        var failed = 0;
+        using var connection = OpenReadOnly(path);
+        var columns = GetColumns(connection, "logins");
+        if (!columns.Contains("origin_url") || !columns.Contains("username_value") ||
+            !columns.Contains("password_value"))
+            return (result, appBound, failed);
+
+        var displayColumn = columns.Contains("signon_realm") ? "COALESCE(signon_realm, '')" : "''";
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT origin_url, COALESCE(username_value, ''), password_value, {displayColumn}
+            FROM logins
+            WHERE password_value IS NOT NULL;
+            """;
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            var origin = reader.IsDBNull(0) ? string.Empty : reader.GetString(0);
+            var username = reader.IsDBNull(1) ? string.Empty : reader.GetString(1);
+            var encrypted = (byte[])reader[2];
+            if (encrypted.Length == 0)
+                continue;
+
+            var decrypted = DecryptSecret(encrypted, key);
+            if (decrypted.AppBound) { appBound++; continue; }
+            if (decrypted.Value is null) { failed++; continue; }
+
+            if (TryGetHost(origin, out var host))
+                result.Add(new SavedCredential(host, username, decrypted.Value,
+                    reader.IsDBNull(3) ? host : reader.GetString(3), DateTime.UtcNow));
+        }
+        return (result, appBound, failed);
+    }
+
+    private static IReadOnlyList<SavedCredential> ReadPasswordCsv(string path, CancellationToken token)
+    {
+        var result = new List<SavedCredential>();
+        if (!File.Exists(path))
+            return result;
+
+        using var reader = new StreamReader(path, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        var headerLine = reader.ReadLine();
+        if (headerLine is null)
+            return result;
+
+        var headers = ParseCsvLine(headerLine).Select(value => value.Trim().TrimStart('\uFEFF').ToLowerInvariant()).ToArray();
+        var urlIndex = FindHeader(headers, "url", "origin", "website", "website address");
+        var userIndex = FindHeader(headers, "username", "username_value", "user name", "login");
+        var passIndex = FindHeader(headers, "password", "password_value");
+        var nameIndex = FindHeader(headers, "name", "title", "app");
+        if (urlIndex < 0 || userIndex < 0 || passIndex < 0)
+            throw new InvalidDataException("CSV не похож на экспорт паролей: нужны столбцы URL, username и password.");
+
+        while (reader.ReadLine() is { } line)
+        {
+            token.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+
+            var fields = ParseCsvLine(line);
+            var maxIndex = Math.Max(urlIndex, Math.Max(userIndex, passIndex));
+            if (fields.Count <= maxIndex)
+                continue;
+
+            var url = fields[urlIndex].Trim();
+            var username = fields[userIndex];
+            var password = fields[passIndex];
+            if (string.IsNullOrEmpty(password) || !TryGetHost(url, out var host))
+                continue;
+
+            var display = nameIndex >= 0 && fields.Count > nameIndex && !string.IsNullOrWhiteSpace(fields[nameIndex])
+                ? fields[nameIndex]
+                : host;
+            result.Add(new SavedCredential(host, username, password, display, DateTime.UtcNow));
+        }
+        return result;
+    }
+
+    private static SecretResult DecryptSecret(byte[] encrypted, byte[]? key)
+    {
+        if (encrypted.Length >= 3)
+        {
+            var prefix = Encoding.ASCII.GetString(encrypted, 0, 3);
+            if (prefix == "v20")
+                return new SecretResult(null, AppBound: true, Failed: false);
+
+            if (prefix is "v10" or "v11")
+            {
+                if (key is null || encrypted.Length < 3 + 12 + 16)
+                    return new SecretResult(null, AppBound: false, Failed: true);
+
+                var nonce = encrypted.AsSpan(3, 12).ToArray();
+                var tag = encrypted.AsSpan(encrypted.Length - 16, 16).ToArray();
+                var ciphertext = encrypted.AsSpan(15, encrypted.Length - 31).ToArray();
+                var plaintext = new byte[ciphertext.Length];
+                try
+                {
+                    using var aes = new AesGcm(key, 16);
+                    aes.Decrypt(nonce, ciphertext, tag, plaintext);
+                    return new SecretResult(Encoding.UTF8.GetString(plaintext), false, false);
+                }
+                catch (CryptographicException)
+                {
+                    return new SecretResult(null, false, true);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(nonce);
+                    CryptographicOperations.ZeroMemory(tag);
+                    CryptographicOperations.ZeroMemory(ciphertext);
+                    CryptographicOperations.ZeroMemory(plaintext);
+                }
+            }
+        }
+
+        try
+        {
+            var plaintext = ProtectedData.Unprotect(encrypted, optionalEntropy: null, DataProtectionScope.CurrentUser);
+            try { return new SecretResult(Encoding.UTF8.GetString(plaintext), false, false); }
+            finally { CryptographicOperations.ZeroMemory(plaintext); }
+        }
+        catch (CryptographicException)
+        {
+            return new SecretResult(null, false, true);
+        }
+    }
+
+    private static byte[]? ReadLegacyMasterKey(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+
+        try
+        {
+            using var json = JsonDocument.Parse(File.ReadAllBytes(path));
+            if (!json.RootElement.TryGetProperty("os_crypt", out var osCrypt) ||
+                !osCrypt.TryGetProperty("encrypted_key", out var keyElement))
+                return null;
+
+            var protectedKey = Convert.FromBase64String(keyElement.GetString() ?? string.Empty);
+            try
+            {
+                if (protectedKey.Length <= 5 || Encoding.ASCII.GetString(protectedKey, 0, 5) != "DPAPI")
+                    return null;
+                return ProtectedData.Unprotect(
+                    protectedKey.AsSpan(5).ToArray(),
+                    optionalEntropy: null,
+                    DataProtectionScope.CurrentUser);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(protectedKey);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or FormatException or CryptographicException)
+        {
+            return null;
+        }
+    }
+
+    private static HashSet<string> GetColumns(SqliteConnection connection, string table)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var command = connection.CreateCommand();
+        command.CommandText = $"PRAGMA table_info({table});";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            result.Add(reader.GetString(1));
+        return result;
+    }
+
+    private static SqliteConnection OpenReadOnly(string path)
+    {
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Mode = SqliteOpenMode.ReadOnly,
+            Cache = SqliteCacheMode.Shared,
+            Pooling = false
+        }.ToString());
+        connection.Open();
+        return connection;
+    }
+
+    private static string ReadProfileName(string profilePath)
+    {
+        var preferences = Path.Combine(profilePath, "Preferences");
+        if (File.Exists(preferences))
+        {
+            try
+            {
+                using var json = JsonDocument.Parse(File.ReadAllText(preferences));
+                if (json.RootElement.TryGetProperty("profile", out var profile) &&
+                    profile.TryGetProperty("name", out var name) &&
+                    !string.IsNullOrWhiteSpace(name.GetString()))
+                    return name.GetString()!;
+            }
+            catch (JsonException)
+            {
+                // Use the physical profile folder name.
+            }
+        }
+        return Path.GetFileName(profilePath);
+    }
+
+    private static bool TryGetHost(string url, out string host)
+    {
+        host = string.Empty;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return false;
+        host = uri.Host.TrimStart('.').ToLowerInvariant();
+        return host.Length > 0;
+    }
+
+    private static int FindHeader(IReadOnlyList<string> headers, params string[] aliases)
+    {
+        for (var i = 0; i < headers.Count; i++)
+            if (aliases.Contains(headers[i], StringComparer.OrdinalIgnoreCase))
+                return i;
+        return -1;
+    }
+
+    private static List<string> ParseCsvLine(string line)
+    {
+        var fields = new List<string>();
+        var value = new StringBuilder();
+        var quoted = false;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var character = line[i];
+            if (character == '"')
+            {
+                if (quoted && i + 1 < line.Length && line[i + 1] == '"')
+                {
+                    value.Append('"');
+                    i++;
+                }
+                else
+                {
+                    quoted = !quoted;
+                }
+            }
+            else if (character == ',' && !quoted)
+            {
+                fields.Add(value.ToString());
+                value.Clear();
+            }
+            else
+            {
+                value.Append(character);
+            }
+        }
+        fields.Add(value.ToString());
+        return fields;
+    }
+}
