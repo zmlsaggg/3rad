@@ -18,7 +18,6 @@ internal sealed class MobileSettingsPage : ContentPage
     private readonly Switch _thirdPartyCookies = new();
     private readonly Switch _notifications = new();
     private readonly Switch _restoreTabs = new();
-    private readonly Switch _clearHistoryOnExit = new();
 
     public event EventHandler? SettingsChanged;
     public event EventHandler? HistoryCleared;
@@ -48,7 +47,6 @@ internal sealed class MobileSettingsPage : ContentPage
         _thirdPartyCookies.IsToggled = settings.BlockThirdPartyCookies;
         _notifications.IsToggled = settings.NotificationsEnabled;
         _restoreTabs.IsToggled = settings.RestoreTabsOnStartup;
-        _clearHistoryOnExit.IsToggled = settings.ClearHistoryOnExit;
         _trustedSites.Text = string.Join(Environment.NewLine, settings.TrustedScriptSites);
 
         var content = new VerticalStackLayout
@@ -64,12 +62,12 @@ internal sealed class MobileSettingsPage : ContentPage
                 Toggle("NoScript · блокировать JavaScript", _noScript),
                 Field("Режим NoScript", _scriptMode),
                 Field("Доверенные домены (один на строку)", _trustedSites),
+                MakeButton("Сохранить доверенные домены", SaveTrustedSites),
                 Toggle("Только HTTPS", _httpsOnly),
                 Toggle("Do Not Track", _dnt),
                 Toggle("Блокировать сторонние cookie (Android)", _thirdPartyCookies),
                 Section("Удобство"),
                 Toggle("Восстанавливать вкладки при запуске", _restoreTabs),
-                Toggle("Очищать историю при закрытии", _clearHistoryOnExit),
                 Section("Уведомления"),
                 Toggle("Разрешить системные уведомления", _notifications),
                 MakeButton("Проверить уведомления", TestNotificationsAsync),
@@ -112,7 +110,6 @@ internal sealed class MobileSettingsPage : ContentPage
         _dnt.Toggled += (_, e) => { _settings.DoNotTrackEnabled = e.Value; SaveSettings(); };
         _thirdPartyCookies.Toggled += (_, e) => { _settings.BlockThirdPartyCookies = e.Value; SaveSettings(); };
         _restoreTabs.Toggled += (_, e) => { _settings.RestoreTabsOnStartup = e.Value; SaveSettings(); };
-        _clearHistoryOnExit.Toggled += (_, e) => { _settings.ClearHistoryOnExit = e.Value; SaveSettings(); };
         _notifications.Toggled += async (_, e) =>
         {
             _settings.NotificationsEnabled = e.Value;
@@ -127,7 +124,7 @@ internal sealed class MobileSettingsPage : ContentPage
         _trustedSites.TextChanged += (_, e) =>
         {
             _settings.TrustedScriptSites = ParseTrustedSites(e.NewTextValue);
-            SaveSettings();
+            _settings.Save();
         };
     }
 
@@ -135,6 +132,12 @@ internal sealed class MobileSettingsPage : ContentPage
     {
         _settings.Save();
         SettingsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void SaveTrustedSites()
+    {
+        _settings.TrustedScriptSites = ParseTrustedSites(_trustedSites.Text);
+        SaveSettings();
     }
 
     private async Task TestNotificationsAsync()

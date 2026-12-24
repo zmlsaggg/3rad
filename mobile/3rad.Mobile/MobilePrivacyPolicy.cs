@@ -6,7 +6,7 @@ internal static class MobilePrivacyPolicy
     {
         "doubleclick.net", "googlesyndication.com", "google-analytics.com",
         "googletagmanager.com", "adservice.google.com", "connect.facebook.net",
-        "facebook.com/tr", "analytics.twitter.com", "ads-twitter.com",
+"analytics.twitter.com", "ads-twitter.com",
         "scorecardresearch.com", "quantserve.com", "hotjar.com",
         "segment.io", "mixpanel.com", "clarity.ms", "taboola.com",
         "outbrain.com", "criteo.com", "adnxs.com", "amazon-adsystem.com"

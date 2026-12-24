@@ -4,7 +4,6 @@ using Microsoft.Maui.ApplicationModel;
 using Android.App;
 using Android.Content;
 using Android.OS;
-using AndroidX.Core.App;
 #endif
 #if IOS || MACCATALYST
 using UserNotifications;
