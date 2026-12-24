@@ -11,7 +11,7 @@ namespace ThreeRad.Services;
 /// </summary>
 internal sealed class TorProcessJob : IDisposable
 {
-    private const int JobObjectExtendedLimitInformation = 9;
+    private const int JobObjectExtendedLimitInformationClass = 9;
     private const uint KillOnJobClose = 0x00002000;
     private readonly SafeJobHandle _handle;
 
@@ -26,7 +26,7 @@ internal sealed class TorProcessJob : IDisposable
             return null;
         }
 
-        var limits = new JobObjectExtendedLimitInformation
+        var limits = new JobObjectExtendedLimitInformationData
         {
             BasicLimitInformation = new JobObjectBasicLimitInformation
             {
@@ -35,8 +35,8 @@ internal sealed class TorProcessJob : IDisposable
         };
 
         if (!SetInformationJobObject(
-                handle, JobObjectExtendedLimitInformation, ref limits,
-                (uint)Marshal.SizeOf<JobObjectExtendedLimitInformation>()) ||
+                handle, JobObjectExtendedLimitInformationClass, ref limits,
+                (uint)Marshal.SizeOf<JobObjectExtendedLimitInformationData>()) ||
             !AssignProcessToJobObject(handle, process.Handle))
         {
             handle.Dispose();
@@ -56,7 +56,7 @@ internal sealed class TorProcessJob : IDisposable
     private static extern bool SetInformationJobObject(
         SafeJobHandle job,
         int jobObjectInformationClass,
-        ref JobObjectExtendedLimitInformation jobObjectInformation,
+        ref JobObjectExtendedLimitInformationData jobObjectInformation,
         uint jobObjectInformationLength);
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -99,7 +99,7 @@ internal sealed class TorProcessJob : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct JobObjectExtendedLimitInformation
+    private struct JobObjectExtendedLimitInformationData
     {
         public JobObjectBasicLimitInformation BasicLimitInformation;
         public IoCounters IoInfo;

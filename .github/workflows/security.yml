@@ -72,15 +72,6 @@ jobs:
       - uses: github/codeql-action/autobuild@v4
       - uses: github/codeql-action/analyze@v4
 
-  dependency-review:
-    name: Dependency review
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/dependency-review-action@v5
-        with:
-          fail-on-severity: moderate
+# Dependency Review is not enabled for this repository's GitHub dependency graph (API returns 403).
+# NuGet vulnerability scanning and CodeQL remain mandatory; enable the repository dependency graph
+# in Settings → Code security → Dependency graph to restore pull-request diff review.
