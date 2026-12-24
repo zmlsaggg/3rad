@@ -43,6 +43,8 @@ public partial class MainWindow : Window
     private readonly bool _isPrivateBrowsing;
     private readonly string? _privateProfilePath;
     private readonly HashSet<(CoreWebView2 Core, string Url)> _adultAllowedNavigations = new();
+    private readonly SemaphoreSlim _sessionWriteGate = new(1, 1);
+    private long _sessionWriteVersion;
     private readonly Dictionary<CoreWebView2, string> _torPendingNavigations = new();
     private readonly HashSet<CoreWebView2> _torStartingViews = new();
     private readonly HashSet<(CoreWebView2 Core, string Url)> _torAllowedNavigations = new();
@@ -371,6 +373,7 @@ public partial class MainWindow : Window
     private void ConfigureWebView(BrowserTab tab, CoreWebView2 core)
     {
         ConfigurePageAccess(core, () => _tabs.Contains(tab), () => _ = CloseTabAsync(tab), tab);
+        _ = PrepareLinkPreconnectAsync(core);
         core.Profile.DefaultDownloadFolderPath = DownloadsPath;
         core.Profile.PreferredTrackingPreventionLevel = TrackingLevel;
         core.Settings.IsStatusBarEnabled = false;
@@ -797,12 +800,26 @@ public partial class MainWindow : Window
             if (Dispatcher.HasShutdownStarted)
                 return;
 
+            var states = await Task.Run(() => (
+                History: BuildHistoryState(),
+                TopSites: _isPrivateBrowsing
+                    ? Array.Empty<BrowserTopSite>()
+                    : _historyStore.GetTopSites(12, _adultSiteFilter.IsAdultUrl)));
+
+            if (Dispatcher.HasShutdownStarted)
+                return;
+
             await Dispatcher.InvokeAsync(() =>
             {
-                SendHistoryState();
                 foreach (var tab in _tabs)
-                    if (tab.View?.CoreWebView2 is { } core && InternalPages.IsStart(core.Source))
-                        SendTopSites(core);
+                {
+                    if (tab.View?.CoreWebView2 is not { } core)
+                        continue;
+                    if (InternalPages.IsHistory(core.Source))
+                        core.PostWebMessageAsJson(states.History);
+                    else if (InternalPages.IsStart(core.Source))
+                        PostTopSites(core, states.TopSites);
+                }
             });
         }
         catch
@@ -811,15 +828,29 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SendTopSites(CoreWebView2 core)
+    private async Task SendTopSitesAsync(CoreWebView2 core)
     {
         if (!InternalPages.IsStart(core.Source))
             return;
 
-        var sites = _isPrivateBrowsing
-            ? []
-            : _historyStore.GetTopSites(12, _adultSiteFilter.IsAdultUrl);
+        try
+        {
+            var sites = await Task.Run(() => _isPrivateBrowsing
+                ? Array.Empty<BrowserTopSite>()
+                : _historyStore.GetTopSites(12, _adultSiteFilter.IsAdultUrl));
 
+            if (Dispatcher.HasShutdownStarted || !InternalPages.IsStart(core.Source))
+                return;
+            PostTopSites(core, sites);
+        }
+        catch
+        {
+            // A missing history database should not prevent the new-tab page from loading.
+        }
+    }
+
+    private static void PostTopSites(CoreWebView2 core, IReadOnlyList<BrowserTopSite> sites)
+    {
         core.PostWebMessageAsJson(JsonSerializer.Serialize(new
         {
             type = "topSites",
@@ -1625,7 +1656,39 @@ public partial class MainWindow : Window
             variables = palette.CssVariables,
             searchUrl = SearchTemplate
         }));
-        SendTopSites(core);
+        _ = SendTopSitesAsync(core);
+    }
+
+    private static async Task PrepareLinkPreconnectAsync(CoreWebView2 core)
+    {
+        const string script = """
+            (() => {
+              if (window.__threeRadPreconnectInstalled) return;
+              window.__threeRadPreconnectInstalled = true;
+              const origins = new Set();
+              const warm = event => {
+                const link = event.target?.closest?.('a[href]');
+                if (!link || link.relList?.contains('noreferrer')) return;
+                try {
+                  const target = new URL(link.href, location.href);
+                  if ((target.protocol !== 'https:' && target.protocol !== 'http:') ||
+                      target.origin === location.origin || target.hostname.endsWith('.onion') ||
+                      target.hostname === 'localhost' || target.hostname === '127.0.0.1' ||
+                      origins.has(target.origin) || origins.size >= 6) return;
+                  origins.add(target.origin);
+                  const hint = document.createElement('link');
+                  hint.rel = 'preconnect';
+                  hint.href = target.origin;
+                  hint.crossOrigin = 'anonymous';
+                  (document.head || document.documentElement).append(hint);
+                } catch { }
+              };
+              document.addEventListener('pointerover', warm, { capture: true, passive: true });
+              document.addEventListener('focusin', warm, { capture: true, passive: true });
+            })();
+            """;
+        try { await core.AddScriptToExecuteOnDocumentCreatedAsync(script); }
+        catch { /* Preconnect is only a latency hint; it must never delay page navigation. */ }
     }
 
     private void SendSettingsState()
@@ -1898,6 +1961,7 @@ public partial class MainWindow : Window
     {
         if (_isPrivateBrowsing)
             return;
+
         try
         {
             var urls = _tabs
@@ -1910,9 +1974,35 @@ public partial class MainWindow : Window
             if (_activeTab is { } active && urls.Remove(active.Url))
                 urls.Add(active.Url);
             urls = urls.TakeLast(40).ToList();
-            File.WriteAllText(SessionPath, JsonSerializer.Serialize(urls));
+            var json = JsonSerializer.Serialize(urls);
+            var version = Interlocked.Increment(ref _sessionWriteVersion);
+
+            _ = Task.Run(async () =>
+            {
+                await _sessionWriteGate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    if (version != Volatile.Read(ref _sessionWriteVersion))
+                        return;
+
+                    var temporary = SessionPath + ".tmp";
+                    await File.WriteAllTextAsync(temporary, json).ConfigureAwait(false);
+                    File.Move(temporary, SessionPath, overwrite: true);
+                }
+                catch
+                {
+                    // A session file must never prevent browsing or shutdown.
+                }
+                finally
+                {
+                    _sessionWriteGate.Release();
+                }
+            });
         }
-        catch { /* A session file must never prevent browsing or shutdown. */ }
+        catch
+        {
+            // Snapshotting should never prevent navigation.
+        }
     }
 
     private void ToggleTrackingProtection()
