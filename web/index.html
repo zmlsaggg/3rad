@@ -192,7 +192,7 @@
            (octets[0] === 192 && octets[1] === 168) ||
            (octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127));
         const privateIpv6 = host === '::' || host === '::1' || host.startsWith('fe80:') ||
-          host.startsWith('fc') || host.startsWith('fd');
+          (host.includes(':') && (host.startsWith('fc') || host.startsWith('fd')));
         if (host.endsWith('.onion') || host === 'localhost' || host.endsWith('.localhost') ||
             host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.test') ||
             privateIpv4 || privateIpv6) return;
