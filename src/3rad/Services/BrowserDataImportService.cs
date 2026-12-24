@@ -24,6 +24,7 @@ internal sealed record BrowserProfileInfo(
         }
     }
     public string LocalStatePath => Path.Combine(UserDataPath, "Local State");
+    public string ExtensionsPath => Path.Combine(ProfilePath, "Extensions");
 }
 
 internal sealed record BrowserImportRequest(
@@ -31,7 +32,11 @@ internal sealed record BrowserImportRequest(
     bool IncludeHistory,
     bool IncludeCookies,
     bool IncludePasswords,
-    string? PasswordCsvPath);
+    string? PasswordCsvPath,
+    bool IncludeExtensions = false,
+    string? ExtensionManifestPath = null);
+
+internal sealed record ImportedBrowserExtension(string Id, string Name, string Version, string SourceDirectory);
 
 internal sealed record ImportedBrowserCookie(
     string Domain,
@@ -47,6 +52,7 @@ internal sealed record BrowserImportData(
     IReadOnlyList<BrowserHistoryEntry> History,
     IReadOnlyList<ImportedBrowserCookie> Cookies,
     IReadOnlyList<SavedCredential> Passwords,
+    IReadOnlyList<ImportedBrowserExtension> Extensions,
     int SkippedAppBoundCookies,
     int SkippedAppBoundPasswords,
     int SkippedUndecryptableCookies,
@@ -63,15 +69,27 @@ internal static class BrowserDataImportService
     public static IReadOnlyList<BrowserProfileInfo> DetectProfiles()
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var roots = new (string Name, string Path)[]
         {
             ("Google Chrome", Path.Combine(local, "Google", "Chrome", "User Data")),
+            ("Google Chrome Beta", Path.Combine(local, "Google", "Chrome Beta", "User Data")),
+            ("Google Chrome Dev", Path.Combine(local, "Google", "Chrome Dev", "User Data")),
+            ("Google Chrome Canary", Path.Combine(local, "Google", "Chrome SxS", "User Data")),
             ("Microsoft Edge", Path.Combine(local, "Microsoft", "Edge", "User Data")),
+            ("Microsoft Edge Beta", Path.Combine(local, "Microsoft", "Edge Beta", "User Data")),
+            ("Microsoft Edge Dev", Path.Combine(local, "Microsoft", "Edge Dev", "User Data")),
+            ("Microsoft Edge Canary", Path.Combine(local, "Microsoft", "Edge SxS", "User Data")),
             ("Brave", Path.Combine(local, "BraveSoftware", "Brave-Browser", "User Data")),
+            ("Brave Beta", Path.Combine(local, "BraveSoftware", "Brave-Browser-Beta", "User Data")),
+            ("Brave Nightly", Path.Combine(local, "BraveSoftware", "Brave-Browser-Nightly", "User Data")),
             ("Yandex Browser", Path.Combine(local, "Yandex", "YandexBrowser", "User Data")),
-            ("Opera", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Opera Software", "Opera Stable")),
-            ("Opera GX", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Opera Software", "Opera GX Stable")),
-            ("Vivaldi", Path.Combine(local, "Vivaldi", "User Data"))
+            ("Opera", Path.Combine(roaming, "Opera Software", "Opera Stable")),
+            ("Opera GX", Path.Combine(roaming, "Opera Software", "Opera GX Stable")),
+            ("Opera Developer", Path.Combine(roaming, "Opera Software", "Opera Developer")),
+            ("Vivaldi", Path.Combine(local, "Vivaldi", "User Data")),
+            ("Vivaldi Snapshot", Path.Combine(local, "Vivaldi", "User Data Snapshot")),
+            ("Chromium", Path.Combine(local, "Chromium", "User Data"))
         };
 
         var profiles = new List<BrowserProfileInfo>();
@@ -110,7 +128,8 @@ internal static class BrowserDataImportService
                 if (!File.Exists(Path.Combine(profilePath, "History")) &&
                     !File.Exists(Path.Combine(profilePath, "Login Data")) &&
                     !File.Exists(Path.Combine(profilePath, "Network", "Cookies")) &&
-                    !File.Exists(Path.Combine(profilePath, "Cookies")))
+                    !File.Exists(Path.Combine(profilePath, "Cookies")) &&
+                    !Directory.Exists(Path.Combine(profilePath, "Extensions")))
                     continue;
 
                 var profileName = ReadProfileName(profilePath);
@@ -132,6 +151,7 @@ internal static class BrowserDataImportService
         var history = new List<BrowserHistoryEntry>();
         var cookies = new List<ImportedBrowserCookie>();
         var passwords = new List<SavedCredential>();
+        var extensions = new List<ImportedBrowserExtension>();
         var skippedAppCookies = 0;
         var skippedAppPasswords = 0;
         var skippedCookies = 0;
@@ -160,13 +180,25 @@ internal static class BrowserDataImportService
                     skippedAppPasswords += passwordResult.AppBound;
                     skippedPasswords += passwordResult.Failed;
                 }
+
+                if (request.IncludeExtensions && Directory.Exists(profile.ExtensionsPath))
+                    extensions.AddRange(ReadExtensions(profile.ExtensionsPath, token));
             }
 
             if (request.IncludePasswords && !string.IsNullOrWhiteSpace(request.PasswordCsvPath))
                 passwords.AddRange(ReadPasswordCsv(request.PasswordCsvPath!, token));
 
+            if (request.IncludeExtensions && !string.IsNullOrWhiteSpace(request.ExtensionManifestPath))
+                extensions.Add(ReadExternalExtension(request.ExtensionManifestPath!));
+
+            var uniqueExtensions = extensions
+                .GroupBy(item => item.SourceDirectory, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .Take(256)
+                .ToArray();
+
             return new BrowserImportData(
-                history, cookies, passwords,
+                history, cookies, passwords, uniqueExtensions,
                 skippedAppCookies, skippedAppPasswords,
                 skippedCookies, skippedPasswords);
         }
@@ -176,6 +208,108 @@ internal static class BrowserDataImportService
                 CryptographicOperations.ZeroMemory(encryptionKey);
         }
     }
+
+    private static IReadOnlyList<ImportedBrowserExtension> ReadExtensions(string root, CancellationToken token)
+    {
+        var result = new List<ImportedBrowserExtension>();
+        if (!Directory.Exists(root))
+            return result;
+
+        try
+        {
+            foreach (var extensionFolder in Directory.EnumerateDirectories(root))
+            {
+                token.ThrowIfCancellationRequested();
+                if (IsReparsePoint(extensionFolder))
+                    continue;
+
+                var direct = TryReadExtension(extensionFolder, Path.GetFileName(extensionFolder));
+                if (direct is not null)
+                {
+                    result.Add(direct);
+                    continue;
+                }
+
+                IEnumerable<string> versions;
+                try
+                {
+                    versions = Directory.EnumerateDirectories(extensionFolder)
+                        .OrderByDescending(path => ParseExtensionVersion(Path.GetFileName(path)))
+                        .ToArray();
+                }
+                catch (IOException) { continue; }
+
+                foreach (var versionFolder in versions)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (IsReparsePoint(versionFolder))
+                        continue;
+                    var candidate = TryReadExtension(versionFolder, Path.GetFileName(extensionFolder));
+                    if (candidate is null)
+                        continue;
+                    result.Add(candidate);
+                    break;
+                }
+
+                if (result.Count >= 256)
+                    break;
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+
+        return result;
+    }
+
+    private static ImportedBrowserExtension ReadExternalExtension(string manifestPath)
+    {
+        var fullPath = Path.GetFullPath(manifestPath);
+        if (!Path.GetFileName(fullPath).Equals("manifest.json", StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(fullPath))
+            throw new InvalidDataException("Для импорта расширения выберите корневой manifest.json.");
+
+        return TryReadExtension(Path.GetDirectoryName(fullPath)!, Path.GetFileName(Path.GetDirectoryName(fullPath)!))
+            ?? throw new InvalidDataException("В папке не найден совместимый manifest.json (Manifest V2/V3).");
+    }
+
+    private static ImportedBrowserExtension? TryReadExtension(string folder, string id)
+    {
+        try
+        {
+            if (IsReparsePoint(folder))
+                return null;
+            var manifestPath = Path.Combine(folder, "manifest.json");
+            var info = new FileInfo(manifestPath);
+            if (!info.Exists || info.Length is <= 0 or > 2 * 1024 * 1024)
+                return null;
+
+            using var json = JsonDocument.Parse(File.ReadAllText(manifestPath));
+            var root = json.RootElement;
+            if (!root.TryGetProperty("manifest_version", out var manifestVersion) ||
+                !manifestVersion.TryGetInt32(out var schema) || schema is not (2 or 3) ||
+                !root.TryGetProperty("name", out var nameElement) || nameElement.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty("version", out var versionElement) || versionElement.ValueKind != JsonValueKind.String)
+                return null;
+
+            var name = nameElement.GetString() ?? string.Empty;
+            var version = versionElement.GetString() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(name) || name.StartsWith("__MSG_", StringComparison.Ordinal) ||
+                !Version.TryParse(version, out _))
+                return null;
+
+            return new ImportedBrowserExtension(id, name, version, Path.GetFullPath(folder));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsReparsePoint(string path) =>
+        (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+
+    private static Version ParseExtensionVersion(string value) =>
+        Version.TryParse(value, out var version) ? version : new Version(0, 0);
 
     private static IReadOnlyList<BrowserHistoryEntry> ReadHistory(string path, CancellationToken token)
     {
