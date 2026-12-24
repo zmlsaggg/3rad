@@ -193,12 +193,7 @@ public partial class MainWindow : Window
         {
             Directory.CreateDirectory(_dataRoot);
             Directory.CreateDirectory(DownloadsPath);
-            if (!_isPrivateBrowsing)
-                LoadDownloadHistory();
-            _ = _adultSiteFilter.RefreshAsync();
-            _ = CheckForUpdatesAsync(force: true);
             var pacUrl = _torService.StartPacServer().AbsoluteUri;
-
             var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
             {
                 AreBrowserExtensionsEnabled = !_isPrivateBrowsing,
@@ -209,10 +204,17 @@ public partial class MainWindow : Window
                 AdditionalBrowserArguments = $"--ssl-version-min=tls1.2 --proxy-pac-url=\"{pacUrl}\""
             };
 
-            _environment = await CoreWebView2Environment.CreateAsync(
+            // Start the Chromium environment before the non-critical startup work below. This lets
+            // profile/process initialization overlap with loading the download list and update checks.
+            var environmentTask = CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
                 userDataFolder: ProfilePath,
                 options: options);
+            if (!_isPrivateBrowsing)
+                LoadDownloadHistory();
+            _ = _adultSiteFilter.RefreshAsync();
+            _ = CheckForUpdatesAsync(force: true);
+            _environment = await environmentTask;
 
             if (_pendingStartupNavigation is { } pendingNavigation)
             {
@@ -322,9 +324,16 @@ public partial class MainWindow : Window
 
         if (tab.View is null)
         {
-            var view = new WebView2();
-            var pageColor = (FindResource("PageBackground") as SolidColorBrush)?.Color ?? Colors.Transparent;
-            view.DefaultBackgroundColor = System.Drawing.Color.FromArgb(pageColor.A, pageColor.R, pageColor.G, pageColor.B);
+            var view = new WebView2
+            {
+                // Keep the native child hidden until its first document is ready. This prevents
+                // the white/empty WebView2 surface from flashing over the browser background.
+                Visibility = Visibility.Hidden
+            };
+            var pageColor = (FindResource("PageBackground") as SolidColorBrush)?.Color ?? Colors.Black;
+            if (pageColor.A != byte.MaxValue)
+                pageColor = Color.FromRgb(pageColor.R, pageColor.G, pageColor.B);
+            view.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, pageColor.R, pageColor.G, pageColor.B);
             tab.View = view;
             BrowserHost.Children.Add(view);
 
@@ -350,7 +359,7 @@ public partial class MainWindow : Window
                 return;
 
             ConfigureWebView(tab, view.CoreWebView2);
-            await InitializeNativeProfilePrivacyAsync(view.CoreWebView2);
+            InitializeNativeProfilePrivacy(view.CoreWebView2);
             if (tab.PendingNavigation is { } pendingNavigation)
             {
                 tab.PendingNavigation = null;
@@ -372,17 +381,20 @@ public partial class MainWindow : Window
         if (_activeTab != tab)
             return;
 
-        tab.View.Visibility = Visibility.Visible;
-        StartupMessage.Visibility = Visibility.Collapsed;
+        if (tab.HasCompletedFirstNavigation)
+        {
+            tab.View.Visibility = Visibility.Visible;
+            StartupMessage.Visibility = Visibility.Collapsed;
+            tab.View.Focus();
+        }
         UpdateNavigationButtons();
-        tab.View.Focus();
 
         // The user may have signed in to an AI service in another tab.
         if (InternalPages.IsSettings(tab.Url))
             await RefreshAiAccountsAsync(tab.View.CoreWebView2);
     }
 
-    private async Task InitializeNativeProfilePrivacyAsync(CoreWebView2 core)
+    private void InitializeNativeProfilePrivacy(CoreWebView2 core)
     {
         var profile = core.Profile;
         _webViewProfile = profile;
@@ -392,21 +404,43 @@ public partial class MainWindow : Window
         profile.IsGeneralAutofillEnabled = false;
         profile.IsPasswordAutosaveEnabled = false;
 
-        if (_nativeProfilePrivacyInitialized)
+        if (_nativeProfilePrivacyInitialized || _nativeHistoryCleanupComplete)
             return;
         _nativeProfilePrivacyInitialized = true;
 
         // Chromium also keeps an internal History database beside 3rad's encrypted history.
-        // Clear only that duplicate; keep cookies, site storage and AI sign-in sessions intact.
+        // Kick off cleanup on the UI/COM apartment, but do not hold the first page behind it.
+        // Cookies, site storage and AI sign-in sessions are intentionally untouched.
+        _ = ClearNativeBrowsingHistoryAsync(profile);
+    }
+
+    private async Task ClearNativeBrowsingHistoryAsync(CoreWebView2Profile profile)
+    {
         try
         {
             await profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.BrowsingHistory);
+            _nativeHistoryCleanupComplete = true;
         }
         catch
         {
-            // Native history cleanup must not prevent the browser from opening.
+            // Native history cleanup must not prevent the browser from opening. A later tab
+            // initialization may retry if the profile was temporarily unavailable.
             _nativeProfilePrivacyInitialized = false;
         }
+    }
+
+    private void RevealTabAfterFirstDocument(BrowserTab tab)
+    {
+        if (tab.HasCompletedFirstNavigation)
+            return;
+
+        tab.HasCompletedFirstNavigation = true;
+        if (_activeTab != tab || !_tabs.Contains(tab) || tab.View is null)
+            return;
+
+        tab.View.Visibility = Visibility.Visible;
+        StartupMessage.Visibility = Visibility.Collapsed;
+        tab.View.Focus();
     }
 
     private void ConfigureWebView(BrowserTab tab, CoreWebView2 core)
@@ -579,6 +613,7 @@ public partial class MainWindow : Window
                 UpdateNavigationButtons();
         };
         core.DocumentTitleChanged += (_, _) => UpdateTitle(tab, core);
+        core.DOMContentLoaded += (_, _) => RevealTabAfterFirstDocument(tab);
         core.NavigationCompleted += (_, _) =>
         {
             UpdateTitle(tab, core);
@@ -591,6 +626,8 @@ public partial class MainWindow : Window
                 _ = RecordVisitAsync(core.Source, core.DocumentTitle);
             // Pages restored from the back/forward cache keep the theme they were left with.
             SendTheme(core);
+            // NavigationCompleted is also a fallback for error pages without DOMContentLoaded.
+            RevealTabAfterFirstDocument(tab);
         };
 
         core.ProcessFailed += (_, _) =>
