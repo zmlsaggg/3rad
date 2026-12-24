@@ -1,6 +1,7 @@
 using System.IO;
 using Android.Webkit;
 using Microsoft.Maui.Platform;
+using Microsoft.Maui.Handlers;
 
 namespace ThreeRad.Mobile;
 

@@ -52,7 +52,7 @@ internal static class MobilePrivacyPlatform
 #endif
     }
 
-    public static void Apply(WebView view, string? address)
+    public static void Apply(Microsoft.Maui.Controls.WebView view, string? address)
     {
         var settings = MobileBrowserSettings.Load();
         var javascriptEnabled = settings.IsJavaScriptEnabledFor(address);
