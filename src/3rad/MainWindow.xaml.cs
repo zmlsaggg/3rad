@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private readonly ImageGenerationService _imageGeneration = new();
     private readonly Dictionary<string, (CoreWebView2 Core, CancellationTokenSource Source)> _imageRequests = new();
     private UpdateInfo? _availableUpdate;
+    private UpdateManifest? _legacyUpdate;
     private string _updateStatus = "Обновления проверяются автоматически";
     private bool _updateBusy;
     private DateTime _lastUpdateCheckUtc;
@@ -1171,7 +1172,7 @@ public partial class MainWindow : Window
     {
         _updateStatus = status;
         _updateBusy = busy;
-        UpdateButton.Visibility = _availableUpdate is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateButton.Visibility = _availableUpdate is null && _legacyUpdate is null ? Visibility.Collapsed : Visibility.Visible;
         UpdateButton.IsEnabled = !busy;
         UpdateButton.ToolTip = status;
         SendSettingsState();
@@ -1180,16 +1181,25 @@ public partial class MainWindow : Window
     private void SetAvailableUpdate(UpdateInfo? update)
     {
         _availableUpdate = update;
+        _legacyUpdate = null;
         var version = update?.TargetFullRelease.Version.ToString();
         SetUpdateStatus(
             update is null ? "Установлена последняя версия" : $"Доступна версия {version}",
             busy: false);
     }
 
+    private void SetAvailableLegacyUpdate(UpdateManifest? manifest)
+    {
+        _availableUpdate = null;
+        _legacyUpdate = manifest;
+        SetUpdateStatus(
+            manifest is null ? "Установлена последняя версия" : $"Доступна версия {manifest.Version}",
+            busy: false);
+    }
+
     private async Task CheckForUpdatesAsync(bool force)
     {
-        // Development builds and legacy Inno installations are not Velopack-managed yet.
-        if (_updateBusy || !_updateService.IsInstalled)
+        if (_updateBusy)
             return;
 
         if (!force && DateTime.UtcNow - _lastUpdateCheckUtc < UpdateCheckInterval)
@@ -1199,8 +1209,20 @@ public partial class MainWindow : Window
         SetUpdateStatus("Проверяем обновления…", busy: true);
         try
         {
-            var update = await _updateService.CheckForUpdateAsync();
-            SetAvailableUpdate(update);
+            if (_updateService.IsInstalled)
+            {
+                var update = await _updateService.CheckForUpdateAsync();
+                SetAvailableUpdate(update);
+            }
+            else
+            {
+                // An existing Inno Setup build uses this bridge once to install the Velopack package.
+                var legacy = await _updateService.CheckLegacyUpdateAsync();
+                SetAvailableLegacyUpdate(
+                    legacy is not null && legacy.ParsedVersion > UpdateService.CurrentVersion
+                        ? legacy
+                        : null);
+            }
         }
         catch (Exception ex)
         {
@@ -1210,7 +1232,45 @@ public partial class MainWindow : Window
 
     private async Task InstallUpdateAsync()
     {
-        if (_updateBusy || _availableUpdate is not { } update)
+        if (_updateBusy)
+            return;
+
+        if (_legacyUpdate is { } legacy)
+        {
+            SetUpdateStatus($"Скачиваем переход на Velopack {legacy.Version}…", busy: true);
+            try
+            {
+                var setupPath = Path.Combine(_dataRoot, "Updates", $"3rad-Setup-{legacy.Version}.exe");
+                await _updateService.DownloadAndVerifyLegacySetupAsync(legacy, setupPath);
+                if (DialogWindow.Show(this, "Переход на Velopack готов",
+                        "Файл проверен по SHA-256. Это последнее обновление через старый установщик; Windows может один раз запросить подтверждение.",
+                        accept: "Установить", cancel: "Позже"))
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = setupPath,
+                        UseShellExecute = true,
+                        Verb = "runas"
+                    });
+                    Close();
+                    return;
+                }
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+            {
+                // The user declined the one-time migration prompt.
+            }
+            catch (Exception ex)
+            {
+                DialogWindow.Show(this, "Переход не выполнен",
+                    "Текущая версия 3rad не изменена.\n\n" + ex.Message, accept: "Понятно");
+            }
+
+            SetAvailableLegacyUpdate(legacy);
+            return;
+        }
+
+        if (_availableUpdate is not { } update)
             return;
 
         var version = update.TargetFullRelease.Version.ToString();
@@ -1263,8 +1323,9 @@ public partial class MainWindow : Window
 
     private void OpenMenu()
     {
-        MenuUpdate.Visibility = _availableUpdate is null ? Visibility.Collapsed : Visibility.Visible;
-        MenuUpdate.Content = _updateBusy ? _updateStatus : "Обновить до " + _availableUpdate?.TargetFullRelease.Version;
+        MenuUpdate.Visibility = _availableUpdate is null && _legacyUpdate is null ? Visibility.Collapsed : Visibility.Visible;
+        var version = _availableUpdate?.TargetFullRelease.Version.ToString() ?? _legacyUpdate?.Version;
+        MenuUpdate.Content = _updateBusy ? _updateStatus : "Обновить до " + version;
         MenuUpdate.IsEnabled = !_updateBusy;
         MenuTracking.IsChecked = _settings.TrackingProtectionEnabled;
         MenuMemory.IsChecked = _settings.MemorySaverEnabled;
