@@ -1140,14 +1140,26 @@ public partial class MainWindow : Window
         items = _historyStore.Search(query, limit: 500)
     }, JsonSerializerOptions.Web);
 
-    private void SendHistoryState(string? query = null)
+    private async Task SendHistoryStateAsync(string? query = null)
     {
-        var json = BuildHistoryState(query);
+        var json = await Task.Run(() => BuildHistoryState(query));
+        if (Dispatcher.HasShutdownStarted)
+            return;
+
         foreach (var tab in _tabs)
         {
             if (tab.View?.CoreWebView2 is { } core && InternalPages.IsHistory(core.Source))
                 core.PostWebMessageAsJson(json);
         }
+    }
+
+    private async Task PostHistoryStateAsync(CoreWebView2 core, string? query = null)
+    {
+        var json = await Task.Run(() => BuildHistoryState(query));
+        if (Dispatcher.HasShutdownStarted || !InternalPages.IsHistory(core.Source))
+            return;
+
+        core.PostWebMessageAsJson(json);
     }
 
     private async Task HandleHistoryMessageAsync(CoreWebView2 core, string json)
@@ -1158,15 +1170,15 @@ public partial class MainWindow : Window
         switch (type)
         {
             case "ready":
-                core.PostWebMessageAsJson(BuildHistoryState());
+                await PostHistoryStateAsync(core);
                 break;
             case "search":
                 var query = root.TryGetProperty("query", out var queryElement) ? queryElement.GetString() : null;
-                core.PostWebMessageAsJson(BuildHistoryState(query));
+                await PostHistoryStateAsync(core, query);
                 break;
             case "clear":
-                _historyStore.Clear();
-                SendHistoryState();
+                await Task.Run(() => _historyStore.Clear());
+                await SendHistoryStateAsync();
                 break;
             case "open":
                 var url = root.TryGetProperty("url", out var urlElement) ? urlElement.GetString() : null;
@@ -1174,8 +1186,6 @@ public partial class MainWindow : Window
                     NavigateTab(tab, url);
                 break;
         }
-
-        await Task.CompletedTask;
     }
 
     private async Task<string> ImportBrowserDataAsync(BrowserImportRequest request)
@@ -1221,7 +1231,7 @@ public partial class MainWindow : Window
             }
         }
 
-        SendHistoryState();
+        await SendHistoryStateAsync();
         return $"Импорт завершён. История: {imported.History.Count:N0}; cookies: {importedCookies:N0}; пароли: {imported.Passwords.Count:N0}. " +
                $"Защита App-Bound пропустила cookies: {imported.SkippedAppBoundCookies:N0}, пароли: {imported.SkippedAppBoundPasswords:N0}. " +
                $"Не удалось расшифровать или добавить: cookies {imported.SkippedUndecryptableCookies + failedCookies:N0}, пароли {imported.SkippedUndecryptablePasswords:N0}. " +
@@ -1983,8 +1993,7 @@ public partial class MainWindow : Window
 
             if (_activeTab is { } active && urls.Remove(active.Url))
                 urls.Add(active.Url);
-            urls = urls.TakeLast(40).ToList();
-            var json = JsonSerializer.Serialize(urls);
+            var snapshot = urls.TakeLast(40).ToArray();
             var version = Interlocked.Increment(ref _sessionWriteVersion);
 
             _ = Task.Run(async () =>
@@ -1995,6 +2004,7 @@ public partial class MainWindow : Window
                     if (version != Volatile.Read(ref _sessionWriteVersion))
                         return;
 
+                    var json = JsonSerializer.Serialize(snapshot);
                     var temporary = SessionPath + ".tmp";
                     await File.WriteAllTextAsync(temporary, json).ConfigureAwait(false);
                     File.Move(temporary, SessionPath, overwrite: true);
