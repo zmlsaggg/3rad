@@ -87,7 +87,11 @@ internal static class MobilePrivacyPlatform
 #if ANDROID
         WebViewHandler.Mapper.AppendToMapping("3radPrivacy", (handler, view) =>
         {
-            var native = handler.PlatformView;
+            if (handler is not WebViewHandler nativeHandler ||
+                view is not Microsoft.Maui.Controls.WebView mauiView)
+                return;
+
+            var native = nativeHandler.PlatformView;
             native.Settings.MixedContentMode = MixedContentHandling.NeverAllow;
             native.Settings.AllowFileAccess = false;
             native.Settings.AllowContentAccess = false;
@@ -101,8 +105,8 @@ internal static class MobilePrivacyPlatform
             if (MobileBrowserSettings.Load().BlockThirdPartyCookies)
                 CookieManager.Instance.SetAcceptThirdPartyCookies(native, false);
 
-            native.SetWebViewClient(new MobilePrivacyWebViewClient(handler));
-            Apply(view, view.Source is UrlWebViewSource urlSource ? urlSource.Url : null);
+            native.SetWebViewClient(new MobilePrivacyWebViewClient(nativeHandler));
+            Apply(mauiView, mauiView.Source is UrlWebViewSource urlSource ? urlSource.Url : null);
         });
 #elif IOS || MACCATALYST
         WebViewHandler.PlatformViewFactory = handler =>
