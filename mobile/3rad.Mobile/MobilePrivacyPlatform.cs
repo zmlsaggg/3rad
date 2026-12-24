@@ -14,6 +14,74 @@ namespace ThreeRad.Mobile;
 
 internal static class MobilePrivacyPlatform
 {
+#if IOS || MACCATALYST
+    private const string AppleTrackerRuleIdentifier = "3rad-known-trackers-v1";
+    private static readonly Lazy<Task<WKContentRuleList?>> AppleTrackerRules =
+        new(CompileAppleTrackerRulesAsync);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<WKWebView, AppleRuleState>
+        AppleRuleStates = new();
+
+    private sealed class AppleRuleState
+    {
+        public bool IsAttached { get; set; }
+    }
+
+    private static Task<WKContentRuleList?> CompileAppleTrackerRulesAsync()
+    {
+        var triggers = MobilePrivacyPolicy.KnownTrackerHosts
+            .Select(host => new Dictionary<string, object>
+            {
+                ["trigger"] = new Dictionary<string, object>
+                {
+                    ["url-filter"] = ".*",
+                    ["if-domain"] = new[] { host, "*." + host }
+                },
+                ["action"] = new Dictionary<string, string> { ["type"] = "block" }
+            })
+            .ToArray();
+
+        var json = System.Text.Json.JsonSerializer.Serialize(triggers);
+        var completion = new TaskCompletionSource<WKContentRuleList?>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        WKContentRuleListStore.DefaultStore.CompileContentRuleList(
+            AppleTrackerRuleIdentifier, json,
+            (ruleList, error) => completion.TrySetResult(error is null ? ruleList : null));
+        return completion.Task;
+    }
+
+    private static async Task ApplyAppleTrackerRulesAsync(WKWebView webView, bool enabled)
+    {
+        var rules = await AppleTrackerRules.Value.ConfigureAwait(false);
+        if (rules is null)
+            return;
+
+        await Microsoft.Maui.ApplicationModel.MainThread.InvokeOnMainThreadAsync(() =>
+        {
+            var state = AppleRuleStates.GetOrCreateValue(webView);
+            var controller = webView.Configuration.UserContentController;
+            if (enabled && !state.IsAttached)
+            {
+                controller.AddContentRuleList(rules);
+                state.IsAttached = true;
+            }
+            else if (!enabled && state.IsAttached)
+            {
+                controller.RemoveContentRuleList(rules);
+                state.IsAttached = false;
+            }
+        }).ConfigureAwait(false);
+    }
+#endif
+
+    public static Task PrepareAsync()
+    {
+#if IOS || MACCATALYST
+        return AppleTrackerRules.Value;
+#else
+        return Task.CompletedTask;
+#endif
+    }
+
     public static void Register()
     {
 #if ANDROID
@@ -61,7 +129,10 @@ internal static class MobilePrivacyPlatform
             native.Settings.JavaScriptEnabled = javascriptEnabled;
 #elif IOS || MACCATALYST
         if (view.Handler?.PlatformView is WKWebView native)
+        {
             native.Configuration.Preferences.JavaScriptEnabled = javascriptEnabled;
+            _ = ApplyAppleTrackerRulesAsync(native, settings.TrackingProtectionLevel != "off");
+        }
 #endif
     }
 }

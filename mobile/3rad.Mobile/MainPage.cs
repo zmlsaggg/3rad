@@ -143,6 +143,7 @@ public sealed class MainPage : ContentPage
         _restoring = true;
         try
         {
+            await MobilePrivacyPlatform.PrepareAsync();
             var urls = new List<string>();
             if (_settings.RestoreTabsOnStartup)
             {

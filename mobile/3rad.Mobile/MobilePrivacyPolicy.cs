@@ -12,6 +12,8 @@ internal static class MobilePrivacyPolicy
         "outbrain.com", "criteo.com", "adnxs.com", "amazon-adsystem.com"
     };
 
+    public static IReadOnlyCollection<string> KnownTrackerHosts => TrackerHosts;
+
     public static bool IsHttpOrHttps(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
         (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
