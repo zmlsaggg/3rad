@@ -60,14 +60,15 @@ internal sealed class TorService : IDisposable
         return ((IPEndPoint)probe.LocalEndpoint).Port;
     }
 
-    private string BuildPacContents() => $"""
-        function FindProxyForURL(url, host) {{
-          host = (host || "").toLowerCase();
-          if (host === "localhost" || host === "127.0.0.1" || host === "::1") return "DIRECT";
-          if (host.endsWith(".onion")) return "SOCKS5 127.0.0.1:{_socksPort}";
-          return "DIRECT";
-        }}
-        """;
+    private string BuildPacContents() => string.Join("\n", new[]
+    {
+        "function FindProxyForURL(url, host) {",
+        "  host = (host || \"\").toLowerCase();",
+        "  if (host === \"localhost\" || host === \"127.0.0.1\" || host === \"::1\") return \"DIRECT\";",
+        $"  if (host.endsWith(\".onion\")) return \"SOCKS5 127.0.0.1:{_socksPort}\";",
+        "  return \"DIRECT\";",
+        "}"
+    });
 
     /// <summary>Serves PAC over a loopback HTTP endpoint and never binds to a public interface.</summary>
     public Uri StartPacServer()
@@ -463,7 +464,7 @@ internal sealed class TorService : IDisposable
         try
         {
             return string.Join(Environment.NewLine,
-                ReadRecentLogText(path).Split(['\\r', '\\n'], StringSplitOptions.RemoveEmptyEntries).TakeLast(12));
+                ReadRecentLogText(path).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).TakeLast(12));
         }
         catch { return ""; }
     }
