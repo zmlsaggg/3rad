@@ -5,125 +5,146 @@
         Title="3rad" Icon="pack://application:,,,/branding/3rad-icon.png"
         Width="1400" Height="900" MinWidth="900" MinHeight="600"
         WindowStyle="None" ResizeMode="CanResize"
-        WindowStartupLocation="CenterScreen" Background="{DynamicResource WindowFallbackBackground}"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource PageBackground}"
         FontFamily="Segoe UI" Foreground="{DynamicResource AppForeground}"
         UseLayoutRounding="True">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="43" ResizeBorderThickness="6"
+        <!-- The caption area starts below the resize border: 6 + 44 = height of the tab row. -->
+        <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="6"
                             GlassFrameThickness="0" UseAeroCaptionButtons="False" />
     </shell:WindowChrome.WindowChrome>
 
-    <Grid Background="Transparent">
+    <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="43" />
-            <RowDefinition Height="47" />
+            <RowDefinition Height="50" />
+            <RowDefinition Height="60" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="{DynamicResource TabStripBackground}" Padding="8,5,0,0"
-                BorderBrush="{DynamicResource GlassBorder}" BorderThickness="0,0,0,1">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-
-                <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Auto"
-                              VerticalScrollBarVisibility="Disabled">
-                    <StackPanel x:Name="TabBar" Orientation="Horizontal" />
-                </ScrollViewer>
-
-                <Button x:Name="NewTabButton" Grid.Column="1" Width="34" Height="30"
-                        Margin="5,0,7,0" Content="+" FontSize="20" ToolTip="Новая вкладка"
-                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                        Style="{StaticResource ToolbarButton}" />
-
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top"
-                            Margin="0,-5,0,0">
-                    <Button x:Name="MinimizeButton" Width="42" Height="43" Content="−"
-                            FontSize="16" ToolTip="Свернуть"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                            Style="{StaticResource ToolbarButton}" />
-                    <Button x:Name="MaximizeButton" Width="42" Height="43" Content="□"
-                            FontSize="14" ToolTip="Развернуть"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                            Style="{StaticResource ToolbarButton}" />
-                    <Button x:Name="CloseButton" Width="46" Height="43" Content="×"
-                            FontSize="18" ToolTip="Закрыть"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                            Style="{StaticResource WindowCloseButton}" />
+        <Border Grid.Row="0" Background="{DynamicResource TabStripBackground}" Padding="10,6">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0">
+                    <Button x:Name="MinimizeButton" Content="&#xE921;" ToolTip="Свернуть"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource WindowButton}" />
+                    <Button x:Name="MaximizeButton" shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                            Style="{StaticResource WindowButton}" />
+                    <Button x:Name="CloseButton" Content="&#xE8BB;" ToolTip="Закрыть"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Button.Resources>
+                            <SolidColorBrush x:Key="HoverBackground" Color="#D9363E" />
+                            <SolidColorBrush x:Key="PressedBackground" Color="#B3262D" />
+                        </Button.Resources>
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource WindowButton}">
+                                <Style.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter Property="Foreground" Value="White" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                 </StackPanel>
-            </Grid>
+
+                <!-- As wide as the tabs, and scrollable once they no longer fit. -->
+                <DockPanel HorizontalAlignment="Left">
+                    <Button x:Name="NewTabButton" DockPanel.Dock="Right" Width="38" Height="38" FontSize="13"
+                            Content="&#xE710;" ToolTip="Новая вкладка (Ctrl+T)"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                            Style="{StaticResource ToolbarButton}" />
+                    <ScrollViewer x:Name="TabScroller" HorizontalScrollBarVisibility="Hidden"
+                                  VerticalScrollBarVisibility="Disabled" Focusable="False">
+                        <StackPanel x:Name="TabBar" Orientation="Horizontal" />
+                    </ScrollViewer>
+                </DockPanel>
+            </DockPanel>
         </Border>
 
-        <Grid Grid.Row="1" Background="{DynamicResource ToolbarBackground}" Margin="0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
+        <Border Grid.Row="1" Background="{DynamicResource ToolbarBackground}" Padding="10,8,10,7"
+                BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="0,0,0,1">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                    <Button x:Name="BackButton" Content="&#xE72B;" ToolTip="Назад (Alt+←)" IsEnabled="False"
+                            Style="{StaticResource ToolbarButton}" />
+                    <Button x:Name="ForwardButton" Content="&#xE72A;" ToolTip="Вперёд (Alt+→)" IsEnabled="False"
+                            Style="{StaticResource ToolbarButton}" />
+                    <Button x:Name="ReloadButton" Content="&#xE72C;" ToolTip="Обновить (F5)"
+                            Style="{StaticResource ToolbarButton}" />
+                </StackPanel>
 
-            <Button x:Name="BackButton" Grid.Column="0" Content="←" ToolTip="Назад"
-                    Style="{StaticResource ToolbarButton}" Margin="5,4,1,4" />
-            <Button x:Name="ForwardButton" Grid.Column="1" Content="→" ToolTip="Вперёд"
-                    Style="{StaticResource ToolbarButton}" Margin="1,4" />
-            <Button x:Name="ReloadButton" Grid.Column="2" Content="↻" ToolTip="Обновить"
-                    Style="{StaticResource ToolbarButton}" Margin="1,4,5,4" />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="UpdateButton" Content="&#xE74A;" Visibility="Collapsed"
+                            Style="{StaticResource ToolbarButton}" />
+                    <Button x:Name="ShieldButton" Content="&#xEA18;" Style="{StaticResource ToolbarButton}" />
+                    <Button x:Name="DownloadsButton" Content="&#xE896;" ToolTip="Загрузки"
+                            Style="{StaticResource ToolbarButton}" />
+                    <Button x:Name="MenuButton" Content="&#xE712;" ToolTip="Меню"
+                            Style="{StaticResource ToolbarButton}" />
+                </StackPanel>
 
-            <Border Grid.Column="3" Background="{DynamicResource AddressBackground}" CornerRadius="15"
-                    Margin="2,5,8,5" BorderBrush="{DynamicResource AddressBorder}" BorderThickness="1">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="14" ShadowDepth="1" Opacity="0.07"/>
-                </Border.Effect>
-                <DockPanel LastChildFill="True">
-                    <TextBlock Text="⌕" FontSize="20" Foreground="{DynamicResource MutedForeground}"
-                               VerticalAlignment="Center" Margin="12,0,5,0" />
-                    <Grid>
-                        <TextBlock Text="Введите запрос или адрес" FontSize="14"
-                                   Foreground="{DynamicResource MutedForeground}"
-                                   VerticalAlignment="Center" Margin="4,0,10,0"
-                                   IsHitTestVisible="False">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Text, ElementName=AddressBox}" Value="">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                        <TextBox x:Name="AddressBox" BorderThickness="0" Background="Transparent"
-                                 Foreground="{DynamicResource AppForeground}"
-                                 CaretBrush="{DynamicResource AppForeground}"
-                                 VerticalContentAlignment="Center" FontSize="14" Padding="2,0,10,0"
-                                 ToolTip="Введите адрес или поисковый запрос" />
-                    </Grid>
-                </DockPanel>
-            </Border>
+                <Border Background="{DynamicResource AddressBackground}" CornerRadius="22" Margin="10,0"
+                        BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1">
+                    <DockPanel>
+                        <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="15"
+                                   Foreground="{DynamicResource MutedForeground}" VerticalAlignment="Center"
+                                   Margin="18,0,8,0" />
+                        <Grid>
+                            <TextBlock Text="Введите запрос или адрес" FontSize="15" VerticalAlignment="Center"
+                                       Margin="4,0,16,0" IsHitTestVisible="False"
+                                       Foreground="{DynamicResource MutedForeground}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=AddressBox}" Value="">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBox x:Name="AddressBox" BorderThickness="0" Background="Transparent"
+                                     Foreground="{DynamicResource AppForeground}" CaretBrush="{DynamicResource AppForeground}"
+                                     VerticalContentAlignment="Center" FontSize="15" Padding="2,0,16,0" />
+                        </Grid>
+                    </DockPanel>
+                </Border>
+            </DockPanel>
+        </Border>
 
-            <Button x:Name="ShieldButton" Grid.Column="4" Content="🛡" ToolTip="Защита от трекеров"
-                    Style="{StaticResource ToolbarButton}" Margin="0,4,2,4" />
-            <Button x:Name="DownloadsButton" Grid.Column="5" Content="↓" ToolTip="Загрузки"
-                    Style="{StaticResource ToolbarButton}" Margin="2,4" />
-            <Button x:Name="UpdateButton" Grid.Column="6" Content="↑" ToolTip="Проверить обновления"
-                    Visibility="Collapsed" Style="{StaticResource ToolbarButton}" Margin="2,4" />
-            <Button x:Name="MenuButton" Grid.Column="7" Content="⚙" ToolTip="Настройки и меню"
-                    Style="{StaticResource ToolbarButton}" Margin="2,4,8,4" />
+        <Grid x:Name="BrowserHost" Grid.Row="2">
+            <TextBlock x:Name="StartupMessage" Text="3rad запускается…" TextWrapping="Wrap" MaxWidth="640"
+                       TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Foreground="{DynamicResource MutedForeground}" FontSize="16" />
         </Grid>
 
-        <Grid Grid.Row="2" x:Name="BrowserHost" Background="{DynamicResource WindowFallbackBackground}"
-              ClipToBounds="True">
-            <TextBlock x:Name="StartupMessage" Text="3rad запускается…"
-                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Foreground="{DynamicResource MutedForeground}" FontSize="15" />
-        </Grid>
+        <!-- The transparent margin leaves room for the shadow; PlaceMenu compensates for it. -->
+        <Popup x:Name="AppMenu" PlacementTarget="{Binding ElementName=MenuButton}" Placement="Custom"
+               StaysOpen="False" AllowsTransparency="True">
+            <Grid x:Name="MenuPanel" Width="388" Focusable="True" FocusVisualStyle="{x:Null}"
+                  KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="MenuOffset" />
+                </Grid.RenderTransform>
+                <Border Margin="24" CornerRadius="26" Background="{DynamicResource PopupBackground}"
+                        BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Opacity="0.3" />
+                    </Border.Effect>
+                </Border>
+                <StackPanel Margin="35">
+                    <Button x:Name="MenuUpdate" Tag="&#xE74A;" Margin="0,0,0,8" Style="{StaticResource MenuItemButton}"
+                            Background="{DynamicResource ActionBrush}" Foreground="{DynamicResource OnActionBrush}" />
+                    <Button x:Name="MenuNewTab" Tag="&#xE710;" Content="Новая вкладка" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuDownloads" Tag="&#xE896;" Content="Загрузки" Style="{StaticResource MenuItemButton}" />
+                    <Border Height="1" Margin="16,8" Background="{DynamicResource StrokeBrush}" />
+                    <CheckBox x:Name="MenuTracking" Tag="&#xEA18;" Content="Защита от отслеживания" Style="{StaticResource MenuSwitch}" />
+                    <CheckBox x:Name="MenuMemory" Tag="&#xE945;" Content="Экономия памяти" Style="{StaticResource MenuSwitch}" />
+                    <Border Height="1" Margin="16,8" Background="{DynamicResource StrokeBrush}" />
+                    <Button x:Name="MenuThemes" Tag="&#xE790;" Content="Оформление" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuSettings" Tag="&#xE713;" Content="Настройки" Style="{StaticResource MenuItemButton}" />
+                </StackPanel>
+            </Grid>
+        </Popup>
     </Grid>
 </Window>

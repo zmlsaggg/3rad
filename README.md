@@ -4,7 +4,7 @@ A lightweight Chromium-based desktop browser for Windows, built with WPF and Mic
 
 ## Why this stack
 
-3rad uses the WebView2 Evergreen Runtime already shared with Microsoft Edge instead of shipping a second Chromium browser or an Electron runtime. The native shell stays small; Chromium handles page rendering and site isolation. DuckDuckGo is the default search engine; Brave Search can be selected in Settings.
+3rad uses the WebView2 Evergreen Runtime already shared with Microsoft Edge instead of shipping a second Chromium browser or an Electron runtime. The native shell stays small; Chromium handles page rendering and site isolation. DuckDuckGo is the default search engine; Google, Yandex, Bing and Brave can be selected in Settings.
 
 ## Included protection
 
@@ -16,11 +16,9 @@ A lightweight Chromium-based desktop browser for Windows, built with WPF and Mic
 ## Memory strategy
 
 - WebViews are created lazily when a tab is first selected.
-- By default, inactive tabs are disposed after 120 seconds. Their last URL and title are retained and restored when the tab is reopened. The timeout and this behavior can be changed in Settings.
+- By default, inactive tabs are suspended after 120 seconds: scripts and timers stop, and Windows can reclaim the renderer's memory. The page and its Back/Forward history are kept, and tabs playing audio are left alone. The timeout and this behavior can be changed in Settings.
 - All tabs share one WebView2 environment and profile.
 - No Electron, Node.js runtime, bundled Chromium, or always-running adblock process.
-
-The memory saver trades page state (for example, an unsent form) for lower memory use when a tab is evicted. Turn it off from the browser menu if that trade-off is not desirable.
 
 ## Build
 
@@ -45,17 +43,19 @@ For automatic Release publishing, enable **Settings → Actions → General → 
 
 ## Visual design
 
-The native shell uses a compact custom title bar with tabs and window controls integrated into one row, plus the Windows 11 DWM Mica backdrop for the main window and transient Acrylic for settings and theme dialogs on Windows 11 22H2 or newer. Older Windows versions use an opaque theme fallback. The tab strip, toolbar, address field and settings cards use subdued translucent surfaces, soft borders and neutral accent colors. No always-running blur process or third-party visual framework is used.
+The window, its menu and the built-in pages share one matte finish: the theme color plus a fine noise texture (`web/noise.png`). `MatteBrush` bakes the noise into opaque brushes once per theme change, so there is no blur process or per-frame effect. Icons come from Segoe Fluent Icons, with Segoe MDL2 Assets as the Windows 10 fallback.
+
+`web/base.css` holds the colors of the public search page. Inside the browser, `PagePalette` replaces them with colors derived from the active theme and corrects small text to at least 4.5:1 contrast.
 
 ## Start page and 3rad Search
 
-New tabs open a locally rendered 3rad page using the browser's bundled logo. The page takes its colors from the active browser theme, light or dark, and restyles open tabs in place when the theme changes; small text and links are adjusted to at least 4.5:1 contrast. Search queries from this page or the address bar are handled in the native C# layer with asynchronous HTTP requests directly from the user's device; there is no 3rad search server, API key, or separate search process.
+`web/index.html` is both the browser's start page and the public search page at <https://zmlsaggg.github.io/3rad/>. A query opens the full results of a real search engine: the public page uses DuckDuckGo, the browser uses the engine chosen in Settings. The address bar searches the same way. 3rad runs no search server and needs no API key; DuckDuckGo results take the page colors through its documented URL parameters, with its branding and ads left in place.
 
-The in-page results combine DuckDuckGo Instant Answers (when available) and Russian Wikipedia article matches. The full web index is not exposed by the free DuckDuckGo Instant Answer API, so the **Весь интернет** button opens the selected full-search provider (DuckDuckGo or Brave Search) instead of pretending that the limited instant-answer response is a complete web SERP. The interface displays source attribution and links for returned material.
+`https://zmlsaggg.github.io/3rad/?q=...` goes straight to the results, so the page can be added to other browsers as a search engine with the address `https://zmlsaggg.github.io/3rad/?q=%s`.
 
-Requests are sent only after the user submits a query. DuckDuckGo and Wikipedia lookups run concurrently with a 6-second timeout; a new query or navigation cancels obsolete work. Provider failures or rate limits leave the browser usable and the full-web-search button available. This avoids blocking the browser UI, but cannot eliminate network latency or guarantee that third-party providers will always respond.
+`.github/workflows/pages.yml` publishes the `web` folder on pushes to `main` that change it.
 
-DuckDuckGo's Instant Answer API is documented as a limited answers API, not a full search-results API. Its published usage requirements include attribution, a descriptive `t` parameter, and non-commercial use unless DuckDuckGo grants written approval. See [DuckDuckGo Instant Answer API requirements](https://duckduckgo.com/api). Wikipedia requests use the [MediaWiki Action API](https://www.mediawiki.org/wiki/API:Search) and a descriptive User-Agent; Wikimedia applies rate limits, so the built-in results are best-effort rather than unlimited.
+Inside the browser the start and settings pages are answered from app resources under the reserved address `https://0.0.0.1/`. No request leaves the device, and the pages behave like any other in the Back/Forward history. Only the settings page can send messages to the app.
 
 ## In-app updates
 
@@ -67,9 +67,9 @@ Because the current installer targets `Program Files`, Windows may request UAC a
 
 ## Appearance and themes
 
-The built-in **Theme Store** contains nine local themes: Classic, Aurora, Cyberpunk, Deep Ocean, Sakura, Mint Condition, Sunset Drive, Lavender Dream, and Terminal Green. Themes preview the tab strip, toolbar, address field, surfaces, and accent colors before applying. No theme downloads, background services, or extra browser processes are needed.
+Nine local themes are built in: Classic, Aurora, Cyberpunk, Deep Ocean, Sakura, Mint Condition, Sunset Drive, Lavender Dream, and Terminal Green. Open the browser menu → **Оформление** and pick one; it applies at once to the window and all open built-in pages.
 
-Open the gear menu → **Магазин тем…**, or use Settings → Appearance. Theme choice and the micro-animation preference are stored in the encrypted app settings. Optional micro-animations run only on interaction (button hover, theme-card hover, and new-tab appearance); there are no looping or always-on effects.
+Theme choice and the animation preference are stored in the encrypted app settings. Animations run only when a tab or the menu opens; there are no looping effects.
 
 ## Security and cryptography
 
@@ -81,7 +81,7 @@ Open the gear menu → **Магазин тем…**, or use Settings → Appeara
 
 ## Settings
 
-Open the gear menu or press **Ctrl+,** to choose DuckDuckGo / Brave Search, select a theme from the built-in Theme Store, toggle micro-animations, enable or disable strict tracker protection, and configure the memory saver. The default toolbar no longer displays prefilled Google / YouTube / GitHub / Reddit bookmarks.
+Open the browser menu → **Настройки**, press **Ctrl+,** or type `3rad://settings`. Settings are a full page in a tab, and every change is saved immediately: search engine, theme, animations, tracker protection, HTTPS-only mode, memory saver, file checksums and updates.
 
 ## Shortcuts
 

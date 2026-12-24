@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">
+  <ShortName>3rad</ShortName>
+  <Description>Поиск 3rad</Description>
+  <InputEncoding>UTF-8</InputEncoding>
+  <Image width="512" height="512" type="image/png">https://zmlsaggg.github.io/3rad/logo.png</Image>
+  <Url type="text/html" method="get" template="https://zmlsaggg.github.io/3rad/?q={searchTerms}"/>
+</OpenSearchDescription>
