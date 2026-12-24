@@ -59,6 +59,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _memoryTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer _updateCheckTimer = new() { Interval = UpdateCheckInterval };
     private CoreWebView2Environment? _environment;
+    private readonly Task<CoreWebView2Environment> _environmentTask;
     private BrowserTab? _activeTab;
     private readonly HashSet<string> _signedInAiServices = new();
     private bool _pageAskedToClose;
@@ -142,6 +143,9 @@ public partial class MainWindow : Window
         UpdateWindowControls();
         InitializeMenu();
         InitializeAi();
+        // Begin WebView2/Chromium startup while the WPF window and controls are still being built.
+        // OnLoaded can then use the ready environment instead of starting the browser cold.
+        _environmentTask = StartBrowserEnvironmentAsync();
 
         _memoryTimer.Tick += async (_, _) => await SuspendInactiveTabsAsync();
         _memoryTimer.Start();
@@ -187,12 +191,13 @@ public partial class MainWindow : Window
         WindowFrame.Apply(this, Theme.IsDark);
     }
 
-    private async void OnLoaded(object sender, RoutedEventArgs e)
+    private Task<CoreWebView2Environment> StartBrowserEnvironmentAsync()
     {
         try
         {
             Directory.CreateDirectory(_dataRoot);
             Directory.CreateDirectory(DownloadsPath);
+            Directory.CreateDirectory(ProfilePath);
             var pacUrl = _torService.StartPacServer().AbsoluteUri;
             var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
             {
@@ -200,21 +205,32 @@ public partial class MainWindow : Window
                 EnableTrackingPrevention = true,
                 Language = "ru-RU",
                 // Only .onion requests use the local SOCKS5 proxy; regular browsing stays direct.
-                // Keep legacy TLS 1.0/1.1 disabled while allowing TLS 1.2 and 1.3.
+                // Keep legacy TLS 1.0/1.1 disabled while allowing TLS 1.2 and TLS 1.3.
                 AdditionalBrowserArguments = $"--ssl-version-min=tls1.2 --proxy-pac-url=\"{pacUrl}\""
             };
-
-            // Start the Chromium environment before the non-critical startup work below. This lets
-            // profile/process initialization overlap with loading the download list and update checks.
-            var environmentTask = CoreWebView2Environment.CreateAsync(
+            return CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
                 userDataFolder: ProfilePath,
                 options: options);
+        }
+        catch (Exception ex)
+        {
+            // Keep startup errors in the normal in-window WebView2 error message.
+            return Task.FromException<CoreWebView2Environment>(ex);
+        }
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(_dataRoot);
+            Directory.CreateDirectory(DownloadsPath);
             if (!_isPrivateBrowsing)
                 LoadDownloadHistory();
             _ = _adultSiteFilter.RefreshAsync();
             _ = CheckForUpdatesAsync(force: true);
-            _environment = await environmentTask;
+            _environment = await _environmentTask;
 
             if (_pendingStartupNavigation is { } pendingNavigation)
             {
