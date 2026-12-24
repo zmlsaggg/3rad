@@ -131,7 +131,8 @@ internal sealed class TorService : IDisposable
             };
             _process = Process.Start(start) ?? throw new InvalidOperationException("Windows не запустил tor.exe.");
 
-            var deadline = DateTime.UtcNow.AddSeconds(70);
+            var deadline = DateTime.UtcNow.AddMinutes(5);
+            var socksReady = false;
             while (DateTime.UtcNow < deadline)
             {
                 token.ThrowIfCancellationRequested();
@@ -143,20 +144,35 @@ internal sealed class TorService : IDisposable
                         (log.Length > 0 ? Environment.NewLine + log : ""));
                 }
 
-                if (await IsSocksReadyAsync(token))
+                if (!socksReady)
                 {
-                    _status = "Tor запущен · SOCKS5 127.0.0.1:9151";
+                    socksReady = await IsSocksReadyAsync(token);
+                    if (socksReady)
+                    {
+                        _status = "Tor SOCKS5 запущен · устанавливаем соединение с сетью…";
+                        progress?.Report(_status);
+                    }
+                }
+
+                // A listening SOCKS port alone does not mean Tor has finished bootstrapping.
+                // Wait for the daemon's explicit 100% bootstrap notice before opening onion pages.
+                if (socksReady && IsBootstrapped(logPath))
+                {
+                    _status = "Tor подключён · SOCKS5 127.0.0.1:9151";
                     progress?.Report(_status);
                     return;
                 }
 
-                await Task.Delay(350, token);
+                await Task.Delay(500, token);
             }
 
             var tail = ReadLogTail(logPath);
             StopCore();
-            _status = "Tor не открыл SOCKS5-порт";
-            throw new TimeoutException("Tor не открыл локальный SOCKS5-порт за 70 секунд." +
+            _status = socksReady ? "Tor не подключился к сети" : "Tor не открыл SOCKS5-порт";
+            var timeoutMessage = socksReady
+                ? "Tor не завершил подключение к сети за 5 минут."
+                : "Tor не открыл локальный SOCKS5-порт за 5 минут.";
+            throw new TimeoutException(timeoutMessage +
                 (tail.Length > 0 ? Environment.NewLine + tail : ""));
         }
         finally { _gate.Release(); }
@@ -274,6 +290,17 @@ internal sealed class TorService : IDisposable
         catch (SocketException) { return false; }
         catch (OperationCanceledException) { throw; }
         catch { return false; }
+    }
+
+    private static bool IsBootstrapped(string logPath)
+    {
+        try
+        {
+            return File.Exists(logPath) &&
+                   File.ReadAllText(logPath).Contains("Bootstrapped 100%", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     private static string Quote(string value) =>
