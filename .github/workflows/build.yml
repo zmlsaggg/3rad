@@ -37,47 +37,17 @@ jobs:
       - name: Restore
         run: dotnet restore ./src/3rad/3rad.csproj
 
-      - name: Publish win-x64
-        run: dotnet publish ./src/3rad/3rad.csproj -c Release -r win-x64 --self-contained false -p:Version=0.1.${{ github.run_number }} -o ./artifacts/3rad
-
-      - name: Download runtime installers
+      - name: Build Velopack packages
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path ./artifacts/3rad/runtime | Out-Null
-          Invoke-WebRequest -Uri "https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.16/windowsdesktop-runtime-10.0.16-win-x64.exe" -OutFile "./artifacts/3rad/runtime/windowsdesktop-runtime-10.0.16-win-x64.exe"
-          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "./artifacts/3rad/runtime/MicrosoftEdgeWebView2Setup.exe"
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: ./scripts/Build-Velopack.ps1 -Version "0.1.${{ github.run_number }}"
 
-      - name: Install Inno Setup
-        shell: pwsh
-        run: choco install innosetup --no-progress -y
-
-      - name: Build single-file Windows installer
-        shell: pwsh
-        run: |
-          $iscc = (Get-ChildItem "C:\Program Files (x86)\Inno Setup *\ISCC.exe" -ErrorAction Stop | Select-Object -First 1).FullName
-          if (-not $iscc) { throw "Inno Setup compiler (ISCC.exe) was not found." }
-          & $iscc "/DAppVersion=0.1.$env:GITHUB_RUN_NUMBER" "./setup/3rad.iss"
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
-          $installer = "./artifacts/3rad-Setup.exe"
-          if (-not (Test-Path $installer)) { throw "Installer was not created: $installer" }
-          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
-          "$hash  3rad-Setup.exe" | Out-File -FilePath "./artifacts/3rad-Setup.exe.sha256" -Encoding ascii
-          $version = "0.1.$env:GITHUB_RUN_NUMBER"
-          $manifest = [ordered]@{
-            version = $version
-            tag = "v$version"
-            sha256 = $hash
-          } | ConvertTo-Json -Compress
-          Set-Content -Path "./artifacts/3rad-update.json" -Value $manifest -Encoding utf8NoBOM
-
-      - name: Upload installer artifact
+      - name: Upload Velopack artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: 3rad-setup-win-x64
-          path: |
-            ./artifacts/3rad-Setup.exe
-            ./artifacts/3rad-Setup.exe.sha256
-            ./artifacts/3rad-update.json
+          name: 3rad-velopack-win-x64
+          path: ./artifacts/velopack/*
           if-no-files-found: error
           retention-days: 14
 
@@ -111,6 +81,4 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            ./artifacts/3rad-Setup.exe
-            ./artifacts/3rad-Setup.exe.sha256
-            ./artifacts/3rad-update.json
+            ./artifacts/velopack/*
