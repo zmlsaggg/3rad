@@ -42,15 +42,22 @@ internal static class EncryptedJsonStore
                 {
                     CryptographicOperations.ZeroMemory(encryptedBytes);
                 }
+                T value;
                 try
                 {
-                    return JsonSerializer.Deserialize<T>(plaintext, JsonOptions)
-                           ?? throw new InvalidDataException("Encrypted settings contain an empty document.");
+                    value = JsonSerializer.Deserialize<T>(plaintext, JsonOptions)
+                            ?? throw new InvalidDataException("Encrypted settings contain an empty document.");
                 }
                 finally
                 {
                     CryptographicOperations.ZeroMemory(plaintext);
                 }
+
+                // If a previous process stopped after writing the encrypted replacement,
+                // remove any stale plaintext predecessor now that the encrypted copy is verified.
+                if (File.Exists(legacyPath))
+                    SecureDeletePlaintextFile(legacyPath);
+                return value;
             }
             catch (Exception ex) when (ex is CryptographicException or JsonException or FormatException or InvalidDataException)
             {
