@@ -22,6 +22,7 @@
   <ItemGroup>
     <Resource Include="branding\3rad-icon.png" />
     <Resource Include="branding\3rad-logo-full.png" />
+    <Resource Include="branding\3rad-home-logo.png" />
     <Resource Include="Pages\settings.html" />
     <Resource Include="Pages\extensions.html" />
     <Resource Include="Pages\downloads.html" />

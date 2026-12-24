@@ -39,6 +39,10 @@ public partial class MainWindow : Window
     private readonly string _dataRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "3rad");
     private readonly TorService _torService;
+    private readonly AdultSiteFilter _adultSiteFilter;
+    private readonly bool _isPrivateBrowsing;
+    private readonly string? _privateProfilePath;
+    private readonly HashSet<(CoreWebView2 Core, string Url)> _adultAllowedNavigations = new();
     private readonly Dictionary<CoreWebView2, string> _torPendingNavigations = new();
     private readonly HashSet<CoreWebView2> _torStartingViews = new();
     private readonly HashSet<(CoreWebView2 Core, string Url)> _torAllowedNavigations = new();
@@ -59,7 +63,7 @@ public partial class MainWindow : Window
     private string? _pendingStartupNavigation;
 
     private string SettingsPath => Path.Combine(_dataRoot, "settings.json");
-    private string ProfilePath => Path.Combine(_dataRoot, "Profile");
+    private string ProfilePath => _privateProfilePath ?? Path.Combine(_dataRoot, "Profile");
     private string DownloadsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
     private string DownloadsHistoryPath => Path.Combine(_dataRoot, "downloads.json");
@@ -67,14 +71,20 @@ public partial class MainWindow : Window
 
     private BrowserTheme Theme => ThemeCatalog.Get(_settings.ThemeId);
 
-    public MainWindow()
+    public MainWindow(bool privateBrowsing = false, string? privateStartUrl = null)
     {
+        _isPrivateBrowsing = privateBrowsing;
+        _privateProfilePath = privateBrowsing
+            ? Path.Combine(Path.GetTempPath(), "3rad-private-" + Guid.NewGuid().ToString("N"))
+            : null;
+        _pendingStartupNavigation = privateBrowsing ? privateStartUrl : null;
         InitializeComponent();
         // On small or strongly scaled screens the default size would push the toolbar off screen.
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         _settings = BrowserSettings.Load(SettingsPath);
         _torService = new TorService(_dataRoot);
+        _adultSiteFilter = new AdultSiteFilter(_dataRoot);
         _historyStore = new BrowserHistoryStore(Path.Combine(_dataRoot, "history.db"));
         _passwordVault = new PasswordVault(Path.Combine(_dataRoot, "passwords.json"));
         _extensions = new ExtensionManager(
@@ -85,11 +95,14 @@ public partial class MainWindow : Window
 
         Loaded += OnLoaded;
         Closing += OnClosing;
-        Closed += (_, _) =>
+        Closed += async (_, _) =>
         {
             _memoryTimer.Stop();
             _updateCheckTimer.Stop();
-            _torService.Dispose();
+            if (!_isPrivateBrowsing)
+                _torService.Dispose();
+            else
+                await CleanupPrivateProfileAsync();
         };
         PreviewKeyDown += OnPreviewKeyDown;
 
@@ -165,12 +178,14 @@ public partial class MainWindow : Window
         {
             Directory.CreateDirectory(_dataRoot);
             Directory.CreateDirectory(DownloadsPath);
-            LoadDownloadHistory();
+            if (!_isPrivateBrowsing)
+                LoadDownloadHistory();
+            _ = _adultSiteFilter.RefreshAsync();
             var pacUrl = _torService.StartPacServer().AbsoluteUri;
 
             var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
             {
-                AreBrowserExtensionsEnabled = true,
+                AreBrowserExtensionsEnabled = !_isPrivateBrowsing,
                 EnableTrackingPrevention = true,
                 Language = "ru-RU",
                 // Only .onion requests use the local SOCKS5 proxy; regular browsing stays direct.
@@ -193,8 +208,12 @@ public partial class MainWindow : Window
                 var startupTabs = _settings.RestoreTabsOnStartup ? LoadSession() : [];
                 if (startupTabs.Count == 0)
                     startupTabs.Add(InternalPages.StartUrl);
+                // Restore tab headers immediately, but initialize only the selected WebView2.
+                // Creating every renderer during startup needlessly serializes cold-start work.
                 foreach (var startupTab in startupTabs)
-                    await CreateTabAsync(startupTab);
+                    await CreateTabAsync(startupTab, activate: false);
+                if (_tabs.LastOrDefault() is { } lastTab)
+                    await ActivateTabAsync(lastTab);
             }
             _ = CheckForUpdatesAsync(force: true);
             _updateCheckTimer.Start();
@@ -209,7 +228,7 @@ public partial class MainWindow : Window
 
     // ---- Tabs ----
 
-    private async Task CreateTabAsync(string url, Action<CoreWebView2>? attachToOpener = null)
+    private async Task CreateTabAsync(string url, Action<CoreWebView2>? attachToOpener = null, bool activate = true)
     {
         if (_environment is null)
             return;
@@ -258,7 +277,8 @@ public partial class MainWindow : Window
         TabBar.Children.Insert(insertAt, header);
         UpdateHeader(tab);
         Motion.Enter(header, offset: 5);
-        await ActivateTabAsync(tab);
+        if (activate)
+            await ActivateTabAsync(tab);
     }
 
     private async Task ActivateTabAsync(BrowserTab tab)
@@ -488,11 +508,9 @@ public partial class MainWindow : Window
             if (BrowserHistoryStore.IsWebUrl(core.Source) || InternalPages.IsInternal(core.Source))
                 SaveSession();
             // Store only real web addresses, never internal app pages or data URLs.
-            if (BrowserHistoryStore.IsWebUrl(core.Source) && !InternalPages.IsInternal(core.Source))
-            {
-                _historyStore.RecordVisit(core.Source, core.DocumentTitle);
-                SendHistoryState();
-            }
+            if (!_isPrivateBrowsing && BrowserHistoryStore.IsWebUrl(core.Source) &&
+                !InternalPages.IsInternal(core.Source) && !_adultSiteFilter.IsAdultUrl(core.Source))
+                _ = RecordVisitAsync(core.Source, core.DocumentTitle);
             // Pages restored from the back/forward cache keep the theme they were left with.
             SendTheme(core);
         };
@@ -505,7 +523,7 @@ public partial class MainWindow : Window
 
         tab.View!.GotFocus += (_, _) => SoftMenu.CloseOpen();
 
-        if (!_extensionsStarted)
+        if (!_extensionsStarted && !_isPrivateBrowsing)
         {
             _extensionsStarted = true;
             _ = StartExtensionsAsync(core.Profile);
@@ -517,6 +535,16 @@ public partial class MainWindow : Window
     {
         core.NavigationStarting += (_, args) =>
         {
+            if (_adultAllowedNavigations.Remove((core, args.Uri)))
+                return;
+
+            if (!_isPrivateBrowsing && args.IsUserInitiated && _adultSiteFilter.IsAdultUrl(args.Uri))
+            {
+                args.Cancel = true;
+                Dispatcher.BeginInvoke(() => AskToOpenAdultSitePrivately(tab, core, args.Uri));
+                return;
+            }
+
             if (!_settings.HttpsOnlyEnabled || GetSecureUrl(args.Uri) is not { } secureUrl)
                 return;
 
@@ -652,7 +680,9 @@ public partial class MainWindow : Window
         tab.Header.ToolTip = tab.Title;
     }
 
-    private void UpdateWindowTitle() => Title = "3rad — " + _activeTab?.Title;
+    private void UpdateWindowTitle() => Title = _isPrivateBrowsing
+        ? "3rad — Инкогнито — " + _activeTab?.Title
+        : "3rad — " + _activeTab?.Title;
 
     // ---- Navigation ----
 
@@ -729,6 +759,92 @@ public partial class MainWindow : Window
         if (uri.IsDefaultPort)
             builder.Port = -1;
         return builder.Uri.AbsoluteUri;
+    }
+
+
+    private void AskToOpenAdultSitePrivately(BrowserTab tab, CoreWebView2 core, string url)
+    {
+        if (!_tabs.Contains(tab))
+            return;
+
+        var choice = MessageBox.Show(this,
+            "3rad распознал домен из списка сайтов для взрослых. Открыть его в отдельном приватном окне?\n\n" +
+            "Да — открыть в инкогнито. Нет — продолжить в обычном окне. Отмена — не открывать.",
+            "Фильтр сайтов 18+", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
+
+        if (choice == MessageBoxResult.Yes)
+        {
+            var privateWindow = new MainWindow(privateBrowsing: true, privateStartUrl: url);
+            privateWindow.Show();
+            privateWindow.Activate();
+        }
+        else if (choice == MessageBoxResult.No)
+        {
+            _adultAllowedNavigations.Add((core, url));
+            core.Navigate(url);
+        }
+    }
+
+    private async Task RecordVisitAsync(string url, string title)
+    {
+        try
+        {
+            await Task.Run(() => _historyStore.RecordVisit(url, title));
+            if (Dispatcher.HasShutdownStarted)
+                return;
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                SendHistoryState();
+                foreach (var tab in _tabs)
+                    if (tab.View?.CoreWebView2 is { } core && InternalPages.IsStart(core.Source))
+                        SendTopSites(core);
+            });
+        }
+        catch
+        {
+            // History is best-effort; slow or locked storage must not delay page navigation.
+        }
+    }
+
+    private void SendTopSites(CoreWebView2 core)
+    {
+        if (!InternalPages.IsStart(core.Source))
+            return;
+
+        var sites = _isPrivateBrowsing
+            ? []
+            : _historyStore.GetTopSites(12, _adultSiteFilter.IsAdultUrl);
+
+        core.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        {
+            type = "topSites",
+            items = sites
+        }, JsonSerializerOptions.Web));
+    }
+
+    private async Task CleanupPrivateProfileAsync()
+    {
+        if (_privateProfilePath is null)
+            return;
+
+        foreach (var tab in _tabs)
+        {
+            try { tab.View?.Dispose(); } catch { }
+        }
+
+        // WebView2 releases the profile directory after its controllers shut down.
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(_privateProfilePath))
+                    Directory.Delete(_privateProfilePath, recursive: true);
+                return;
+            }
+            catch (IOException) { await Task.Delay(300); }
+            catch (UnauthorizedAccessException) { await Task.Delay(300); }
+        }
     }
 
     private static void NavigateBack(CoreWebView2? core)
@@ -1078,6 +1194,12 @@ public partial class MainWindow : Window
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
         {
             DialogWindow.Show(this, "Пароли для сайта", "Откройте сайт, для которого нужно заполнить сохранённые данные.", accept: "Понятно");
+            return;
+        }
+
+        if (_isPrivateBrowsing)
+        {
+            DialogWindow.Show(this, "Пароли в инкогнито", "Сохранение и автозаполнение паролей в приватном окне отключены.", accept: "Понятно");
             return;
         }
 
@@ -1453,7 +1575,8 @@ public partial class MainWindow : Window
 
     private void SaveAndApplySettings()
     {
-        _settings.Save(SettingsPath);
+        if (!_isPrivateBrowsing)
+            _settings.Save(SettingsPath);
         ThemeService.Apply(Theme);
         WindowFrame.Apply(this, Theme.IsDark);
         Motion.Enabled = _settings.AnimationsEnabled;
@@ -1490,6 +1613,7 @@ public partial class MainWindow : Window
             variables = palette.CssVariables,
             searchUrl = SearchTemplate
         }));
+        SendTopSites(core);
     }
 
     private void SendSettingsState()
@@ -1735,7 +1859,8 @@ public partial class MainWindow : Window
         {
             _settings.TrustedScriptSites.Add(uri.Host.ToLowerInvariant());
             _settings.TrustedScriptSites = ParseTrustedSites(string.Join(Environment.NewLine, _settings.TrustedScriptSites));
-            _settings.Save(SettingsPath);
+            if (!_isPrivateBrowsing)
+                _settings.Save(SettingsPath);
             core.Settings.IsScriptEnabled = true;
             core.Reload();
         }
@@ -1759,6 +1884,8 @@ public partial class MainWindow : Window
 
     private void SaveSession()
     {
+        if (_isPrivateBrowsing)
+            return;
         try
         {
             var urls = _tabs
@@ -2123,10 +2250,13 @@ public partial class MainWindow : Window
         foreach (var request in _imageRequests.Values.ToArray())
             request.Source.Cancel();
 
-        RememberAiPanelWidth();
-        SaveSession();
-        _settings.Save(SettingsPath);
-        _torService.Stop();
+        if (!_isPrivateBrowsing)
+        {
+            RememberAiPanelWidth();
+            SaveSession();
+            _settings.Save(SettingsPath);
+            _torService.Stop();
+        }
         if (_closeConfirmed)
             return;
 
