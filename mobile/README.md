@@ -9,4 +9,4 @@ It is intentionally a small foundation, not feature parity with the Windows brow
 - Android: GitHub Actions builds an APK artifact for device smoke testing. A stable release/update channel needs a persistent Android signing keystore stored as GitHub Actions secrets; do not install a different CI-signed APK over a previous signing identity.
 - iOS: GitHub Actions builds an iOS Simulator `.app` artifact. A device-installable IPA and App Store release require an Apple Developer signing identity, provisioning profile and related secrets.
 
-The mobile shell points at the same hosted 3rad page, so start-page and image-generator web changes are shared.
+The mobile shell points at the same hosted 3rad page, so start-page and image-generator web changes are shared. The app reloads that shared web experience whenever its start page is opened; a later native release can therefore pick up the same Pages deployment without waiting for a separate mobile UI release.
