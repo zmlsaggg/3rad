@@ -361,7 +361,9 @@
       return await waitForImage(url, 180000);
     }
 
-    const IMAGE_RETENTION_HOURS = 48;
+    const PIXELVAULT_RETENTION_SECONDS = 30 * 24 * 60 * 60;
+    const PIXELVAULT_MAX_BYTES = 5 * 1024 * 1024;
+    const TEMPFILE_RETENTION_HOURS = 48;
     const PUBLIC_SITE_BASE = 'https://zmlsaggg.github.io/3rad/';
 
     async function optimizeImageForSharing(blob) {
@@ -382,6 +384,39 @@
       } catch {
         return blob;
       }
+    }
+
+    async function fitImageForPixelVault(blob) {
+      let optimized = await optimizeImageForSharing(blob);
+      if (optimized.size <= PIXELVAULT_MAX_BYTES) return optimized;
+      if (typeof createImageBitmap !== 'function')
+        throw new Error('Изображение больше 5 МБ, а браузер не поддерживает его сжатие.');
+
+      const bitmap = await createImageBitmap(blob);
+      try {
+        const attempts = [
+          { maxSide: 1024, quality: 0.70 },
+          { maxSide: 900, quality: 0.60 }
+        ];
+        for (const attempt of attempts) {
+          const scale = Math.min(1, attempt.maxSide / Math.max(bitmap.width, bitmap.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+          canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+          const context = canvas.getContext('2d');
+          if (!context) break;
+          context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          const compressed = await new Promise(resolve =>
+            canvas.toBlob(resolve, 'image/webp', attempt.quality));
+          if (compressed && compressed.size > 0) {
+            optimized = compressed;
+            if (optimized.size <= PIXELVAULT_MAX_BYTES) return optimized;
+          }
+        }
+      } finally {
+        bitmap.close();
+      }
+      throw new Error('Изображение не удалось уменьшить до лимита 5 МБ.');
     }
 
     async function getNextGeneratedNumber() {
@@ -418,12 +453,39 @@
     }
 
     async function uploadImageBlob(blob) {
+      const optimized = await fitImageForPixelVault(blob);
+      const extension = optimized.type === 'image/webp' ? 'webp'
+        : optimized.type === 'image/jpeg' ? 'jpg'
+        : optimized.type === 'image/gif' ? 'gif'
+        : optimized.type === 'image/avif' ? 'avif' : 'png';
+      const form = new FormData();
+      form.append('file', optimized, '3rad-generated.' + extension);
+      const response = await fetch('https://api.pixelvault.dev/v1/images', {
+        method: 'POST',
+        body: form
+      });
+      const result = await response.json().catch(() => ({}));
+      const image = result.data;
+      if (!response.ok || !image?.id || !image?.url ||
+          !/^https:\/\/img\.pixelvault\.dev\//i.test(image.url))
+        throw new Error(result.error?.message || result.error?.code ||
+          'PixelVault не смог принять изображение.');
+      const expiresIn = Number(image.expires_in || PIXELVAULT_RETENTION_SECONDS);
+      return {
+        id: image.id,
+        url: image.url,
+        expiryTime: Date.now() + expiresIn * 1000,
+        storage: 'pixelvault'
+      };
+    }
+
+    async function uploadTempFileBlob(blob) {
       const optimized = await optimizeImageForSharing(blob);
       const extension = optimized.type === 'image/webp' ? 'webp'
         : optimized.type === 'image/jpeg' ? 'jpg' : 'png';
       const form = new FormData();
       form.append('files', optimized, '3rad-generated.' + extension);
-      form.append('expiryHours', String(IMAGE_RETENTION_HOURS));
+      form.append('expiryHours', String(TEMPFILE_RETENTION_HOURS));
       const response = await fetch('https://tempfile.org/api/upload/local', {
         method: 'POST',
         body: form
@@ -431,8 +493,8 @@
       const result = await response.json().catch(() => ({}));
       const file = result.files?.[0];
       if (!response.ok || !result.success || !file?.id || !file?.expiryTime)
-        throw new Error(result.error || 'Не удалось сохранить изображение во временном хранилище.');
-      return file;
+        throw new Error(result.error || 'Резервное хранилище не смогло сохранить изображение.');
+      return { ...file, storage: 'tempfile' };
     }
 
     async function uploadImageByUrl(url) {
@@ -442,7 +504,7 @@
         body: JSON.stringify({
           url,
           customName: '3rad-generated-image',
-          expiryHours: IMAGE_RETENTION_HOURS
+          expiryHours: TEMPFILE_RETENTION_HOURS
         })
       });
       const result = await response.json().catch(() => ({}));
@@ -454,34 +516,64 @@
 
     async function publishGeneratedImage(imageUrl) {
       let file;
+      let storageError = '';
       if (/^https:\/\//i.test(imageUrl)) {
         let localBlob = null;
         try {
           const response = await fetch(imageUrl);
           if (response.ok) localBlob = await response.blob();
         } catch {
-          // The upload host can fetch remote provider URLs if the browser blocks CORS.
+          // Some providers block browser CORS. TempFile can import the provider URL server-side.
         }
-        file = localBlob ? await uploadImageBlob(localBlob) : await uploadImageByUrl(imageUrl);
+        if (localBlob) {
+          try {
+            file = await uploadImageBlob(localBlob);
+          } catch (error) {
+            storageError = error?.message || 'PixelVault временно недоступен.';
+            file = await uploadTempFileBlob(localBlob);
+          }
+        } else {
+          file = await uploadImageByUrl(imageUrl);
+          file.storage = 'tempfile';
+          storageError = 'Источник не разрешил браузеру передать файл напрямую.';
+        }
       } else {
         const response = await fetch(imageUrl);
         if (!response.ok) throw new Error('Не удалось получить изображение для публикации.');
-        file = await uploadImageBlob(await response.blob());
+        const blob = await response.blob();
+        try {
+          file = await uploadImageBlob(blob);
+        } catch (error) {
+          storageError = error?.message || 'PixelVault временно недоступен.';
+          file = await uploadTempFileBlob(blob);
+        }
       }
+
+      const makeShareUrl = number => {
+        const shareUrl = new URL('generated/' + (number || 'unlisted'), PUBLIC_SITE_BASE);
+        if (file.storage === 'pixelvault')
+          shareUrl.searchParams.set('u', file.url);
+        else
+          shareUrl.searchParams.set('f', file.id);
+        shareUrl.searchParams.set('e', String(file.expiryTime));
+        return shareUrl;
+      };
 
       // Allocate a number only after the upload succeeded, avoiding most gaps in the sequence.
       try {
         const number = await getNextGeneratedNumber();
-        const shareUrl = new URL('generated/' + number, PUBLIC_SITE_BASE);
-        shareUrl.searchParams.set('f', file.id);
-        shareUrl.searchParams.set('e', String(file.expiryTime));
-        return { number, url: shareUrl.href, fileUrl: file.url, expiryTime: file.expiryTime };
+        const shareUrl = makeShareUrl(number);
+        return {
+          number, url: shareUrl.href, fileUrl: file.url, expiryTime: file.expiryTime,
+          storage: file.storage, storageError
+        };
       } catch (error) {
         // Keep share actions on the 3rad domain even if the public counter is unavailable.
-        const fallbackUrl = new URL('generated/unlisted', PUBLIC_SITE_BASE);
-        fallbackUrl.searchParams.set('f', file.id);
-        fallbackUrl.searchParams.set('e', String(file.expiryTime));
-        return { number: null, url: fallbackUrl.href, fileUrl: file.url, expiryTime: file.expiryTime, counterError: error.message };
+        const fallbackUrl = makeShareUrl(null);
+        return {
+          number: null, url: fallbackUrl.href, fileUrl: file.url, expiryTime: file.expiryTime,
+          storage: file.storage, storageError, counterError: error.message
+        };
       }
     }
 
@@ -560,8 +652,8 @@
         imageResult.hidden = false;
         if (window.innerWidth < 760) imageResult.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
-        imageStatus.textContent = 'Изображение готово. Публикуем ссылку на 48 часов…';
-        shareNote.textContent = 'Файл оптимизируется и сохраняется отдельно от GitHub Pages. Ссылка будет доступна 48 часов.';
+        imageStatus.textContent = 'Изображение готово. Публикуем ссылку…';
+        shareNote.textContent = 'Файл оптимизируется и сохраняется отдельно от GitHub Pages. Ссылка будет на домене 3rad.';
         try {
           const shared = await publishGeneratedImage(url);
           lastShareUrl = shared.url;
@@ -571,13 +663,17 @@
           openImage.hidden = false;
           copyImageLink.hidden = false;
           copyImageLink.disabled = false;
+          const retention = shared.storage === 'pixelvault' ? '30 дней' : '48 часов';
+          const storageLabel = shared.storage === 'pixelvault' ? 'PixelVault' : 'резервное хранилище';
           if (shared.number) {
-            imageStatus.textContent = 'Готово · изображение #' + shared.number + ' сохранено на 48 часов';
-            shareNote.textContent = 'Публичная ссылка на изображение #' + shared.number + ' · срок хранения 48 часов.';
+            imageStatus.textContent = 'Готово · изображение #' + shared.number + ' сохранено на ' + retention;
+            shareNote.textContent = 'Ссылка на домене 3rad · ' + storageLabel + ' · срок хранения ' + retention + '.';
           } else {
-            imageStatus.textContent = 'Изображение сохранено на 48 часов, но счётчик номеров временно недоступен.';
+            imageStatus.textContent = 'Изображение сохранено на ' + retention + ', но счётчик номеров временно недоступен.';
             shareNote.textContent = 'Ссылка остаётся на домене 3rad, но номер пока не присвоен. ' + (shared.counterError || '');
           }
+          if (shared.storageError)
+            shareNote.textContent += ' Основной хост недоступен: использовано резервное хранилище.';
         } catch (shareError) {
           imageStatus.textContent = 'Изображение создано, но ссылка не сохранена: ' +
             (shareError?.message || 'временное хранилище недоступно.');
