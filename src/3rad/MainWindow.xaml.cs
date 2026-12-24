@@ -615,13 +615,32 @@ public partial class MainWindow : Window
         return destination;
     }
 
-    private Task OpenDownloadsAsync()
+    private async Task OpenDownloadsAsync()
     {
         Directory.CreateDirectory(DownloadsPath);
-        return OpenInternalPageAsync(InternalPages.DownloadsUrl);
+        var existing = _tabs.FirstOrDefault(tab => InternalPages.IsDownloads(tab.Url));
+        if (existing is not null)
+        {
+            await ActivateTabAsync(existing);
+            return;
+        }
+
+        // Downloads is a dedicated browser tab. Never replace the current page (including
+        // internal start/settings pages) when the toolbar button is used.
+        await CreateTabAsync(InternalPages.DownloadsUrl);
     }
 
-    private Task OpenHistoryAsync() => OpenInternalPageAsync(InternalPages.HistoryUrl);
+    private async Task OpenHistoryAsync()
+    {
+        var existing = _tabs.FirstOrDefault(tab => InternalPages.IsHistory(tab.Url));
+        if (existing is not null)
+        {
+            await ActivateTabAsync(existing);
+            return;
+        }
+
+        await CreateTabAsync(InternalPages.HistoryUrl);
+    }
 
     private void TrackDownload(CoreWebView2DownloadStartingEventArgs args)
     {
@@ -1675,6 +1694,10 @@ public partial class MainWindow : Window
             case (ModifierKeys.Control, Key.T):
                 e.Handled = true;
                 await CreateTabAsync(InternalPages.StartUrl);
+                break;
+            case (ModifierKeys.Control, Key.J):
+                e.Handled = true;
+                await OpenDownloadsAsync();
                 break;
             case (ModifierKeys.Control, Key.H):
                 e.Handled = true;

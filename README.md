@@ -140,6 +140,7 @@ Open the browser menu → **Настройки**, press **Ctrl+,** or type `3rad
 | Ctrl+L | Focus address bar |
 | Ctrl+T | New tab |
 | Ctrl+W | Close tab |
+| Ctrl+J | Downloads |
 | Ctrl+H | History |
 | Ctrl+Shift+P | Choose a saved password for the current site |
 | Ctrl+R / F5 | Reload |
