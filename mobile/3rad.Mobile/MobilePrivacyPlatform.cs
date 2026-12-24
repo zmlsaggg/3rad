@@ -120,8 +120,11 @@ internal static class MobilePrivacyPlatform
 
         WebViewHandler.Mapper.AppendToMapping("3radPrivacy", (handler, view) =>
         {
+            if (view is not Microsoft.Maui.Controls.WebView mauiView)
+                return;
+
             handler.PlatformView.AllowsBackForwardNavigationGestures = true;
-            Apply(view, view.Source is UrlWebViewSource urlSource ? urlSource.Url : null);
+            Apply(mauiView, mauiView.Source is UrlWebViewSource urlSource ? urlSource.Url : null);
         });
 #endif
     }

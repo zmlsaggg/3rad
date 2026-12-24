@@ -16,6 +16,9 @@ internal sealed class BrowserSettings
     public string NoScriptMode { get; set; } = "strict";
     public List<string> TrustedScriptSites { get; set; } = [];
     public bool RestoreTabsOnStartup { get; set; } = true;
+    public bool TabsNextToCurrent { get; set; } = true;
+    public bool ConfirmCloseMultipleTabs { get; set; } = true;
+    public bool SiteNotificationsEnabled { get; set; } = true;
     public bool AskWhereToSaveDownloads { get; set; }
     public string TorBridges { get; set; } = "";
     public bool MemorySaverEnabled { get; set; } = true;

@@ -24,8 +24,8 @@ permissions:
 
 concurrency:
   group: 3rad-mobile-preview-${{ github.ref }}
-  # Cancel obsolete platform matrices so the newest commit is built instead of waiting behind old Apple jobs.
-  cancel-in-progress: true
+  # Keep Apple builds queued so iOS and Mac Catalyst are both validated for each PR head.
+  cancel-in-progress: false
 
 jobs:
   android:

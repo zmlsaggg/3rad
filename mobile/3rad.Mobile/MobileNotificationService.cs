@@ -89,7 +89,7 @@ internal static class MobileNotificationService
                 Body = body,
                 Sound = UNNotificationSound.Default
             };
-            var trigger = UNTimeIntervalNotificationTrigger.Create(1, false);
+            var trigger = UNTimeIntervalNotificationTrigger.CreateTrigger(1, false);
             var request = UNNotificationRequest.FromIdentifier(
                 Guid.NewGuid().ToString("N"), content, trigger);
             var tcs = new TaskCompletionSource<bool>();
