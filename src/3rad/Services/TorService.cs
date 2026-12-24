@@ -41,7 +41,9 @@ internal sealed class TorService : IDisposable
     public TorService(string dataRoot)
     {
         _root = Path.Combine(dataRoot, "TorBundle");
-        _runtimeRoot = Path.Combine(dataRoot, "TorRuntime");
+        // torrc includes private bridge addresses and tor.log can record bridge endpoints.
+        // Keep runtime state in a per-instance temp directory and remove it when Tor stops.
+        _runtimeRoot = Path.Combine(Path.GetTempPath(), "3rad-tor-runtime-" + Guid.NewGuid().ToString("N"));
         _socksPort = FindFreeLoopbackPort();
     }
 
@@ -51,7 +53,7 @@ internal sealed class TorService : IDisposable
     public bool IsRunning => _process is { HasExited: false };
     public static bool IsOnionUrl(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
-        uri.Host.EndsWith(".onion", StringComparison.OrdinalIgnoreCase);
+        uri.Host.TrimEnd('.').EndsWith(".onion", StringComparison.OrdinalIgnoreCase);
 
     private static int FindFreeLoopbackPort()
     {
@@ -63,7 +65,7 @@ internal sealed class TorService : IDisposable
     private string BuildPacContents() => string.Join("\n", new[]
     {
         "function FindProxyForURL(url, host) {",
-        "  host = (host || \"\").toLowerCase();",
+        "  host = (host || \"\").toLowerCase().replace(/\\.$/, \"\");",
         "  if (host === \"localhost\" || host === \"127.0.0.1\" || host === \"::1\") return \"DIRECT\";",
         $"  if (host.endsWith(\".onion\")) return \"SOCKS5 127.0.0.1:{_socksPort}\";",
         "  return \"DIRECT\";",
@@ -489,6 +491,15 @@ internal sealed class TorService : IDisposable
             // Closing the job handle is the final kill-on-close guarantee for every child process.
             job?.Dispose();
             process?.Dispose();
+            try
+            {
+                if (Directory.Exists(_runtimeRoot))
+                    Directory.Delete(_runtimeRoot, recursive: true);
+            }
+            catch
+            {
+                // The runtime contains bridge/configuration state; cleanup is best-effort on Windows.
+            }
         }
     }
 

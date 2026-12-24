@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <meta name="theme-color" content="#17181b">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' https://img.pixelvault.dev https://tempfile.org; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
   <title>Изображение · 3rad</title>
   <style>
     :root { color-scheme: light dark; --page:#f1f3f5; --surface:#fff; --text:#202124; --muted:#69717d; --stroke:#00000020; --action:#18181b; --on-action:#fff; }
@@ -79,12 +80,36 @@
       document.getElementById('expiry').textContent = expiry
         ? 'Ссылка действует до ' + new Date(expiry).toLocaleString()
         : 'Временная ссылка';
-      if (validPixelVaultUrl) {
-        document.getElementById('preview').src = imageUrl;
-        document.getElementById('download').href = imageUrl;
+      const safeImageUrl = validPixelVaultUrl
+        ? (() => {
+            const parsed = new URL(imageUrl);
+            // Reconstruct from a fixed origin and a strictly validated anonymous asset path.
+            if (parsed.protocol !== 'https:' || parsed.hostname !== 'img.pixelvault.dev' ||
+                parsed.port || parsed.username || parsed.password || parsed.search || parsed.hash)
+              return null;
+            const asset = parsed.pathname.match(/^\/anonymous\/(anon_[A-Za-z0-9_-]+)(\.(?:png|jpe?g|gif|webp|avif))?$/i);
+            if (!asset) return null;
+            const extension = asset[2] ? asset[2].toLowerCase() : '';
+            return new URL('/anonymous/' + encodeURIComponent(asset[1]) + extension,
+              'https://img.pixelvault.dev/').href;
+          })()
+        : validId
+          ? new URL(encodeURIComponent(fileId) + '/preview', 'https://tempfile.org/').href
+          : null;
+      if (safeImageUrl) {
+        document.getElementById('preview').src = safeImageUrl;
+        const downloadUrl = validPixelVaultUrl
+          ? safeImageUrl
+          : new URL(encodeURIComponent(fileId) + '/', 'https://tempfile.org/').href;
+        const download = document.getElementById('download');
+        download.href = downloadUrl;
+        download.rel = 'noopener noreferrer';
+        download.referrerPolicy = 'no-referrer';
       } else {
-        document.getElementById('preview').src = 'https://tempfile.org/' + encodeURIComponent(fileId) + '/preview';
-        document.getElementById('download').href = 'https://tempfile.org/' + encodeURIComponent(fileId) + '/';
+        document.getElementById('valid').hidden = true;
+        document.getElementById('invalid').hidden = false;
+        document.getElementById('error-title').textContent = 'Некорректная ссылка';
+        document.getElementById('error-text').textContent = 'Адрес изображения не прошёл проверку безопасности.';
       }
     } else {
       document.getElementById('invalid').hidden = false;

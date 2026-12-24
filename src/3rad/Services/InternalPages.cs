@@ -64,25 +64,58 @@ internal static class InternalPages
         new(Scheme) { HasAuthorityComponent = true, TreatAsSecure = true };
 
     public static bool IsStart(string? url) =>
-        url is not null && url.StartsWith(StartUrl, StringComparison.OrdinalIgnoreCase);
+        IsExactWebAddress(url, StartUrl);
 
     public static bool IsInternal(string? url) =>
-        IsStart(url) || url is not null && url.StartsWith(Origin, StringComparison.OrdinalIgnoreCase);
+        IsStart(url) || IsStartAsset(url) ||
+        IsSettings(url) || IsExtensions(url) || IsDownloads(url) ||
+        IsHistory(url) || IsStore(url) || IsInternalAsset(url);
 
-    public static bool IsSettings(string? url) =>
-        url is not null && url.StartsWith(SettingsUrl, StringComparison.OrdinalIgnoreCase);
+    private static bool IsStartAsset(string? value)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
+            !Uri.TryCreate(StartUrl, UriKind.Absolute, out var trusted) ||
+            !uri.Scheme.Equals(trusted.Scheme, StringComparison.OrdinalIgnoreCase) ||
+            !uri.Host.Equals(trusted.Host, StringComparison.OrdinalIgnoreCase) ||
+            uri.Port != trusted.Port || !string.IsNullOrEmpty(uri.UserInfo))
+            return false;
 
-    public static bool IsExtensions(string? url) =>
-        url is not null && url.StartsWith(ExtensionsUrl, StringComparison.OrdinalIgnoreCase);
+        return Files.ContainsKey(uri.AbsolutePath);
+    }
 
-    public static bool IsDownloads(string? url) =>
-        url is not null && url.StartsWith(DownloadsUrl, StringComparison.OrdinalIgnoreCase);
+    public static bool IsSettings(string? url) => IsExactInternalPage(url, "settings");
+    public static bool IsExtensions(string? url) => IsExactInternalPage(url, "extensions");
+    public static bool IsDownloads(string? url) => IsExactInternalPage(url, "downloads");
+    public static bool IsHistory(string? url) => IsExactInternalPage(url, "history");
+    public static bool IsStore(string? url) => IsExactInternalPage(url, "store");
 
-    public static bool IsHistory(string? url) =>
-        url is not null && url.StartsWith(HistoryUrl, StringComparison.OrdinalIgnoreCase);
+    private static bool IsExactInternalPage(string? value, string page) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+        uri.Scheme.Equals(Scheme, StringComparison.OrdinalIgnoreCase) &&
+        uri.Host.Equals("app", StringComparison.OrdinalIgnoreCase) &&
+        uri.AbsolutePath.Equals("/" + page, StringComparison.Ordinal) &&
+        string.IsNullOrEmpty(uri.UserInfo);
 
-    public static bool IsStore(string? url) =>
-        url is not null && url.StartsWith(StoreUrl, StringComparison.OrdinalIgnoreCase);
+    private static bool IsExactWebAddress(string? value, string expected) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var actual) &&
+        Uri.TryCreate(expected, UriKind.Absolute, out var trusted) &&
+        actual.Scheme.Equals(trusted.Scheme, StringComparison.OrdinalIgnoreCase) &&
+        actual.Host.Equals(trusted.Host, StringComparison.OrdinalIgnoreCase) &&
+        actual.Port == trusted.Port &&
+        actual.AbsolutePath == trusted.AbsolutePath &&
+        string.IsNullOrEmpty(actual.UserInfo);
+
+    private static bool IsInternalAsset(string? value)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
+            !uri.Scheme.Equals(Scheme, StringComparison.OrdinalIgnoreCase) ||
+            !uri.Host.Equals("app", StringComparison.OrdinalIgnoreCase) ||
+            !string.IsNullOrEmpty(uri.UserInfo))
+            return false;
+
+        return Files.ContainsKey(uri.AbsolutePath) ||
+               uri.AbsolutePath.StartsWith(ExtensionIconPath, StringComparison.Ordinal);
+    }
 
     /// <summary>What the address field shows for a page.</summary>
     public static string GetAddress(string url) =>
@@ -139,7 +172,25 @@ internal static class InternalPages
             new MemoryStream(content), 200, "OK",
             $"Content-Type: {contentType}\r\n" +
             "Cache-Control: no-store\r\n" +
-            "Content-Security-Policy: frame-ancestors 'none'");
+            "Referrer-Policy: no-referrer\r\n" +
+            BuildContentSecurityPolicy(address.GetLeftPart(UriPartial.Path)));
+    }
+
+    private static string BuildContentSecurityPolicy(string address)
+    {
+        if (IsStart(address))
+        {
+            // The start page deliberately loads third-party image providers. Keep that surface
+            // separate, but disable plugin objects, base-URL rewriting and framing.
+            return "Content-Security-Policy: object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+        }
+
+        var imageSources = IsExtensions(address)
+            ? "'self' data: https:"
+            : "'self' data:";
+        return "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; " +
+               "style-src 'self' 'unsafe-inline'; img-src " + imageSources + "; font-src 'self' data:; " +
+               "connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
     }
 
     private static string BuildHostHead(PagePalette palette, string searchTemplate)

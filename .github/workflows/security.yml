@@ -87,15 +87,7 @@ jobs:
           dotnet restore ./src/3rad/3rad.csproj
           dotnet build ./src/3rad/3rad.csproj -c Release --no-restore
 
-      - name: Install Android workload for C# analysis
-        if: matrix.language == 'csharp'
-        run: dotnet workload install maui-android
-
-      - name: Build Android C# target
-        if: matrix.language == 'csharp'
-        run: |
-          dotnet restore ./mobile/3rad.Mobile/3rad.Mobile.csproj -p:TargetFrameworks=net10.0-android
-          dotnet build ./mobile/3rad.Mobile/3rad.Mobile.csproj -f net10.0-android -c Release -p:TargetFrameworks=net10.0-android --no-restore
+      # MAUI Android compilation is validated by the required Mobile preview builds workflow.
 
       - name: Auto-build JavaScript
         if: matrix.language == 'javascript'

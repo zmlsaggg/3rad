@@ -1,33 +1,62 @@
 using System.IO;
 using Microsoft.Data.Sqlite;
+using ThreeRad.Security;
 
 namespace ThreeRad.Services;
 
 internal sealed record BrowserHistoryEntry(string Url, string Title, DateTime LastVisitedUtc, int VisitCount);
 internal sealed record BrowserTopSite(string Url, string Title, string Domain, int Visits);
 
-/// <summary>Local searchable history, including entries imported from other Chromium browsers.</summary>
+/// <summary>Local searchable history stored in an AES-GCM/DPAPI protected file.</summary>
 internal sealed class BrowserHistoryStore
 {
-    private readonly string _databasePath;
+    private readonly string _encryptedStorePath;
+    private readonly string _legacyDatabasePath;
     private readonly object _gate = new();
+    private List<BrowserHistoryEntry> _entries;
 
     public BrowserHistoryStore(string databasePath)
     {
-        _databasePath = databasePath;
-        Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
-        using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            CREATE TABLE IF NOT EXISTS history (
-                url TEXT PRIMARY KEY,
-                title TEXT NOT NULL DEFAULT '',
-                last_visited_ms INTEGER NOT NULL,
-                visit_count INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE INDEX IF NOT EXISTS ix_history_last_visited ON history(last_visited_ms DESC);
-            """;
-        command.ExecuteNonQuery();
+        var directory = Path.GetDirectoryName(databasePath)
+                        ?? throw new ArgumentException("A history directory is required.", nameof(databasePath));
+        Directory.CreateDirectory(directory);
+        _legacyDatabasePath = databasePath;
+        _encryptedStorePath = Path.ChangeExtension(databasePath, ".json");
+
+        if (!File.Exists(_encryptedStorePath + ".enc") &&
+            !File.Exists(_encryptedStorePath) &&
+            File.Exists(_legacyDatabasePath))
+        {
+            try
+            {
+                _entries = ReadLegacyDatabase();
+                SaveUnsafe();
+                RemoveLegacyDatabase();
+            }
+            catch (SqliteException)
+            {
+                // Keep an unreadable legacy database intact; never replace it with an empty file.
+                _entries = new List<BrowserHistoryEntry>();
+            }
+        }
+        else
+        {
+            _entries = EncryptedJsonStore.LoadOrMigrate(
+                _encryptedStorePath, static () => new List<BrowserHistoryEntry>());
+            NormalizeEntries();
+            if (File.Exists(_legacyDatabasePath))
+            {
+                try
+                {
+                    Import(ReadLegacyDatabase());
+                    RemoveLegacyDatabase();
+                }
+                catch (SqliteException)
+                {
+                    // Preserve the old database if migration cannot read it.
+                }
+            }
+        }
     }
 
     public void RecordVisit(string url, string title)
@@ -37,51 +66,61 @@ internal sealed class BrowserHistoryStore
 
         lock (_gate)
         {
-            using var connection = Open();
-            using var command = connection.CreateCommand();
-            command.CommandText = """
-                INSERT INTO history(url, title, last_visited_ms, visit_count)
-                VALUES($url, $title, $visited, 1)
-                ON CONFLICT(url) DO UPDATE SET
-                    title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE history.title END,
-                    last_visited_ms = MAX(history.last_visited_ms, excluded.last_visited_ms),
-                    visit_count = history.visit_count + 1;
-                """;
-            command.Parameters.AddWithValue("$url", url);
-            command.Parameters.AddWithValue("$title", title ?? string.Empty);
-            command.Parameters.AddWithValue("$visited", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-            command.ExecuteNonQuery();
+            var now = DateTime.UtcNow;
+            var index = _entries.FindIndex(entry =>
+                entry.Url.Equals(url, StringComparison.Ordinal));
+            if (index >= 0)
+            {
+                var old = _entries[index];
+                _entries.RemoveAt(index);
+                _entries.Insert(0, old with
+                {
+                    Title = string.IsNullOrEmpty(title) ? old.Title : title,
+                    LastVisitedUtc = old.LastVisitedUtc > now ? old.LastVisitedUtc : now,
+                    VisitCount = old.VisitCount < int.MaxValue ? old.VisitCount + 1 : int.MaxValue
+                });
+            }
+            else
+            {
+                _entries.Insert(0, new BrowserHistoryEntry(url, title ?? string.Empty, now, 1));
+            }
+
+            TrimEntries();
+            SaveUnsafe();
         }
     }
 
     public void Import(IEnumerable<BrowserHistoryEntry> entries)
     {
+        ArgumentNullException.ThrowIfNull(entries);
         lock (_gate)
         {
-            using var connection = Open();
-            using var transaction = connection.BeginTransaction();
             foreach (var entry in entries)
             {
-                if (!IsWebUrl(entry.Url))
+                if (entry is null || !IsWebUrl(entry.Url))
                     continue;
 
-                using var command = connection.CreateCommand();
-                command.Transaction = transaction;
-                command.CommandText = """
-                    INSERT INTO history(url, title, last_visited_ms, visit_count)
-                    VALUES($url, $title, $visited, $count)
-                    ON CONFLICT(url) DO UPDATE SET
-                        title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE history.title END,
-                        last_visited_ms = MAX(history.last_visited_ms, excluded.last_visited_ms),
-                        visit_count = MAX(history.visit_count, excluded.visit_count);
-                    """;
-                command.Parameters.AddWithValue("$url", entry.Url);
-                command.Parameters.AddWithValue("$title", entry.Title ?? string.Empty);
-                command.Parameters.AddWithValue("$visited", new DateTimeOffset(entry.LastVisitedUtc).ToUnixTimeMilliseconds());
-                command.Parameters.AddWithValue("$count", Math.Max(1, entry.VisitCount));
-                command.ExecuteNonQuery();
+                var index = _entries.FindIndex(existing =>
+                    existing.Url.Equals(entry.Url, StringComparison.Ordinal));
+                var normalized = entry with { VisitCount = Math.Max(1, entry.VisitCount) };
+                if (index < 0)
+                    _entries.Add(normalized);
+                else
+                {
+                    var existing = _entries[index];
+                    _entries[index] = existing with
+                    {
+                        Title = string.IsNullOrWhiteSpace(normalized.Title) ? existing.Title : normalized.Title,
+                        LastVisitedUtc = existing.LastVisitedUtc > normalized.LastVisitedUtc
+                            ? existing.LastVisitedUtc : normalized.LastVisitedUtc,
+                        VisitCount = Math.Max(existing.VisitCount, normalized.VisitCount)
+                    };
+                }
             }
-            transaction.Commit();
+
+            _entries = _entries.OrderByDescending(entry => entry.LastVisitedUtc).ToList();
+            TrimEntries();
+            SaveUnsafe();
         }
     }
 
@@ -89,38 +128,20 @@ internal sealed class BrowserHistoryStore
     {
         lock (_gate)
         {
-            using var connection = Open();
-            using var command = connection.CreateCommand();
-            var hasQuery = !string.IsNullOrWhiteSpace(query);
-            command.CommandText = hasQuery
-                ? """
-                  SELECT url, title, last_visited_ms, visit_count
-                  FROM history
-                  WHERE url LIKE $query ESCAPE '\' OR title LIKE $query ESCAPE '\'
-                  ORDER BY last_visited_ms DESC LIMIT $limit;
-                  """
-                : """
-                  SELECT url, title, last_visited_ms, visit_count
-                  FROM history ORDER BY last_visited_ms DESC LIMIT $limit;
-                  """;
-            if (hasQuery)
-                command.Parameters.AddWithValue("$query", "%" + EscapeLike(query!.Trim()) + "%");
-            command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 2000));
-
-            using var reader = command.ExecuteReader();
-            var results = new List<BrowserHistoryEntry>();
-            while (reader.Read())
+            IEnumerable<BrowserHistoryEntry> results = _entries;
+            if (!string.IsNullOrWhiteSpace(query))
             {
-                results.Add(new BrowserHistoryEntry(
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)).UtcDateTime,
-                    reader.GetInt32(3)));
+                var value = query.Trim();
+                results = results.Where(entry =>
+                    entry.Url.Contains(value, StringComparison.OrdinalIgnoreCase) ||
+                    entry.Title.Contains(value, StringComparison.OrdinalIgnoreCase));
             }
-            return results;
+
+            return results
+                .Take(Math.Clamp(limit, 1, 2000))
+                .ToArray();
         }
     }
-
 
     public IReadOnlyList<BrowserTopSite> GetTopSites(int limit, Func<string, bool> isExcluded)
     {
@@ -155,30 +176,104 @@ internal sealed class BrowserHistoryStore
     {
         lock (_gate)
         {
-            using var connection = Open();
-            using var command = connection.CreateCommand();
-            command.CommandText = "DELETE FROM history;";
-            command.ExecuteNonQuery();
+            _entries.Clear();
+            SaveUnsafe();
+            RemoveLegacyDatabase();
         }
-    }
-
-    private SqliteConnection Open()
-    {
-        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-        {
-            DataSource = _databasePath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
-            Pooling = true
-        }.ToString());
-        connection.Open();
-        return connection;
     }
 
     internal static bool IsWebUrl(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
-        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+        string.IsNullOrEmpty(uri.UserInfo);
 
-    private static string EscapeLike(string value) =>
-        value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+    private List<BrowserHistoryEntry> ReadLegacyDatabase()
+    {
+        var migrated = new List<BrowserHistoryEntry>();
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = _legacyDatabasePath,
+            Mode = SqliteOpenMode.ReadOnly,
+            Cache = SqliteCacheMode.Shared,
+            Pooling = false
+        }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT url, title, last_visited_ms, visit_count
+            FROM history
+            ORDER BY last_visited_ms DESC;
+            """;
+
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            var url = reader.GetString(0);
+            if (!IsWebUrl(url))
+                continue;
+            try
+            {
+                migrated.Add(new BrowserHistoryEntry(
+                    url,
+                    reader.GetString(1),
+                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)).UtcDateTime,
+                    Math.Max(1, reader.GetInt32(3))));
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                // Ignore a malformed timestamp rather than aborting the migration.
+            }
+        }
+
+        return migrated;
+    }
+
+    private void NormalizeEntries()
+    {
+        _entries = _entries
+            .Where(entry => entry is not null && IsWebUrl(entry.Url))
+            .GroupBy(entry => entry.Url, StringComparer.Ordinal)
+            .Select(group => group.OrderByDescending(entry => entry.LastVisitedUtc).First())
+            .OrderByDescending(entry => entry.LastVisitedUtc)
+            .ToList();
+    }
+
+    private void TrimEntries()
+    {
+        // History remains complete; do not silently discard older visits during encryption.
+    }
+
+    private void SaveUnsafe() => EncryptedJsonStore.Save(_encryptedStorePath, _entries);
+
+    private void RemoveLegacyDatabase()
+    {
+        foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" })
+            TryDeleteSensitiveFile(_legacyDatabasePath + suffix);
+    }
+
+    private static void TryDeleteSensitiveFile(string path)
+    {
+        if (!File.Exists(path))
+            return;
+        try
+        {
+            var length = new FileInfo(path).Length;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None))
+            {
+                var zeros = new byte[8192];
+                while (length > 0)
+                {
+                    var count = (int)Math.Min(zeros.Length, length);
+                    stream.Write(zeros, 0, count);
+                    length -= count;
+                }
+                stream.Flush(flushToDisk: true);
+            }
+        }
+        catch
+        {
+            // SSD wear levelling and snapshots mean this is only best-effort sanitization.
+        }
+        try { File.Delete(path); } catch { }
+    }
 }

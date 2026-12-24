@@ -59,12 +59,16 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _memoryTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer _updateCheckTimer = new() { Interval = UpdateCheckInterval };
     private CoreWebView2Environment? _environment;
+    private readonly Task<CoreWebView2Environment> _environmentTask;
     private BrowserTab? _activeTab;
     private readonly HashSet<string> _signedInAiServices = new();
     private bool _pageAskedToClose;
     private bool _restartForUpdate;
     private bool _closeConfirmed;
     private bool _extensionsStarted;
+    private bool _nativeProfilePrivacyInitialized;
+    private bool _nativeHistoryCleanupComplete;
+    private CoreWebView2Profile? _webViewProfile;
     private string? _pendingStartupNavigation;
 
     private string SettingsPath => Path.Combine(_dataRoot, "settings.json");
@@ -139,6 +143,9 @@ public partial class MainWindow : Window
         UpdateWindowControls();
         InitializeMenu();
         InitializeAi();
+        // Begin WebView2/Chromium startup while the WPF window and controls are still being built.
+        // OnLoaded can then use the ready environment instead of starting the browser cold.
+        _environmentTask = StartBrowserEnvironmentAsync();
 
         _memoryTimer.Tick += async (_, _) => await SuspendInactiveTabsAsync();
         _memoryTimer.Start();
@@ -184,6 +191,35 @@ public partial class MainWindow : Window
         WindowFrame.Apply(this, Theme.IsDark);
     }
 
+    private Task<CoreWebView2Environment> StartBrowserEnvironmentAsync()
+    {
+        try
+        {
+            Directory.CreateDirectory(_dataRoot);
+            Directory.CreateDirectory(DownloadsPath);
+            Directory.CreateDirectory(ProfilePath);
+            var pacUrl = _torService.StartPacServer().AbsoluteUri;
+            var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
+            {
+                AreBrowserExtensionsEnabled = !_isPrivateBrowsing,
+                EnableTrackingPrevention = true,
+                Language = "ru-RU",
+                // Only .onion requests use the local SOCKS5 proxy; regular browsing stays direct.
+                // Keep legacy TLS 1.0/1.1 disabled while allowing TLS 1.2 and TLS 1.3.
+                AdditionalBrowserArguments = $"--ssl-version-min=tls1.2 --proxy-pac-url=\"{pacUrl}\""
+            };
+            return CoreWebView2Environment.CreateAsync(
+                browserExecutableFolder: null,
+                userDataFolder: ProfilePath,
+                options: options);
+        }
+        catch (Exception ex)
+        {
+            // Keep startup errors in the normal in-window WebView2 error message.
+            return Task.FromException<CoreWebView2Environment>(ex);
+        }
+    }
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         try
@@ -194,22 +230,7 @@ public partial class MainWindow : Window
                 LoadDownloadHistory();
             _ = _adultSiteFilter.RefreshAsync();
             _ = CheckForUpdatesAsync(force: true);
-            var pacUrl = _torService.StartPacServer().AbsoluteUri;
-
-            var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
-            {
-                AreBrowserExtensionsEnabled = !_isPrivateBrowsing,
-                EnableTrackingPrevention = true,
-                Language = "ru-RU",
-                // Only .onion requests use the local SOCKS5 proxy; regular browsing stays direct.
-                // Keep legacy TLS 1.0/1.1 disabled while allowing TLS 1.2 and 1.3.
-                AdditionalBrowserArguments = $"--ssl-version-min=tls1.2 --proxy-pac-url=\"{pacUrl}\""
-            };
-
-            _environment = await CoreWebView2Environment.CreateAsync(
-                browserExecutableFolder: null,
-                userDataFolder: ProfilePath,
-                options: options);
+            _environment = await _environmentTask;
 
             if (_pendingStartupNavigation is { } pendingNavigation)
             {
@@ -319,9 +340,16 @@ public partial class MainWindow : Window
 
         if (tab.View is null)
         {
-            var view = new WebView2();
-            var pageColor = (FindResource("PageBackground") as SolidColorBrush)?.Color ?? Colors.Transparent;
-            view.DefaultBackgroundColor = System.Drawing.Color.FromArgb(pageColor.A, pageColor.R, pageColor.G, pageColor.B);
+            var view = new WebView2
+            {
+                // Keep the native child hidden until its first document is ready. This prevents
+                // the white/empty WebView2 surface from flashing over the browser background.
+                Visibility = Visibility.Hidden
+            };
+            var pageColor = (FindResource("PageBackground") as SolidColorBrush)?.Color ?? Colors.Black;
+            if (pageColor.A != byte.MaxValue)
+                pageColor = Color.FromRgb(pageColor.R, pageColor.G, pageColor.B);
+            view.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, pageColor.R, pageColor.G, pageColor.B);
             tab.View = view;
             BrowserHost.Children.Add(view);
 
@@ -347,6 +375,7 @@ public partial class MainWindow : Window
                 return;
 
             ConfigureWebView(tab, view.CoreWebView2);
+            InitializeNativeProfilePrivacy(view.CoreWebView2);
             if (tab.PendingNavigation is { } pendingNavigation)
             {
                 tab.PendingNavigation = null;
@@ -368,14 +397,66 @@ public partial class MainWindow : Window
         if (_activeTab != tab)
             return;
 
-        tab.View.Visibility = Visibility.Visible;
-        StartupMessage.Visibility = Visibility.Collapsed;
+        if (tab.HasCompletedFirstNavigation)
+        {
+            tab.View.Visibility = Visibility.Visible;
+            StartupMessage.Visibility = Visibility.Collapsed;
+            tab.View.Focus();
+        }
         UpdateNavigationButtons();
-        tab.View.Focus();
 
         // The user may have signed in to an AI service in another tab.
         if (InternalPages.IsSettings(tab.Url))
             await RefreshAiAccountsAsync(tab.View.CoreWebView2);
+    }
+
+    private void InitializeNativeProfilePrivacy(CoreWebView2 core)
+    {
+        var profile = core.Profile;
+        _webViewProfile = profile;
+
+        // 3rad has its own encrypted password vault and encrypted visit history.
+        // Do not let the embedded Chromium profile independently retain form details or credentials.
+        profile.IsGeneralAutofillEnabled = false;
+        profile.IsPasswordAutosaveEnabled = false;
+
+        if (_nativeProfilePrivacyInitialized || _nativeHistoryCleanupComplete)
+            return;
+        _nativeProfilePrivacyInitialized = true;
+
+        // Chromium also keeps an internal History database beside 3rad's encrypted history.
+        // Kick off cleanup on the UI/COM apartment, but do not hold the first page behind it.
+        // Cookies, site storage and AI sign-in sessions are intentionally untouched.
+        _ = ClearNativeBrowsingHistoryAsync(profile);
+    }
+
+    private async Task ClearNativeBrowsingHistoryAsync(CoreWebView2Profile profile)
+    {
+        try
+        {
+            await profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.BrowsingHistory);
+            _nativeHistoryCleanupComplete = true;
+        }
+        catch
+        {
+            // Native history cleanup must not prevent the browser from opening. A later tab
+            // initialization may retry if the profile was temporarily unavailable.
+            _nativeProfilePrivacyInitialized = false;
+        }
+    }
+
+    private void RevealTabAfterFirstDocument(BrowserTab tab)
+    {
+        if (tab.HasCompletedFirstNavigation)
+            return;
+
+        tab.HasCompletedFirstNavigation = true;
+        if (_activeTab != tab || !_tabs.Contains(tab) || tab.View is null)
+            return;
+
+        tab.View.Visibility = Visibility.Visible;
+        StartupMessage.Visibility = Visibility.Collapsed;
+        tab.View.Focus();
     }
 
     private void ConfigureWebView(BrowserTab tab, CoreWebView2 core)
@@ -548,6 +629,7 @@ public partial class MainWindow : Window
                 UpdateNavigationButtons();
         };
         core.DocumentTitleChanged += (_, _) => UpdateTitle(tab, core);
+        core.DOMContentLoaded += (_, _) => RevealTabAfterFirstDocument(tab);
         core.NavigationCompleted += (_, _) =>
         {
             UpdateTitle(tab, core);
@@ -560,6 +642,8 @@ public partial class MainWindow : Window
                 _ = RecordVisitAsync(core.Source, core.DocumentTitle);
             // Pages restored from the back/forward cache keep the theme they were left with.
             SendTheme(core);
+            // NavigationCompleted is also a fallback for error pages without DOMContentLoaded.
+            RevealTabAfterFirstDocument(tab);
         };
 
         core.ProcessFailed += (_, _) =>
@@ -777,6 +861,8 @@ public partial class MainWindow : Window
                 .ToList();
 
             ShowAddressSuggestions(local);
+            if (_isPrivateBrowsing)
+                return; // Never send private-window keystrokes to an external suggestion provider.
             var remote = await SearchSuggestionService.GetRemoteAsync(query, _settings.SearchEngine, cancellation.Token);
             if (version != Volatile.Read(ref _addressSuggestionVersion) ||
                 !AddressBox.IsKeyboardFocused ||
@@ -1161,11 +1247,11 @@ public partial class MainWindow : Window
     {
         try
         {
-            if (!File.Exists(DownloadsHistoryPath))
+            if (_isPrivateBrowsing ||
+                (!File.Exists(DownloadsHistoryPath) && !File.Exists(DownloadsHistoryPath + ".enc")))
                 return;
-
-            var history = JsonSerializer.Deserialize<List<DownloadHistoryEntry>>(
-                File.ReadAllText(DownloadsHistoryPath)) ?? [];
+            var history = EncryptedJsonStore.LoadOrMigrate(
+                DownloadsHistoryPath, static () => new List<DownloadHistoryEntry>());
             foreach (var item in history
                          .Where(item => !string.IsNullOrWhiteSpace(item.FilePath))
                          .OrderByDescending(item => item.StartedAt)
@@ -1188,7 +1274,7 @@ public partial class MainWindow : Window
                 .Take(150)
                 .Select(item => item.ToHistory())
                 .ToArray();
-            File.WriteAllText(DownloadsHistoryPath, JsonSerializer.Serialize(history));
+            EncryptedJsonStore.Save(DownloadsHistoryPath, history);
         }
         catch
         {
@@ -1785,6 +1871,8 @@ public partial class MainWindow : Window
             items = local
         }, JsonSerializerOptions.Web));
 
+        if (_isPrivateBrowsing)
+            return; // Private-mode search text stays inside the browser until the user submits it.
         var remote = await SearchSuggestionService.GetRemoteAsync(query, _settings.SearchEngine);
         if (!InternalPages.IsStart(core.Source))
             return;
@@ -2217,7 +2305,7 @@ public partial class MainWindow : Window
     private static bool IsClearnetHttpResource(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
         (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
-        !uri.Host.EndsWith(".onion", StringComparison.OrdinalIgnoreCase);
+        !TorService.IsOnionUrl(url);
 
     private bool IsTrustedScriptSite(string host)
     {
@@ -2354,8 +2442,9 @@ public partial class MainWindow : Window
     {
         try
         {
-            if (!File.Exists(SessionPath)) return [];
-            var saved = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(SessionPath)) ?? [];
+            if (!File.Exists(SessionPath) && !File.Exists(SessionPath + ".enc")) return [];
+            var saved = EncryptedJsonStore.LoadOrMigrate(
+                SessionPath, static () => new List<string>());
             return saved.Where(url => InternalPages.IsInternal(url) || BrowserHistoryStore.IsWebUrl(url))
                 .Where(url => !url.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -2392,10 +2481,7 @@ public partial class MainWindow : Window
                     if (version != Volatile.Read(ref _sessionWriteVersion))
                         return;
 
-                    var json = JsonSerializer.Serialize(snapshot);
-                    var temporary = SessionPath + ".tmp";
-                    await File.WriteAllTextAsync(temporary, json).ConfigureAwait(false);
-                    File.Move(temporary, SessionPath, overwrite: true);
+                    EncryptedJsonStore.Save(SessionPath, snapshot);
                 }
                 catch
                 {
@@ -2765,7 +2851,7 @@ public partial class MainWindow : Window
 
     // The WebView2 control closes its whole window when a page calls window.close(). The event that
     // names the page comes right after, so the window waits for it before it closes.
-    private void OnClosing(object? sender, CancelEventArgs e)
+    private async void OnClosing(object? sender, CancelEventArgs e)
     {
         if (!_restartForUpdate && !_closeConfirmed && _settings.ConfirmCloseMultipleTabs && _tabs.Count > 1)
         {
@@ -2790,7 +2876,28 @@ public partial class MainWindow : Window
             _torService.Stop();
         }
         if (_closeConfirmed)
+        {
+            if (!_nativeHistoryCleanupComplete && _webViewProfile is { } profile)
+            {
+                e.Cancel = true;
+                _nativeHistoryCleanupComplete = true;
+                try
+                {
+                    // Do not remove cookies or site storage: existing website and AI sessions remain.
+                    await profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.BrowsingHistory);
+                }
+                catch
+                {
+                    // A cleanup error must not trap the user in an uncloseable window.
+                }
+
+                _nativeHistoryCleanupComplete = true;
+                Close();
+                return;
+            }
+
             return;
+        }
 
         e.Cancel = true;
         Dispatcher.BeginInvoke(() =>
