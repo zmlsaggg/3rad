@@ -48,23 +48,37 @@
     const match = location.pathname.match(/\/generated\/(\d+|unlisted)\/?$/);
     const params = new URLSearchParams(location.search);
     const fileId = params.get('f') || '';
+    const imageUrl = params.get('u') || '';
     const expiry = Number(params.get('e'));
     const number = match && match[1] !== 'unlisted' ? Number(match[1]) : 0;
     const validId = /^[A-Za-z0-9]{11}$/.test(fileId);
+    let validPixelVaultUrl = false;
+    try {
+      const parsed = new URL(imageUrl);
+      validPixelVaultUrl = parsed.protocol === 'https:' &&
+        parsed.hostname === 'img.pixelvault.dev' &&
+        /^\/anonymous\/anon_[A-Za-z0-9_-]+\.(?:png|jpe?g|gif|webp|avif)$/i.test(parsed.pathname);
+    } catch {}
+    const validStorage = validPixelVaultUrl || validId;
     const expired = Number.isFinite(expiry) && expiry > 0 && Date.now() >= expiry;
-    if (match && (number === 0 || (Number.isSafeInteger(number) && number > 0)) && validId && !expired) {
+    if (match && (number === 0 || (Number.isSafeInteger(number) && number > 0)) && validStorage && !expired) {
       document.getElementById('valid').hidden = false;
       document.getElementById('title').textContent = number > 0 ? 'Изображение #' + number : 'Изображение';
       document.getElementById('expiry').textContent = expiry
         ? 'Ссылка действует до ' + new Date(expiry).toLocaleString()
         : 'Временная ссылка';
-      document.getElementById('preview').src = 'https://tempfile.org/' + encodeURIComponent(fileId) + '/preview';
-      document.getElementById('download').href = 'https://tempfile.org/' + encodeURIComponent(fileId) + '/';
+      if (validPixelVaultUrl) {
+        document.getElementById('preview').src = imageUrl;
+        document.getElementById('download').href = imageUrl;
+      } else {
+        document.getElementById('preview').src = 'https://tempfile.org/' + encodeURIComponent(fileId) + '/preview';
+        document.getElementById('download').href = 'https://tempfile.org/' + encodeURIComponent(fileId) + '/';
+      }
     } else {
       document.getElementById('invalid').hidden = false;
       if (expired) {
         document.getElementById('error-title').textContent = 'Срок хранения истёк';
-        document.getElementById('error-text').textContent = 'Изображение автоматически удалено через 48 часов после публикации.';
+        document.getElementById('error-text').textContent = 'Изображение автоматически удаляется после окончания срока хранения.';
       } else if (!match) {
         document.getElementById('error-title').textContent = 'Страница не найдена';
         document.getElementById('error-text').textContent = 'Проверьте адрес нумерованной ссылки.';
