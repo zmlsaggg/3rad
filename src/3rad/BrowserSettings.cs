@@ -11,6 +11,10 @@ internal sealed class BrowserSettings
     public bool HttpsOnlyEnabled { get; set; } = true;
     public bool MemorySaverEnabled { get; set; } = true;
     public int MemorySaverIdleSeconds { get; set; } = 120;
+    public bool AiEnabled { get; set; }
+    public List<string> HiddenAiServices { get; set; } = [];
+    public string? LastAiService { get; set; }
+    public double AiPanelWidth { get; set; } = 440;
     public DateTime LastUpdateCheckUtc { get; set; }
     public string? AvailableUpdateVersion { get; set; }
     public string? AvailableUpdateSha256 { get; set; }

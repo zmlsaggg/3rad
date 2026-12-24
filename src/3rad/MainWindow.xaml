@@ -1,6 +1,7 @@
 <Window x:Class="ThreeRad.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:ThreeRad"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="3rad" Icon="pack://application:,,,/branding/3rad-icon.png"
         Width="1400" Height="900" MinWidth="900" MinHeight="600"
@@ -75,6 +76,8 @@
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button x:Name="UpdateButton" Content="&#xE74A;" Visibility="Collapsed"
                             Style="{StaticResource ToolbarButton}" />
+                    <Button x:Name="AiButton" Content="&#xE99A;" ToolTip="ИИ" Visibility="Collapsed"
+                            Style="{StaticResource ToolbarButton}" />
                     <Button x:Name="ShieldButton" Content="&#xEA18;" Style="{StaticResource ToolbarButton}" />
                     <Button x:Name="DownloadsButton" Content="&#xE896;" ToolTip="Загрузки"
                             Style="{StaticResource ToolbarButton}" />
@@ -112,27 +115,27 @@
             </DockPanel>
         </Border>
 
-        <Grid x:Name="BrowserHost" Grid.Row="2">
-            <TextBlock x:Name="StartupMessage" Text="3rad запускается…" TextWrapping="Wrap" MaxWidth="640"
-                       TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Foreground="{DynamicResource MutedForeground}" FontSize="16" />
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition MinWidth="400" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition x:Name="AiColumn" Width="0" />
+            </Grid.ColumnDefinitions>
+
+            <Grid x:Name="BrowserHost">
+                <TextBlock x:Name="StartupMessage" Text="3rad запускается…" TextWrapping="Wrap" MaxWidth="640"
+                           TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedForeground}" FontSize="16" />
+            </Grid>
+
+            <GridSplitter x:Name="AiSplitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch" Focusable="False"
+                          Background="{DynamicResource ToolbarBackground}" Visibility="Collapsed" />
+            <local:AiPanel x:Name="AiPanel" Grid.Column="2" Visibility="Collapsed" />
         </Grid>
 
-        <!-- The transparent margin leaves room for the shadow; PlaceMenu compensates for it. -->
-        <Popup x:Name="AppMenu" PlacementTarget="{Binding ElementName=MenuButton}" Placement="Custom"
-               StaysOpen="False" AllowsTransparency="True">
-            <Grid x:Name="MenuPanel" Width="388" Focusable="True" FocusVisualStyle="{x:Null}"
-                  KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
-                <Grid.RenderTransform>
-                    <TranslateTransform x:Name="MenuOffset" />
-                </Grid.RenderTransform>
-                <Border Margin="24" CornerRadius="26" Background="{DynamicResource PopupBackground}"
-                        BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1">
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Opacity="0.3" />
-                    </Border.Effect>
-                </Border>
-                <StackPanel Margin="35">
+        <local:SoftMenu x:Name="AppMenu" AlignRight="True" PlacementTarget="{Binding ElementName=MenuButton}">
+            <ContentControl Width="388" Style="{StaticResource MenuCard}">
+                <StackPanel>
                     <Button x:Name="MenuUpdate" Tag="&#xE74A;" Margin="0,0,0,8" Style="{StaticResource MenuItemButton}"
                             Background="{DynamicResource ActionBrush}" Foreground="{DynamicResource OnActionBrush}" />
                     <Button x:Name="MenuNewTab" Tag="&#xE710;" Content="Новая вкладка" Style="{StaticResource MenuItemButton}" />
@@ -144,7 +147,7 @@
                     <Button x:Name="MenuThemes" Tag="&#xE790;" Content="Оформление" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuSettings" Tag="&#xE713;" Content="Настройки" Style="{StaticResource MenuItemButton}" />
                 </StackPanel>
-            </Grid>
-        </Popup>
+            </ContentControl>
+        </local:SoftMenu>
     </Grid>
 </Window>

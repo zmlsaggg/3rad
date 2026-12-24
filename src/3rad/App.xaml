@@ -56,6 +56,29 @@
             <Setter Property="Focusable" Value="False" />
         </Style>
 
+        <Style x:Key="MenuCard" TargetType="ContentControl">
+            <Setter Property="Focusable" Value="True" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="Cycle" />
+            <Setter Property="KeyboardNavigation.DirectionalNavigation" Value="Cycle" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContentControl">
+                        <Grid>
+                            <!-- SoftMenu compensates for this margin. The shadow has its own layer to keep text sharp. -->
+                            <Border Margin="24" CornerRadius="26" Background="{DynamicResource PopupBackground}"
+                                    BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Opacity="0.3" />
+                                </Border.Effect>
+                            </Border>
+                            <ContentPresenter Margin="35" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Menu rows carry their icon glyph in Tag. -->
         <DataTemplate x:Key="MenuItemContent">
             <DockPanel>

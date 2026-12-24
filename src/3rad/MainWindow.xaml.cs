@@ -4,15 +4,14 @@ using Microsoft.Win32;
 using ThreeRad.Security;
 using ThreeRad.Services;
 using ThreeRad.Themes;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Shell;
 using System.Windows.Threading;
 
@@ -21,6 +20,7 @@ namespace ThreeRad;
 public partial class MainWindow : Window
 {
     private static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromHours(6);
+    private const double MinAiPanelWidth = 340;
 
     private readonly UpdateService _updateService = new();
     private UpdateManifest? _availableUpdate;
@@ -35,6 +35,9 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _updateCheckTimer = new() { Interval = UpdateCheckInterval };
     private CoreWebView2Environment? _environment;
     private BrowserTab? _activeTab;
+    private readonly HashSet<string> _signedInAiServices = new();
+    private bool _pageAskedToClose;
+    private bool _closeConfirmed;
     private bool _extensionsChecked;
     private IReadOnlyList<string> _extensionStatuses = ["Расширения проверяются…"];
 
@@ -53,13 +56,14 @@ public partial class MainWindow : Window
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         _settings = BrowserSettings.Load(SettingsPath);
         ThemeService.Apply(Theme);
+        Motion.Enabled = _settings.AnimationsEnabled;
 
         Loaded += OnLoaded;
-        Closing += (_, _) =>
+        Closing += OnClosing;
+        Closed += (_, _) =>
         {
             _memoryTimer.Stop();
             _updateCheckTimer.Stop();
-            _settings.Save(SettingsPath);
         };
         PreviewKeyDown += OnPreviewKeyDown;
 
@@ -69,8 +73,8 @@ public partial class MainWindow : Window
             TabScroller.ScrollToHorizontalOffset(TabScroller.HorizontalOffset - e.Delta);
             e.Handled = true;
         };
-        BackButton.Click += (_, _) => NavigateBack();
-        ForwardButton.Click += (_, _) => NavigateForward();
+        BackButton.Click += (_, _) => NavigateBack(_activeTab?.View?.CoreWebView2);
+        ForwardButton.Click += (_, _) => NavigateForward(_activeTab?.View?.CoreWebView2);
         ReloadButton.Click += (_, _) => _activeTab?.View?.CoreWebView2?.Reload();
         AddressBox.KeyDown += OnAddressKeyDown;
         ShieldButton.Click += (_, _) => ToggleTrackingProtection();
@@ -83,6 +87,7 @@ public partial class MainWindow : Window
         StateChanged += (_, _) => UpdateWindowControls();
         UpdateWindowControls();
         InitializeMenu();
+        InitializeAi();
 
         _memoryTimer.Tick += async (_, _) => await SuspendInactiveTabsAsync();
         _memoryTimer.Start();
@@ -132,7 +137,7 @@ public partial class MainWindow : Window
 
     // ---- Tabs ----
 
-    private async Task CreateTabAsync(string url)
+    private async Task CreateTabAsync(string url, Action<CoreWebView2>? attachToOpener = null)
     {
         if (_environment is null)
             return;
@@ -166,14 +171,18 @@ public partial class MainWindow : Window
         };
         WindowChrome.SetIsHitTestVisibleInChrome(header, true);
 
-        var tab = new BrowserTab(url, header, title);
+        var tab = new BrowserTab(url, header, title)
+        {
+            Opener = attachToOpener is null ? null : _activeTab,
+            AttachToOpener = attachToOpener
+        };
         header.Click += async (_, _) => await ActivateTabAsync(tab);
         closeButton.Click += async (_, _) => await CloseTabAsync(tab);
 
         _tabs.Add(tab);
         TabBar.Children.Add(header);
         UpdateHeader(tab);
-        AnimateEntrance(header, new TranslateTransform(), offset: 5);
+        Motion.Enter(header, offset: 5);
         await ActivateTabAsync(tab);
     }
 
@@ -227,7 +236,15 @@ public partial class MainWindow : Window
                 return;
 
             ConfigureWebView(tab, view.CoreWebView2);
-            view.CoreWebView2.Navigate(tab.Url);
+            if (tab.AttachToOpener is { } attach)
+            {
+                tab.AttachToOpener = null;
+                attach(view.CoreWebView2);
+            }
+            else
+            {
+                view.CoreWebView2.Navigate(tab.Url);
+            }
         }
 
         // Another tab may have been selected while this one was starting.
@@ -238,10 +255,15 @@ public partial class MainWindow : Window
         StartupMessage.Visibility = Visibility.Collapsed;
         UpdateNavigationButtons();
         tab.View.Focus();
+
+        // The user may have signed in to an AI service in another tab.
+        if (InternalPages.IsSettings(tab.Url))
+            await RefreshAiAccountsAsync(tab.View.CoreWebView2);
     }
 
     private void ConfigureWebView(BrowserTab tab, CoreWebView2 core)
     {
+        ConfigurePageAccess(core, () => _tabs.Contains(tab), () => _ = CloseTabAsync(tab));
         core.Profile.DefaultDownloadFolderPath = DownloadsPath;
         core.Profile.PreferredTrackingPreventionLevel = TrackingLevel;
         core.Settings.IsStatusBarEnabled = false;
@@ -256,21 +278,6 @@ public partial class MainWindow : Window
             // Only the settings page may talk to the browser.
             if (InternalPages.IsSettings(args.Source))
                 await HandleSettingsMessageAsync(core, args.WebMessageAsJson);
-        };
-
-        core.NavigationStarting += (_, args) =>
-        {
-            if (!_settings.HttpsOnlyEnabled || GetSecureUrl(args.Uri) is not { } secureUrl)
-                return;
-
-            // Cancel the insecure request before navigating to the TLS equivalent.
-            // This also applies to redirects because WebView2 raises NavigationStarting for them.
-            args.Cancel = true;
-            Dispatcher.BeginInvoke(() =>
-            {
-                if (_tabs.Contains(tab))
-                    core.Navigate(secureUrl);
-            });
         };
 
         // SourceChanged and HistoryChanged also cover navigation inside a page (pushState, #anchors),
@@ -294,29 +301,59 @@ public partial class MainWindow : Window
             SendTheme(core);
         };
 
-        core.NewWindowRequested += (_, args) =>
-        {
-            args.Handled = true;
-            if (!string.IsNullOrWhiteSpace(args.Uri))
-                Dispatcher.BeginInvoke(async () => await CreateTabAsync(args.Uri));
-        };
-
-        core.DownloadStarting += (_, args) => args.ResultFilePath = GetDownloadPath(args.DownloadOperation.Uri);
-
         core.ProcessFailed += (_, _) =>
         {
             if (_activeTab == tab)
                 Title = "3rad — ошибка процесса страницы";
         };
 
-        // Clicking a page does not close popups by itself: it belongs to another native window.
-        tab.View!.GotFocus += (_, _) => AppMenu.IsOpen = false;
+        tab.View!.GotFocus += (_, _) => SoftMenu.CloseOpen();
 
         if (!_extensionsChecked)
         {
             _extensionsChecked = true;
             _ = InstallExtensionsAsync(core.Profile);
         }
+    }
+
+    // Rules shared by tabs and the AI panel.
+    private void ConfigurePageAccess(CoreWebView2 core, Func<bool> isOpen, Action close)
+    {
+        core.NavigationStarting += (_, args) =>
+        {
+            if (!_settings.HttpsOnlyEnabled || GetSecureUrl(args.Uri) is not { } secureUrl)
+                return;
+
+            // Cancel the insecure request before navigating to the TLS equivalent.
+            // This also applies to redirects because WebView2 raises NavigationStarting for them.
+            args.Cancel = true;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (isOpen())
+                    core.Navigate(secureUrl);
+            });
+        };
+
+        core.NewWindowRequested += async (_, args) =>
+        {
+            args.Handled = true;
+            // The page keeps its link to the new tab: sign-in windows report back through it.
+            using var deferral = args.GetDeferral();
+            await CreateTabAsync(args.Uri, popup => args.NewWindow = popup);
+        };
+
+        // Sign-in windows close themselves. A view must not be disposed inside its own event.
+        core.WindowCloseRequested += (_, _) =>
+        {
+            _pageAskedToClose = true;
+            Dispatcher.BeginInvoke(() =>
+            {
+                _pageAskedToClose = false;
+                close();
+            });
+        };
+
+        core.DownloadStarting += (_, args) => args.ResultFilePath = GetDownloadPath(args.DownloadOperation.Uri);
     }
 
     private async Task CloseTabAsync(BrowserTab tab)
@@ -342,7 +379,9 @@ public partial class MainWindow : Window
         if (_activeTab == tab)
         {
             _activeTab = null;
-            await ActivateTabAsync(_tabs[Math.Min(index, _tabs.Count - 1)]);
+            await ActivateTabAsync(tab.Opener is { } opener && _tabs.Contains(opener)
+                ? opener
+                : _tabs[Math.Min(index, _tabs.Count - 1)]);
         }
     }
 
@@ -411,19 +450,6 @@ public partial class MainWindow : Window
 
     private void UpdateWindowTitle() => Title = "3rad — " + _activeTab?.Title;
 
-    private void AnimateEntrance(UIElement element, TranslateTransform transform, double offset)
-    {
-        if (!_settings.AnimationsEnabled)
-            return;
-
-        element.RenderTransform = transform;
-        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-        var duration = TimeSpan.FromMilliseconds(170);
-        element.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
-        transform.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(offset, 0, duration) { EasingFunction = ease });
-    }
-
     // ---- Navigation ----
 
     private void OnAddressKeyDown(object sender, KeyEventArgs e)
@@ -461,15 +487,15 @@ public partial class MainWindow : Window
             ? new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri.AbsoluteUri
             : null;
 
-    private void NavigateBack()
+    private static void NavigateBack(CoreWebView2? core)
     {
-        if (_activeTab?.View?.CoreWebView2 is { CanGoBack: true } core)
+        if (core is { CanGoBack: true })
             core.GoBack();
     }
 
-    private void NavigateForward()
+    private static void NavigateForward(CoreWebView2? core)
     {
-        if (_activeTab?.View?.CoreWebView2 is { CanGoForward: true } core)
+        if (core is { CanGoForward: true })
             core.GoForward();
     }
 
@@ -533,9 +559,21 @@ public partial class MainWindow : Window
         {
             case "ready":
                 core.PostWebMessageAsJson(BuildSettingsState());
+                await RefreshAiAccountsAsync(core);
                 break;
             case "set":
                 ChangeSetting(root.GetProperty("key").GetString(), root.GetProperty("value"));
+                // Sign-ins are not looked up while the AI panel is off.
+                await RefreshAiAccountsAsync(core);
+                break;
+            case "aiShow":
+                SetAiServiceVisible(root.GetProperty("id").GetString()!, root.GetProperty("value").GetBoolean());
+                break;
+            case "aiOpen":
+                await OpenAiAsync(root.GetProperty("id").GetString());
+                break;
+            case "aiSignOut":
+                await SignOutOfAiAsync(core, root.GetProperty("id").GetString()!);
                 break;
             case "hashFile":
                 await HashFileAsync(core);
@@ -562,6 +600,9 @@ public partial class MainWindow : Window
             case "animationsEnabled":
                 _settings.AnimationsEnabled = value.GetBoolean();
                 break;
+            case "aiEnabled":
+                _settings.AiEnabled = value.GetBoolean();
+                break;
             case "trackingProtectionEnabled":
                 _settings.TrackingProtectionEnabled = value.GetBoolean();
                 break;
@@ -584,7 +625,9 @@ public partial class MainWindow : Window
         _settings.Save(SettingsPath);
         ThemeService.Apply(Theme);
         WindowFrame.Apply(this, Theme.IsDark);
+        Motion.Enabled = _settings.AnimationsEnabled;
         UpdateProtectionButton();
+        UpdateAi();
 
         foreach (var tab in _tabs)
         {
@@ -640,6 +683,13 @@ public partial class MainWindow : Window
             text = ThemeColors.Css(theme.Text),
             accent = ThemeColors.Css(theme.Accent)
         }),
+        aiServices = AiServices.All.Select(service => new
+        {
+            id = service.Id,
+            name = service.Name,
+            visible = !_settings.HiddenAiServices.Contains(service.Id),
+            signedIn = service.SessionCookies.Length == 0 ? (bool?)null : _signedInAiServices.Contains(service.Id)
+        }),
         extensions = _extensionStatuses,
         update = new { version = _availableUpdate?.Version, busy = _updateBusy, status = _updateStatus },
         settings = new
@@ -647,6 +697,7 @@ public partial class MainWindow : Window
             searchEngine = _settings.SearchEngine,
             themeId = Theme.Id,
             animationsEnabled = _settings.AnimationsEnabled,
+            aiEnabled = _settings.AiEnabled,
             trackingProtectionEnabled = _settings.TrackingProtectionEnabled,
             httpsOnlyEnabled = _settings.HttpsOnlyEnabled,
             memorySaverEnabled = _settings.MemorySaverEnabled,
@@ -708,6 +759,147 @@ public partial class MainWindow : Window
         }
 
         SendSettingsState();
+    }
+
+    // ---- AI panel ----
+
+    private IEnumerable<AiService> VisibleAiServices =>
+        AiServices.All.Where(service => !_settings.HiddenAiServices.Contains(service.Id));
+
+    private void InitializeAi()
+    {
+        AiButton.Click += async (_, _) =>
+        {
+            if (AiPanel.IsVisible)
+                CloseAi();
+            else
+                await OpenAiAsync(_settings.LastAiService);
+        };
+        AiPanel.CloseRequested += CloseAi;
+        AiPanel.ManageRequested += async () => await OpenSettingsAsync("#ai");
+        AiPanel.ServiceRequested += async service => await OpenAiAsync(service.Id);
+        AiPanel.MoveToTabRequested += async url =>
+        {
+            CloseAi();
+            await CreateTabAsync(url);
+        };
+        AiPanel.CoreCreated += core => ConfigurePageAccess(core, () => AiPanel.Core == core, CloseAi);
+        AiPanel.Navigated += async core => await RefreshAiAccountsAsync(core);
+
+        // Leave room for the page when the window gets narrower.
+        SizeChanged += (_, _) => AiColumn.MaxWidth = Math.Max(MinAiPanelWidth, ActualWidth - 410);
+        UpdateAi();
+    }
+
+    private void UpdateAi()
+    {
+        AiButton.Visibility = _settings.AiEnabled ? Visibility.Visible : Visibility.Collapsed;
+        if (!_settings.AiEnabled || VisibleAiServices.All(service => service.Id != AiPanel.ServiceId))
+            CloseAi();
+        else
+            AiPanel.SetServices(VisibleAiServices);
+    }
+
+    private async Task OpenAiAsync(string? serviceId)
+    {
+        if (_environment is null || !_settings.AiEnabled)
+            return;
+
+        var service = VisibleAiServices.FirstOrDefault(item => item.Id == serviceId) ?? VisibleAiServices.FirstOrDefault();
+        if (service is null)
+        {
+            await OpenSettingsAsync("#ai");
+            return;
+        }
+
+        if (!AiPanel.IsVisible)
+        {
+            AiColumn.MinWidth = MinAiPanelWidth;
+            AiColumn.Width = new GridLength(Math.Max(MinAiPanelWidth, _settings.AiPanelWidth));
+            AiSplitter.Visibility = Visibility.Visible;
+            AiPanel.Visibility = Visibility.Visible;
+        }
+
+        _settings.LastAiService = service.Id;
+        var shown = AiPanel.ShowAsync(_environment, service);
+        AiPanel.SetServices(VisibleAiServices);
+        await shown;
+    }
+
+    private void CloseAi()
+    {
+        if (AiPanel.Visibility != Visibility.Visible)
+            return;
+
+        RememberAiPanelWidth();
+        AiPanel.Unload();
+        AiPanel.Visibility = Visibility.Collapsed;
+        AiSplitter.Visibility = Visibility.Collapsed;
+        AiColumn.MinWidth = 0;
+        AiColumn.Width = new GridLength(0);
+    }
+
+    private void RememberAiPanelWidth()
+    {
+        if (AiPanel.Visibility == Visibility.Visible)
+            _settings.AiPanelWidth = AiColumn.ActualWidth;
+    }
+
+    private void SetAiServiceVisible(string id, bool visible)
+    {
+        _settings.HiddenAiServices.Remove(id);
+        if (!visible)
+            _settings.HiddenAiServices.Add(id);
+        SaveAndApplySettings();
+    }
+
+    // Looks up which services have a sign-in cookie. The cookie values are not used.
+    private async Task RefreshAiAccountsAsync(CoreWebView2 core)
+    {
+        if (!_settings.AiEnabled || !_tabs.Any(tab => InternalPages.IsSettings(tab.Url)))
+            return;
+
+        var changed = false;
+        try
+        {
+            foreach (var service in AiServices.All.Where(service => service.SessionCookies.Length > 0))
+            {
+                var cookies = await core.CookieManager.GetCookiesAsync(service.Url);
+                var signedIn = cookies.Any(cookie => service.SessionCookies.Any(prefix =>
+                    cookie.Name.StartsWith(prefix, StringComparison.Ordinal)));
+                changed |= signedIn ? _signedInAiServices.Add(service.Id) : _signedInAiServices.Remove(service.Id);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            // The page that was asked has been closed; the next one repeats the check.
+        }
+
+        if (changed)
+            SendSettingsState();
+    }
+
+    private async Task SignOutOfAiAsync(CoreWebView2 core, string id)
+    {
+        // A dialog must not run its message loop inside the WebView2 event that asked for it.
+        await Dispatcher.Yield();
+
+        var service = AiServices.All.First(item => item.Id == id);
+        var message = service.SharedAccount is null
+            ? "Чаты останутся в аккаунте. Чтобы вернуться к ним, войдите снова."
+            : $"{service.Name} использует общий аккаунт {service.SharedAccount}: вы выйдете и из других его сервисов в этом браузере.";
+        if (!DialogWindow.Show(this, $"Выйти из {service.SharedAccount ?? service.Name}?", message, accept: "Выйти", cancel: "Отмена"))
+            return;
+
+        foreach (var url in service.SignInUrls.Prepend(service.Url))
+        {
+            foreach (var cookie in await core.CookieManager.GetCookiesAsync(url))
+                core.CookieManager.DeleteCookie(cookie);
+        }
+
+        if (AiPanel.ServiceId == id)
+            AiPanel.Core?.Reload();
+        await RefreshAiAccountsAsync(core);
     }
 
     // ---- Updates ----
@@ -811,22 +1003,8 @@ public partial class MainWindow : Window
 
     private void InitializeMenu()
     {
-        AppMenu.CustomPopupPlacementCallback = PlaceMenu;
         MenuButton.Click += (_, _) => OpenMenu();
-        Deactivated += (_, _) => AppMenu.IsOpen = false;
-
-        // The press that closes the menu must not reopen it.
-        AppMenu.Opened += (_, _) => MenuButton.IsHitTestVisible = false;
-        AppMenu.Closed += (_, _) => MenuButton.IsHitTestVisible = true;
-        MenuPanel.PreviewKeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Escape)
-                return;
-
-            e.Handled = true;
-            AppMenu.IsOpen = false;
-            MenuButton.Focus();
-        };
+        Deactivated += (_, _) => SoftMenu.CloseOpen();
 
         AddItem(MenuUpdate, () => _ = InstallUpdateAsync());
         AddItem(MenuNewTab, () => _ = CreateTabAsync(InternalPages.StartUrl));
@@ -856,27 +1034,29 @@ public partial class MainWindow : Window
         MenuMemory.IsChecked = _settings.MemorySaverEnabled;
 
         AppMenu.IsOpen = true;
-        AnimateEntrance(MenuPanel, MenuOffset, offset: -10);
-        MenuPanel.Focus();
-    }
-
-    // Aligns the visible panel (without its shadow margin) with the right edge of the button.
-    private CustomPopupPlacement[] PlaceMenu(Size popup, Size target, Point offset)
-    {
-        const double shadowMargin = 24;
-        const double gap = 8;
-        var scale = target.Width / MenuButton.ActualWidth;
-        return
-        [
-            new CustomPopupPlacement(
-                new Point(
-                    target.Width - popup.Width + shadowMargin * scale,
-                    target.Height + (gap - shadowMargin) * scale),
-                PopupPrimaryAxis.Horizontal)
-        ];
     }
 
     // ---- Window ----
+
+    // The WebView2 control closes its whole window when a page calls window.close(). The event that
+    // names the page comes right after, so the window waits for it before it closes.
+    private void OnClosing(object? sender, CancelEventArgs e)
+    {
+        RememberAiPanelWidth();
+        _settings.Save(SettingsPath);
+        if (_closeConfirmed)
+            return;
+
+        e.Cancel = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_pageAskedToClose)
+                return;
+
+            _closeConfirmed = true;
+            Close();
+        });
+    }
 
     private void UpdateWindowControls()
     {
@@ -889,6 +1069,7 @@ public partial class MainWindow : Window
     {
         // With Alt held, WPF reports Key.System and puts the real key into SystemKey.
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var focused = AiPanel.IsKeyboardFocusWithin ? AiPanel.Core : _activeTab?.View?.CoreWebView2;
         switch (Keyboard.Modifiers, key)
         {
             case (ModifierKeys.Control, Key.L):
@@ -920,15 +1101,15 @@ public partial class MainWindow : Window
             case (ModifierKeys.Control, Key.R):
             case (ModifierKeys.None, Key.F5):
                 e.Handled = true;
-                _activeTab?.View?.CoreWebView2?.Reload();
+                focused?.Reload();
                 break;
             case (ModifierKeys.Alt, Key.Left):
                 e.Handled = true;
-                NavigateBack();
+                NavigateBack(focused);
                 break;
             case (ModifierKeys.Alt, Key.Right):
                 e.Handled = true;
-                NavigateForward();
+                NavigateForward(focused);
                 break;
             case (ModifierKeys.None, Key.Escape) when AddressBox.IsFocused:
                 e.Handled = true;
