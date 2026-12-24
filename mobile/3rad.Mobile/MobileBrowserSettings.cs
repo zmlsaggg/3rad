@@ -1,0 +1,89 @@
+using System.Text.Json;
+using Microsoft.Maui.Storage;
+
+namespace ThreeRad.Mobile;
+
+/// <summary>
+/// Platform-neutral browser preferences. Secrets such as passwords or session tokens must not
+/// be stored here; those belong in SecureStorage.
+/// </summary>
+internal sealed class MobileBrowserSettings
+{
+    private const string StorageKey = "3rad.mobile.browser-settings.v1";
+
+    public string SearchEngine { get; set; } = "duckduckgo";
+    public string TrackingProtectionLevel { get; set; } = "balanced";
+    public bool NoScriptEnabled { get; set; }
+    public string NoScriptMode { get; set; } = "strict";
+    public List<string> TrustedScriptSites { get; set; } = [];
+    public bool HttpsOnlyEnabled { get; set; } = true;
+    public bool DoNotTrackEnabled { get; set; } = true;
+    public bool BlockThirdPartyCookies { get; set; } = true;
+    public bool NotificationsEnabled { get; set; } = true;
+    public bool RestoreTabsOnStartup { get; set; } = true;
+    public bool MemorySaverEnabled { get; set; } = true;
+    public bool ClearHistoryOnExit { get; set; }
+
+    public static MobileBrowserSettings Load()
+    {
+        try
+        {
+            var json = Preferences.Default.Get(StorageKey, string.Empty);
+            if (string.IsNullOrWhiteSpace(json))
+                return new MobileBrowserSettings();
+
+            var settings = JsonSerializer.Deserialize<MobileBrowserSettings>(json) ?? new MobileBrowserSettings();
+            if (settings.TrackingProtectionLevel is not ("off" or "basic" or "balanced" or "strict"))
+                settings.TrackingProtectionLevel = "balanced";
+            if (settings.NoScriptMode is not ("balanced" or "strict"))
+                settings.NoScriptMode = "strict";
+            settings.TrustedScriptSites ??= [];
+            return settings;
+        }
+        catch
+        {
+            return new MobileBrowserSettings();
+        }
+    }
+
+    public void Save()
+    {
+        Preferences.Default.Set(StorageKey, JsonSerializer.Serialize(this));
+    }
+
+    public bool IsTrustedScriptSite(string host)
+    {
+        var normalized = host.TrimEnd('.').ToLowerInvariant();
+        return TrustedScriptSites.Any(entry =>
+        {
+            var allowed = entry.Trim().ToLowerInvariant();
+            if (allowed.StartsWith("*.", StringComparison.Ordinal))
+                return normalized.EndsWith(allowed[1..], StringComparison.OrdinalIgnoreCase);
+            return normalized.Equals(allowed, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    public bool IsJavaScriptEnabledFor(string? address)
+    {
+        if (!NoScriptEnabled || !string.Equals(NoScriptMode, "strict", StringComparison.Ordinal))
+            return true;
+
+        return Uri.TryCreate(address, UriKind.Absolute, out var uri) && IsTrustedScriptSite(uri.Host);
+    }
+
+    public void AddTrustedSite(string host)
+    {
+        if (Uri.CheckHostName(host) != UriHostNameType.Dns)
+            return;
+
+        if (!IsTrustedScriptSite(host))
+            TrustedScriptSites.Add(host.ToLowerInvariant());
+
+        TrustedScriptSites = TrustedScriptSites
+            .Select(value => value.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(200)
+            .ToList();
+        Save();
+    }
+}

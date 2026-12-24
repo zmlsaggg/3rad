@@ -1,0 +1,72 @@
+using System.Text.Json;
+using Microsoft.Maui.Storage;
+
+namespace ThreeRad.Mobile;
+
+internal sealed record MobileHistoryEntry(string Url, string Title, DateTimeOffset VisitedAt);
+
+internal sealed class MobileHistoryStore
+{
+    private const int MaximumEntries = 500;
+    private readonly string _path = Path.Combine(FileSystem.AppDataDirectory, "history.json");
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public async Task RecordVisitAsync(string url, string title)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return;
+
+        await _gate.WaitAsync();
+        try
+        {
+            var entries = await ReadCoreAsync();
+            entries.RemoveAll(entry => entry.Url.Equals(url, StringComparison.OrdinalIgnoreCase));
+            entries.Insert(0, new MobileHistoryEntry(url, title, DateTimeOffset.UtcNow));
+            entries = entries.Take(MaximumEntries).ToList();
+            Directory.CreateDirectory(FileSystem.AppDataDirectory);
+            await File.WriteAllTextAsync(_path, JsonSerializer.Serialize(entries));
+        }
+        catch (IOException) { }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<IReadOnlyList<MobileHistoryEntry>> GetRecentAsync(int count = 100)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var entries = await ReadCoreAsync();
+            return entries.Take(Math.Clamp(count, 1, MaximumEntries)).ToArray();
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task ClearAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (File.Exists(_path))
+                File.Delete(_path);
+        }
+        catch (IOException) { }
+        finally { _gate.Release(); }
+    }
+
+    private async Task<List<MobileHistoryEntry>> ReadCoreAsync()
+    {
+        if (!File.Exists(_path))
+            return [];
+
+        try
+        {
+            return await JsonSerializer.DeserializeAsync<List<MobileHistoryEntry>>(
+                File.OpenRead(_path)) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+}
