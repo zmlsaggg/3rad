@@ -22,11 +22,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: 3rad-mobile-preview-${{ github.ref }}
-  # Keep Apple builds queued so iOS and Mac Catalyst are both validated for each PR head.
-  cancel-in-progress: false
-
 jobs:
   android:
     name: Android APK
