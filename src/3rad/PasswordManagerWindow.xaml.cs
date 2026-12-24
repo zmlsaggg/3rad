@@ -110,21 +110,13 @@ public partial class PasswordManagerWindow : Window
     private void Generate_Click(object sender, RoutedEventArgs e)
     {
         const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-+";
-        var bytes = RandomNumberGenerator.GetBytes(24);
-        try
-        {
-            var password = new char[24];
-            for (var index = 0; index < password.Length; index++)
-                password[index] = alphabet[bytes[index] % alphabet.Length];
-            var generated = new string(password);
-            PasswordBox.Password = generated;
-            PasswordTextBox.Text = generated;
-            StatusText.Text = "Создан случайный пароль из 24 символов.";
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(bytes);
-        }
+        var password = new char[24];
+        for (var index = 0; index < password.Length; index++)
+            password[index] = alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)];
+        var generated = new string(password);
+        PasswordBox.Password = generated;
+        PasswordTextBox.Text = generated;
+        StatusText.Text = "Создан случайный пароль из 24 символов.";
     }
 
     private void Copy_Click(object sender, RoutedEventArgs e)
