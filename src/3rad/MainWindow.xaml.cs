@@ -290,7 +290,6 @@ public partial class MainWindow : Window
             var view = new WebView2();
             var pageColor = (FindResource("PageBackground") as SolidColorBrush)?.Color ?? Colors.Transparent;
             view.DefaultBackgroundColor = System.Drawing.Color.FromArgb(pageColor.A, pageColor.R, pageColor.G, pageColor.B);
-            view.Background = new SolidColorBrush(pageColor);
             tab.View = view;
             BrowserHost.Children.Add(view);
 
