@@ -110,7 +110,7 @@ if (-not $generatedSetup) {
     throw "Velopack did not create a Windows Setup bundle in $outputPath."
 }
 $setupPath = Join-Path $outputPath "3rad-Setup.exe"
-Copy-Item -LiteralPath $generatedSetup -Destination $setupPath -Force
+Move-Item -LiteralPath $generatedSetup -Destination $setupPath -Force
 
 $hash = (Get-FileHash -LiteralPath $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
 [System.IO.File]::WriteAllText(
