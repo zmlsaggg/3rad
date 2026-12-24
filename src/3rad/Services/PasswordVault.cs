@@ -1,32 +1,66 @@
+using System.IO;
 using System.Security.Cryptography;
 using ThreeRad.Security;
 
 namespace ThreeRad.Services;
 
-internal sealed record SavedCredential(string Host, string Username, string Password, string DisplayName, DateTime UpdatedUtc);
+internal sealed record SavedCredential(
+    string Host, string Username, string Password, string DisplayName, DateTime UpdatedUtc);
 
 internal sealed class PasswordVaultData
 {
     public List<SavedCredential> Credentials { get; set; } = [];
 }
 
-/// <summary>Encrypted local password vault. Secrets are protected with the same AES-GCM + DPAPI store as settings.</summary>
+/// <summary>
+/// A lazy, DPAPI-bound encrypted vault. The content is decrypted only after an explicit unlock
+/// and its in-memory copy can be discarded when the manager closes.
+/// </summary>
 internal sealed class PasswordVault
 {
     private readonly string _path;
-    private readonly PasswordVaultData _data;
+    private PasswordVaultData? _data;
 
-    public PasswordVault(string path)
+    public PasswordVault(string path) => _path = path;
+
+    public bool IsUnlocked => _data is not null;
+    public bool HasStoredData => File.Exists(_path + ".enc") || File.Exists(_path);
+    public int Count => Data.Credentials.Count;
+
+    public void Unlock() =>
+        _data ??= EncryptedJsonStore.LoadOrMigrate(_path, static () => new PasswordVaultData());
+
+    public void Lock() => _data = null;
+
+    public IReadOnlyList<SavedCredential> GetAll() =>
+        Data.Credentials
+            .OrderBy(item => item.Host, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(item => item.Username, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    public void Save(SavedCredential credential)
     {
-        _path = path;
-        _data = EncryptedJsonStore.LoadOrMigrate(path, static () => new PasswordVaultData());
-    }
+        ArgumentNullException.ThrowIfNull(credential);
+        var host = NormalizeHost(credential.Host);
+        if (host.Length == 0 || credential.Password.Length == 0)
+            throw new InvalidDataException("Укажите сайт и пароль.");
 
-    public int Count => _data.Credentials.Count;
+        var saved = credential with { Host = host, UpdatedUtc = DateTime.UtcNow };
+        var key = MakeKey(host, saved.Username);
+        var data = Data;
+        var index = data.Credentials.FindIndex(item =>
+            MakeKey(item.Host, item.Username).Equals(key, StringComparison.OrdinalIgnoreCase));
+        if (index >= 0)
+            data.Credentials[index] = saved;
+        else
+            data.Credentials.Add(saved);
+        Persist();
+    }
 
     public void Import(IEnumerable<SavedCredential> imported)
     {
-        var merged = _data.Credentials.ToDictionary(
+        var data = Data;
+        var merged = data.Credentials.ToDictionary(
             item => MakeKey(item.Host, item.Username),
             StringComparer.OrdinalIgnoreCase);
 
@@ -34,15 +68,17 @@ internal sealed class PasswordVault
         {
             if (string.IsNullOrWhiteSpace(item.Host) || string.IsNullOrEmpty(item.Password))
                 continue;
-
-            merged[MakeKey(item.Host, item.Username)] = item;
+            var host = NormalizeHost(item.Host);
+            if (host.Length == 0)
+                continue;
+            merged[MakeKey(host, item.Username)] = item with { Host = host };
         }
 
-        _data.Credentials = merged.Values
+        data.Credentials = merged.Values
             .OrderBy(item => item.Host, StringComparer.OrdinalIgnoreCase)
             .ThenBy(item => item.Username, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        Save();
+        Persist();
     }
 
     public IReadOnlyList<SavedCredential> FindForHost(string host)
@@ -50,26 +86,45 @@ internal sealed class PasswordVault
         if (string.IsNullOrWhiteSpace(host))
             return [];
 
-        return _data.Credentials.Where(item =>
-            host.Equals(item.Host, StringComparison.OrdinalIgnoreCase) ||
-            host.EndsWith("." + item.Host, StringComparison.OrdinalIgnoreCase))
+        var normalized = NormalizeHost(host);
+        return Data.Credentials.Where(item =>
+                normalized.Equals(item.Host, StringComparison.OrdinalIgnoreCase) ||
+                normalized.EndsWith("." + item.Host, StringComparison.OrdinalIgnoreCase))
             .Take(8)
             .ToArray();
     }
 
-    public void Clear()
+    public void Delete(string host, string username)
     {
-        foreach (var item in _data.Credentials)
-        {
-            // The strings are immutable; dropping the references is the best available managed cleanup.
-            _ = item.Password.Length;
-        }
-        _data.Credentials.Clear();
-        Save();
+        var key = MakeKey(NormalizeHost(host), username);
+        Data.Credentials.RemoveAll(item =>
+            MakeKey(item.Host, item.Username).Equals(key, StringComparison.OrdinalIgnoreCase));
+        Persist();
     }
 
-    private void Save() => EncryptedJsonStore.Save(_path, _data);
+    public void Clear()
+    {
+        Data.Credentials.Clear();
+        Persist();
+    }
+
+    private PasswordVaultData Data =>
+        _data ?? throw new InvalidOperationException("Хранилище паролей заблокировано.");
+
+    private void Persist() => EncryptedJsonStore.Save(_path, Data);
+
+    private static string NormalizeHost(string value)
+    {
+        var input = (value ?? string.Empty).Trim();
+        if (Uri.TryCreate(input, UriKind.Absolute, out var uri) &&
+            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            return uri.IdnHost.TrimEnd('.').ToLowerInvariant();
+
+        input = input.TrimStart('.').TrimEnd('.').ToLowerInvariant();
+        return Uri.CheckHostName(input) == UriHostNameType.Dns ? input : string.Empty;
+    }
 
     private static string MakeKey(string host, string username) =>
-        host.Trim().TrimStart('.').ToLowerInvariant() + "\n" + (username ?? string.Empty).Trim().ToLowerInvariant();
+        host.Trim().TrimStart('.').ToLowerInvariant() + "\n" +
+        (username ?? string.Empty).Trim().ToLowerInvariant();
 }

@@ -57,11 +57,16 @@ internal sealed class UpdateService
     public Task<UpdateInfo?> CheckForUpdateAsync() =>
         _manager.CheckForUpdatesAsync();
 
-    public Task DownloadUpdateAsync(UpdateInfo update, Action<int>? progress = null) =>
-        _manager.DownloadUpdatesAsync(update, progress);
+    public Task DownloadUpdateAsync(
+        UpdateInfo update,
+        Action<int>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        _manager.DownloadUpdatesAsync(update, progress, cancellationToken);
 
+    // Keep the update experience inside 3rad. The updater helper must not show its
+    // own legacy progress dialog after the modern in-app progress window has completed.
     public void ApplyUpdateAndRestart(UpdateInfo update) =>
-        _manager.ApplyUpdatesAndRestart(update.TargetFullRelease);
+        _manager.WaitExitThenApplyUpdates(update.TargetFullRelease, silent: true, restart: true);
 
     /// <summary>
     /// One-time bridge for installations created by the former Inno Setup pipeline.

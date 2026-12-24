@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 
 $root = Split-Path -Parent $PSScriptRoot
-$sourcePath = Join-Path $root "browser-logo-4477411-original (1).png"
+$sourcePath = Join-Path $root "assets/branding/source/browser-logo-4477411-original (1).png"
 $brandingDir = Join-Path $root "src/3rad/branding"
 
 if (-not (Test-Path $sourcePath)) {

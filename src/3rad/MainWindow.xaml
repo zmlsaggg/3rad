@@ -145,7 +145,8 @@
                     <Button x:Name="MenuNewTab" Tag="&#xE710;" Content="Новая вкладка" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuDownloads" Tag="&#xE896;" Content="Загрузки" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuHistory" Tag="&#xE81C;" Content="История" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuPasswords" Tag="&#xE8D7;" Content="Пароли для сайта" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuPasswords" Tag="&#xE8D7;" Content="Заполнить пароль" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuManagePasswords" Tag="&#xE72E;" Content="Менеджер паролей" Style="{StaticResource MenuItemButton}" />
                     <Border Height="1" Margin="12,6" Background="{DynamicResource StrokeBrush}" />
                     <CheckBox x:Name="MenuTracking" Tag="&#xEA18;" Content="Защита от отслеживания" Style="{StaticResource MenuSwitch}" />
                     <CheckBox x:Name="MenuMemory" Tag="&#xE945;" Content="Экономия памяти" Style="{StaticResource MenuSwitch}" />
@@ -157,5 +158,64 @@
                 </StackPanel>
             </ContentControl>
         </local:SoftMenu>
-    </Grid>
+            <Popup x:Name="AddressSuggestionsPopup"
+               PlacementTarget="{Binding ElementName=AddressBox}"
+               Placement="Bottom" VerticalOffset="7" HorizontalOffset="0"
+               StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+            <Border Width="{Binding ActualWidth, ElementName=AddressBox}"
+                    MaxHeight="390" CornerRadius="16" Padding="6"
+                    Background="{DynamicResource PopupBackground}"
+                    BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="24" ShadowDepth="8" Opacity="0.28"/>
+                </Border.Effect>
+                <ListBox x:Name="AddressSuggestionsList" Background="Transparent" BorderThickness="0"
+                         MaxHeight="378" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         PreviewMouseLeftButtonUp="AddressSuggestionsList_PreviewMouseLeftButtonUp">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="10,8"/>
+                            <Setter Property="Margin" Value="0,1"/>
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="Plate" Background="Transparent" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Plate" Property="Background" Value="{DynamicResource HoverBackground}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Plate" Property="Background" Value="{DynamicResource PressedBackground}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="30"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="⌕"
+                                           FontFamily="{StaticResource IconFont}" FontSize="15"
+                                           Foreground="{DynamicResource MutedForeground}" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding Text}" FontSize="13.5" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Detail}" FontSize="11"
+                                               Foreground="{DynamicResource MutedForeground}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
+        </Popup>
+</Grid>
 </Window>

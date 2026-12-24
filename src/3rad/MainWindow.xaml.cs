@@ -54,12 +54,15 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<BrowserDownloadItem> _downloadItems = new();
     private readonly BrowserHistoryStore _historyStore;
     private readonly PasswordVault _passwordVault;
+    private CancellationTokenSource? _addressSuggestionCancellation;
+    private long _addressSuggestionVersion;
     private readonly DispatcherTimer _memoryTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer _updateCheckTimer = new() { Interval = UpdateCheckInterval };
     private CoreWebView2Environment? _environment;
     private BrowserTab? _activeTab;
     private readonly HashSet<string> _signedInAiServices = new();
     private bool _pageAskedToClose;
+    private bool _restartForUpdate;
     private bool _closeConfirmed;
     private bool _extensionsStarted;
     private string? _pendingStartupNavigation;
@@ -123,6 +126,7 @@ public partial class MainWindow : Window
         ForwardButton.Click += (_, _) => NavigateForward(_activeTab?.View?.CoreWebView2);
         ReloadButton.Click += (_, _) => _activeTab?.View?.CoreWebView2?.Reload();
         AddressBox.KeyDown += OnAddressKeyDown;
+        AddressBox.TextChanged += AddressBox_TextChanged;
         ShieldButton.Click += (_, _) => ToggleTrackingProtection();
         DownloadsButton.Click += async (_, _) => await OpenDownloadsAsync();
         StoreButton.Click += async (_, _) => await OpenStoreAsync();
@@ -189,6 +193,7 @@ public partial class MainWindow : Window
             if (!_isPrivateBrowsing)
                 LoadDownloadHistory();
             _ = _adultSiteFilter.RefreshAsync();
+            _ = CheckForUpdatesAsync(force: true);
             var pacUrl = _torService.StartPacServer().AbsoluteUri;
 
             var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
@@ -223,7 +228,6 @@ public partial class MainWindow : Window
                 if (_tabs.LastOrDefault() is { } lastTab)
                     await ActivateTabAsync(lastTab);
             }
-            _ = CheckForUpdatesAsync(force: true);
             _updateCheckTimer.Start();
         }
         catch (Exception ex)
@@ -389,6 +393,36 @@ public partial class MainWindow : Window
         };
 
         core.Settings.IsScriptEnabled = IsScriptEnabledFor(core.Source);
+        if (!_isPrivateBrowsing)
+        {
+            _ = core.AddScriptToExecuteOnDocumentCreatedAsync("""
+                (() => {
+                  if (window.top !== window || window.__3radPasswordCaptureInstalled) return;
+                  window.__3radPasswordCaptureInstalled = true;
+                  document.addEventListener('submit', event => {
+                    const form = event.target;
+                    if (!(form instanceof HTMLFormElement)) return;
+                    const fields = [...form.querySelectorAll('input:not([disabled]):not([type="hidden"])')]
+                      .filter(field => field.getClientRects().length);
+                    const password = fields.find(field => (field.type || '').toLowerCase() === 'password' && field.value);
+                    if (!password) return;
+                    const before = fields.filter(field =>
+                      field !== password &&
+                      ['text', 'email', 'tel'].includes((field.type || '').toLowerCase()) &&
+                      !!(field.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING));
+                    const username = before.find(field =>
+                      /user|email|login|identifier/i.test([field.name, field.id, field.autocomplete].join(' '))) ||
+                      before.at(-1);
+                    window.chrome?.webview?.postMessage({
+                      type: 'offerSaveCredential',
+                      username: username?.value || '',
+                      password: password.value
+                    });
+                  }, true);
+                })();
+                """);
+        }
+
         // Keep the private start/settings scheme explicitly filtered; the wildcard also covers
         // normal web requests so DNT and NoScript policies are applied consistently.
         foreach (var filter in InternalPages.Filters)
@@ -481,6 +515,8 @@ public partial class MainWindow : Window
                 await HandleStoreMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsStart(args.Source))
                 await HandleImageGenerationMessageAsync(core, args.WebMessageAsJson);
+            else if (!_isPrivateBrowsing && BrowserHistoryStore.IsWebUrl(args.Source))
+                await HandleWebsiteMessageAsync(core, args.Source, args.WebMessageAsJson);
         };
 
         
@@ -697,20 +733,148 @@ public partial class MainWindow : Window
 
     // ---- Navigation ----
 
+    private void AddressBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!AddressBox.IsKeyboardFocused)
+            return;
+
+        var query = AddressBox.Text.Trim();
+        if (query.Length == 0 || SearchSuggestionService.LooksLikeAddress(query))
+        {
+            CloseAddressSuggestions();
+            return;
+        }
+
+        _ = RefreshAddressSuggestionsAsync(query);
+    }
+
+    private async Task RefreshAddressSuggestionsAsync(string query)
+    {
+        _addressSuggestionCancellation?.Cancel();
+        _addressSuggestionCancellation?.Dispose();
+        var cancellation = new CancellationTokenSource();
+        _addressSuggestionCancellation = cancellation;
+        var version = Interlocked.Increment(ref _addressSuggestionVersion);
+
+        try
+        {
+            await Task.Delay(95, cancellation.Token);
+            var history = await Task.Run(() => _historyStore.Search(query, limit: 12), cancellation.Token);
+            if (version != Volatile.Read(ref _addressSuggestionVersion) ||
+                !AddressBox.IsKeyboardFocused ||
+                !AddressBox.Text.Trim().Equals(query, StringComparison.Ordinal))
+                return;
+
+            var local = history
+                .Where(entry => BrowserHistoryStore.IsWebUrl(entry.Url))
+                .Select(entry =>
+                {
+                    var uri = new Uri(entry.Url);
+                    var title = string.IsNullOrWhiteSpace(entry.Title) ? uri.Host : entry.Title;
+                    return new SearchSuggestion(title, uri.Host + " · История", "history", entry.Url);
+                })
+                .Take(7)
+                .ToList();
+
+            ShowAddressSuggestions(local);
+            var remote = await SearchSuggestionService.GetRemoteAsync(query, _settings.SearchEngine, cancellation.Token);
+            if (version != Volatile.Read(ref _addressSuggestionVersion) ||
+                !AddressBox.IsKeyboardFocused ||
+                !AddressBox.Text.Trim().Equals(query, StringComparison.Ordinal))
+                return;
+
+            var combined = local.Concat(remote)
+                .GroupBy(item => item.Kind == "history" ? item.Value : item.Text,
+                    StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .Take(10)
+                .ToArray();
+            ShowAddressSuggestions(combined);
+        }
+        catch (OperationCanceledException) { }
+        catch
+        {
+            // Search suggestions are optional and must never interrupt address entry.
+        }
+    }
+
+    private void ShowAddressSuggestions(IEnumerable<SearchSuggestion> suggestions)
+    {
+        var items = suggestions.ToArray();
+        AddressSuggestionsList.ItemsSource = items;
+        AddressSuggestionsList.SelectedIndex = -1;
+        AddressSuggestionsPopup.IsOpen = items.Length > 0;
+    }
+
+    private void CloseAddressSuggestions()
+    {
+        AddressSuggestionsPopup.IsOpen = false;
+        AddressSuggestionsList.SelectedIndex = -1;
+        _addressSuggestionCancellation?.Cancel();
+    }
+
+    private void AddressSuggestionsList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (AddressSuggestionsList.SelectedItem is SearchSuggestion suggestion)
+            NavigateFromSuggestion(suggestion);
+    }
+
+    private void NavigateFromSuggestion(SearchSuggestion suggestion)
+    {
+        CloseAddressSuggestions();
+        var destination = suggestion.Kind == "history" && BrowserHistoryStore.IsWebUrl(suggestion.Value)
+            ? suggestion.Value
+            : ResolveAddress(suggestion.Text);
+
+        if (_activeTab is { } tab)
+            NavigateTab(tab, destination);
+        else
+            _pendingStartupNavigation = destination;
+    }
+
     private void OnAddressKeyDown(object sender, KeyEventArgs e)
     {
+        if (AddressSuggestionsPopup.IsOpen && e.Key is Key.Down or Key.Up)
+        {
+            e.Handled = true;
+            var count = AddressSuggestionsList.Items.Count;
+            if (count > 0)
+            {
+                var current = AddressSuggestionsList.SelectedIndex;
+                if (current < 0)
+                    AddressSuggestionsList.SelectedIndex = e.Key == Key.Down ? 0 : count - 1;
+                else
+                    AddressSuggestionsList.SelectedIndex = (current + (e.Key == Key.Down ? 1 : -1) + count) % count;
+                AddressSuggestionsList.ScrollIntoView(AddressSuggestionsList.SelectedItem);
+            }
+            return;
+        }
+
+        if (e.Key == Key.Escape && AddressSuggestionsPopup.IsOpen)
+        {
+            e.Handled = true;
+            CloseAddressSuggestions();
+            return;
+        }
+
         if (e.Key != Key.Enter)
             return;
 
         e.Handled = true;
+        if (AddressSuggestionsPopup.IsOpen && AddressSuggestionsList.SelectedItem is SearchSuggestion selected)
+        {
+            NavigateFromSuggestion(selected);
+            return;
+        }
+
         var value = AddressBox.Text.Trim();
         if (value.Length == 0)
             return;
 
+        CloseAddressSuggestions();
         var destination = ResolveAddress(value);
         if (_activeTab is not { } tab)
         {
-            // The window can receive input while WebView2 is still being initialized.
             _pendingStartupNavigation = destination;
             return;
         }
@@ -1191,12 +1355,42 @@ public partial class MainWindow : Window
     private async Task<string> ImportBrowserDataAsync(BrowserImportRequest request)
     {
         var imported = await BrowserDataImportService.ReadAsync(request);
+        var temporaryExtensionFolders = imported.Extensions
+            .Where(item => item.Temporary)
+            .Select(item => item.SourceDirectory)
+            .Where(path => Path.GetFullPath(path).StartsWith(
+                Path.GetFullPath(Path.Combine(Path.GetTempPath(), "3rad-firefox-xpi-import-")),
+                StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        try
+        {
 
         if (imported.History.Count > 0)
             await Task.Run(() => _historyStore.Import(imported.History));
 
         if (imported.Passwords.Count > 0)
-            _passwordVault.Import(imported.Passwords);
+        {
+            if (!await EnsurePasswordVaultUnlockedAsync("Подтвердите импорт паролей в 3rad"))
+                throw new OperationCanceledException("Импорт паролей отменён.");
+            try
+            {
+                _passwordVault.Import(imported.Passwords);
+            }
+            finally
+            {
+                _passwordVault.Lock();
+            }
+        }
+
+        var importedExtensions = 0;
+        if (imported.Extensions.Count > 0)
+        {
+            if (_activeTab?.View?.CoreWebView2 is { } extensionCore)
+                importedExtensions = await _extensions.ImportUnpackedAsync(extensionCore.Profile, imported.Extensions);
+            else
+                throw new InvalidOperationException("Сначала откройте обычную вкладку, чтобы добавить расширения в профиль.");
+        }
 
         var cookieManager = _activeTab?.View?.CoreWebView2.CookieManager;
         var importedCookies = 0;
@@ -1232,10 +1426,116 @@ public partial class MainWindow : Window
         }
 
         await SendHistoryStateAsync();
-        return $"Импорт завершён. История: {imported.History.Count:N0}; cookies: {importedCookies:N0}; пароли: {imported.Passwords.Count:N0}. " +
+        return $"Импорт завершён. История: {imported.History.Count:N0}; cookies: {importedCookies:N0}; пароли: {imported.Passwords.Count:N0}; расширения: {importedExtensions:N0}. " +
                $"Защита App-Bound пропустила cookies: {imported.SkippedAppBoundCookies:N0}, пароли: {imported.SkippedAppBoundPasswords:N0}. " +
                $"Не удалось расшифровать или добавить: cookies {imported.SkippedUndecryptableCookies + failedCookies:N0}, пароли {imported.SkippedUndecryptablePasswords:N0}. " +
                "После импорта cookies обновите открытую страницу сайта, чтобы применить новую сессию.";
+        }
+        finally
+        {
+            foreach (var folder in temporaryExtensionFolders)
+            {
+                try
+                {
+                    if (Directory.Exists(folder))
+                        Directory.Delete(folder, recursive: true);
+                }
+                catch { }
+            }
+        }
+    }
+
+    private async Task<bool> EnsurePasswordVaultUnlockedAsync(string reason)
+    {
+        if (_passwordVault.IsUnlocked)
+            return true;
+
+        if (_settings.UseWindowsHelloForPasswords)
+        {
+            var result = await WindowsHelloService.VerifyAsync(this, reason);
+            if (result == WindowsHelloOutcome.Declined)
+                return false;
+
+            if (result == WindowsHelloOutcome.Unavailable &&
+                !DialogWindow.Show(this, "Windows Hello недоступен",
+                    "Windows Hello не настроен или недоступен на этом устройстве. Разблокировать хранилище с защитой текущей учётной записи Windows?",
+                    accept: "Продолжить", cancel: "Отмена"))
+                return false;
+        }
+
+        try
+        {
+            _passwordVault.Unlock();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DialogWindow.Show(this, "Не удалось открыть хранилище паролей",
+                "Исходные зашифрованные данные сохранены. Проверьте, что вы вошли в Windows под той же учётной записью.\n\n" + ex.Message,
+                accept: "Понятно");
+            return false;
+        }
+    }
+
+    private async Task OpenPasswordManagerAsync()
+    {
+        if (_isPrivateBrowsing ||
+            !await EnsurePasswordVaultUnlockedAsync("Разблокируйте менеджер паролей 3rad"))
+            return;
+
+        try
+        {
+            var manager = new PasswordManagerWindow(_passwordVault) { Owner = this };
+            manager.ShowDialog();
+        }
+        finally
+        {
+            _passwordVault.Lock();
+        }
+    }
+
+    private async Task HandleWebsiteMessageAsync(CoreWebView2 core, string source, string json)
+    {
+        using var message = JsonDocument.Parse(json);
+        var root = message.RootElement;
+        if (!root.TryGetProperty("type", out var type) || type.GetString() != "offerSaveCredential")
+            return;
+
+        if (!Uri.TryCreate(source, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) ||
+            !Uri.TryCreate(core.Source, UriKind.Absolute, out var currentUri) ||
+            !string.Equals(currentUri.Host, uri.Host, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var username = root.TryGetProperty("username", out var userElement)
+            ? userElement.GetString() ?? string.Empty : string.Empty;
+        var password = root.TryGetProperty("password", out var passElement)
+            ? passElement.GetString() ?? string.Empty : string.Empty;
+        if (password.Length is 0 or > 4096 || username.Length > 512)
+            return;
+
+        await Dispatcher.Yield();
+        if (!DialogWindow.Show(this, "Сохранить пароль?",
+                $"Сохранить учётные данные для {uri.IdnHost}? 3rad сохранит пароль только в локальном зашифрованном хранилище.",
+                accept: "Сохранить", cancel: "Не сейчас"))
+            return;
+        if (!await EnsurePasswordVaultUnlockedAsync("Подтвердите сохранение пароля в 3rad"))
+            return;
+
+        try
+        {
+            _passwordVault.Save(new SavedCredential(uri.IdnHost, username, password, uri.IdnHost, DateTime.UtcNow));
+            DialogWindow.Show(this, "Пароль сохранён",
+                "Запись добавлена в менеджер паролей 3rad.", accept: "Понятно");
+        }
+        catch (Exception ex)
+        {
+            DialogWindow.Show(this, "Не удалось сохранить пароль", ex.Message, accept: "Понятно");
+        }
+        finally
+        {
+            _passwordVault.Lock();
+        }
     }
 
     private async Task FillSavedCredentialAsync()
@@ -1254,52 +1554,55 @@ public partial class MainWindow : Window
             return;
         }
 
-        var matches = _passwordVault.FindForHost(uri.Host);
-        if (matches.Count == 0)
-        {
-            DialogWindow.Show(this, "Пароли для сайта", $"Для {uri.Host} сохранённых учётных записей нет.", accept: "Понятно");
+        if (!await EnsurePasswordVaultUnlockedAsync($"Разблокируйте пароль для {uri.IdnHost}"))
             return;
-        }
-
-        var picker = new CredentialPickerWindow(matches) { Owner = this };
-        if (picker.ShowDialog() != true || picker.SelectedCredential is not { } credential)
-            return;
-
-        var payload = JsonSerializer.Serialize(new
-        {
-            username = credential.Username,
-            password = credential.Password
-        });
-        var script = """
-            (() => {
-              const credential = __CREDENTIAL__;
-              const visible = element => !!(element && element.getClientRects().length);
-              const fields = [...document.querySelectorAll('input:not([disabled]):not([type="hidden"])')]
-                .filter(visible);
-              const password = fields.find(field => (field.type || '').toLowerCase() === 'password');
-              if (!password) return 'password-field-not-found';
-              const before = fields.filter(field =>
-                field !== password &&
-                ['text', 'email', 'tel'].includes((field.type || '').toLowerCase()) &&
-                !!(field.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING));
-              const username = before.find(field =>
-                /user|email|login|identifier/i.test([field.name, field.id, field.autocomplete].join(' '))) ||
-                before.at(-1);
-              const setValue = (field, value) => {
-                if (!field) return;
-                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-                if (setter) setter.call(field, value); else field.value = value;
-                field.dispatchEvent(new Event('input', { bubbles: true }));
-                field.dispatchEvent(new Event('change', { bubbles: true }));
-              };
-              if (username && !username.value) setValue(username, credential.username);
-              setValue(password, credential.password);
-              return 'filled';
-            })();
-            """.Replace("__CREDENTIAL__", payload, StringComparison.Ordinal);
 
         try
         {
+            var matches = _passwordVault.FindForHost(uri.IdnHost);
+            if (matches.Count == 0)
+            {
+                DialogWindow.Show(this, "Пароли для сайта", $"Для {uri.IdnHost} сохранённых учётных записей нет.", accept: "Понятно");
+                return;
+            }
+
+            var picker = new CredentialPickerWindow(matches) { Owner = this };
+            if (picker.ShowDialog() != true || picker.SelectedCredential is not { } credential)
+                return;
+
+            var payload = JsonSerializer.Serialize(new
+            {
+                username = credential.Username,
+                password = credential.Password
+            });
+            var script = """
+                (() => {
+                  const credential = __CREDENTIAL__;
+                  const visible = element => !!(element && element.getClientRects().length);
+                  const fields = [...document.querySelectorAll('input:not([disabled]):not([type="hidden"])')]
+                    .filter(visible);
+                  const password = fields.find(field => (field.type || '').toLowerCase() === 'password');
+                  if (!password) return 'password-field-not-found';
+                  const before = fields.filter(field =>
+                    field !== password &&
+                    ['text', 'email', 'tel'].includes((field.type || '').toLowerCase()) &&
+                    !!(field.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING));
+                  const username = before.find(field =>
+                    /user|email|login|identifier/i.test([field.name, field.id, field.autocomplete].join(' '))) ||
+                    before.at(-1);
+                  const setValue = (field, value) => {
+                    if (!field) return;
+                    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+                    if (setter) setter.call(field, value); else field.value = value;
+                    field.dispatchEvent(new Event('input', { bubbles: true }));
+                    field.dispatchEvent(new Event('change', { bubbles: true }));
+                  };
+                  if (username && !username.value) setValue(username, credential.username);
+                  setValue(password, credential.password);
+                  return 'filled';
+                })();
+                """.Replace("__CREDENTIAL__", payload, StringComparison.Ordinal);
+
             var result = await core.ExecuteScriptAsync(script);
             if (result.Contains("password-field-not-found", StringComparison.Ordinal))
                 DialogWindow.Show(this, "Пароли для сайта", "На странице не найдено поле пароля.", accept: "Понятно");
@@ -1307,6 +1610,10 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             DialogWindow.Show(this, "Пароли для сайта", "Не удалось заполнить форму: " + ex.Message, accept: "Понятно");
+        }
+        finally
+        {
+            _passwordVault.Lock();
         }
     }
 
@@ -1382,6 +1689,15 @@ public partial class MainWindow : Window
             case "extensions":
                 await OpenExtensionsAsync();
                 break;
+            case "openPasswordManager":
+                if (_isPrivateBrowsing)
+                {
+                    DialogWindow.Show(this, "Менеджер паролей", "Менеджер паролей недоступен в приватном окне.", accept: "Понятно");
+                    break;
+                }
+                await Dispatcher.Yield();
+                await OpenPasswordManagerAsync();
+                break;
             case "importBrowserData":
                 if (_isPrivateBrowsing)
                 {
@@ -1429,6 +1745,65 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task<IReadOnlyList<SearchSuggestion>> GetStartPageSuggestionsAsync(
+        string query, CancellationToken cancellationToken)
+    {
+        query = query.Trim();
+        if (query.Length == 0 || query.Length > 120 || SearchSuggestionService.LooksLikeAddress(query))
+            return [];
+
+        var history = _isPrivateBrowsing
+            ? Array.Empty<BrowserHistoryEntry>()
+            : await Task.Run(() => _historyStore.Search(query, limit: 8), cancellationToken);
+
+        return history
+            .Where(entry => BrowserHistoryStore.IsWebUrl(entry.Url) &&
+                            !_adultSiteFilter.IsAdultUrl(entry.Url))
+            .Select(entry =>
+            {
+                var uri = new Uri(entry.Url);
+                var title = string.IsNullOrWhiteSpace(entry.Title) ? uri.IdnHost : entry.Title;
+                return new SearchSuggestion(title, uri.IdnHost + " · История", "history", entry.Url);
+            })
+            .ToArray();
+    }
+
+    private async Task SendStartPageSuggestionsAsync(
+        CoreWebView2 core, string query, string requestId)
+    {
+        if (requestId.Length > 64 || !InternalPages.IsStart(core.Source))
+            return;
+
+        var local = await GetStartPageSuggestionsAsync(query, CancellationToken.None);
+        if (!InternalPages.IsStart(core.Source))
+            return;
+
+        core.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        {
+            type = "searchSuggestions",
+            requestId,
+            items = local
+        }, JsonSerializerOptions.Web));
+
+        var remote = await SearchSuggestionService.GetRemoteAsync(query, _settings.SearchEngine);
+        if (!InternalPages.IsStart(core.Source))
+            return;
+
+        var items = local.Concat(remote)
+            .GroupBy(item => item.Kind == "history" ? item.Value : item.Text,
+                StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First())
+            .Take(10)
+            .ToArray();
+
+        core.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        {
+            type = "searchSuggestions",
+            requestId,
+            items
+        }, JsonSerializerOptions.Web));
+    }
+
     private async Task HandleImageGenerationMessageAsync(CoreWebView2 core, string json)
     {
         using var message = JsonDocument.Parse(json);
@@ -1437,6 +1812,15 @@ public partial class MainWindow : Window
             return;
 
         var type = typeElement.GetString();
+        if (type == "searchSuggest")
+        {
+            var query = root.TryGetProperty("query", out var queryElement) ? queryElement.GetString() : null;
+            var suggestionRequestId = root.TryGetProperty("requestId", out var idElement) ? idElement.GetString() : null;
+            if (!string.IsNullOrWhiteSpace(query) && !string.IsNullOrWhiteSpace(suggestionRequestId))
+                await SendStartPageSuggestionsAsync(core, query, suggestionRequestId);
+            return;
+        }
+
         if (type == "shareAddress")
         {
             var url = root.TryGetProperty("url", out var urlElement) ? urlElement.GetString() : null;
@@ -1613,6 +1997,9 @@ public partial class MainWindow : Window
             case "askWhereToSaveDownloads":
                 _settings.AskWhereToSaveDownloads = value.GetBoolean();
                 break;
+            case "useWindowsHelloForPasswords":
+                _settings.UseWindowsHelloForPasswords = value.GetBoolean();
+                break;
             case "torBridges":
                 _settings.TorBridges = value.GetString() ?? "";
                 break;
@@ -1778,6 +2165,7 @@ public partial class MainWindow : Window
             confirmCloseMultipleTabs = _settings.ConfirmCloseMultipleTabs,
             siteNotificationsEnabled = _settings.SiteNotificationsEnabled,
             askWhereToSaveDownloads = _settings.AskWhereToSaveDownloads,
+            useWindowsHelloForPasswords = _settings.UseWindowsHelloForPasswords,
             torBridges = _settings.TorBridges,
             memorySaverEnabled = _settings.MemorySaverEnabled,
             memorySaverIdleSeconds = _settings.MemorySaverIdleSeconds,
@@ -2269,6 +2657,7 @@ public partial class MainWindow : Window
                         UseShellExecute = true,
                         Verb = "runas"
                     });
+                    _restartForUpdate = true;
                     Close();
                     return;
                 }
@@ -2291,18 +2680,37 @@ public partial class MainWindow : Window
             return;
 
         var version = update.TargetFullRelease.Version.ToString();
+        using var cancellation = new CancellationTokenSource();
+        var progressWindow = new UpdateProgressWindow(version) { Owner = this };
+        progressWindow.CancelRequested += (_, _) => cancellation.Cancel();
+        progressWindow.Show();
+
         SetUpdateStatus($"Скачиваем обновление {version}…", busy: true);
         try
         {
             await _updateService.DownloadUpdateAsync(update, percent =>
+            {
+                Dispatcher.BeginInvoke(new Action(() => progressWindow.Report(percent)));
                 Dispatcher.BeginInvoke(new Action(() =>
-                    SetUpdateStatus($"Скачиваем обновление {version}: {percent} %", busy: true))));
+                    SetUpdateStatus($"Скачиваем обновление {version}: {percent} %", busy: true)));
+            }, cancellation.Token);
 
-            // Velopack's helper replaces app files and relaunches 3rad without an installer wizard.
+            progressWindow.SetApplying();
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
+            // Velopack performs the apply/restart in silent mode; only the 3rad window is shown.
             _updateService.ApplyUpdateAndRestart(update);
+            _restartForUpdate = true;
+            progressWindow.Close();
+            Close();
+        }
+        catch (OperationCanceledException)
+        {
+            progressWindow.Close();
+            SetAvailableUpdate(update);
         }
         catch (Exception ex)
         {
+            progressWindow.Close();
             DialogWindow.Show(this, "Обновление не установлено",
                 "Текущая версия 3rad не изменена.\n\n" + ex.Message, accept: "Понятно");
             SetAvailableUpdate(update);
@@ -2321,6 +2729,7 @@ public partial class MainWindow : Window
         AddItem(MenuDownloads, () => _ = OpenDownloadsAsync());
         AddItem(MenuHistory, () => _ = OpenHistoryAsync());
         AddItem(MenuPasswords, () => _ = FillSavedCredentialAsync());
+        AddItem(MenuManagePasswords, () => _ = OpenPasswordManagerAsync());
         AddItem(MenuAi, () => _ = _settings.AiEnabled ? OpenAiAsync(_settings.LastAiService) : OpenSettingsAsync("#ai"));
         AddItem(MenuExtensions, () => _ = OpenExtensionsAsync());
         AddItem(MenuThemes, () => _ = OpenSettingsAsync("#look"));
@@ -2358,7 +2767,7 @@ public partial class MainWindow : Window
     // names the page comes right after, so the window waits for it before it closes.
     private void OnClosing(object? sender, CancelEventArgs e)
     {
-        if (!_closeConfirmed && _settings.ConfirmCloseMultipleTabs && _tabs.Count > 1)
+        if (!_restartForUpdate && !_closeConfirmed && _settings.ConfirmCloseMultipleTabs && _tabs.Count > 1)
         {
             var answer = MessageBox.Show(this, $"Открыто вкладок: {_tabs.Count}. Закрыть все?",
                 "Закрытие 3rad", MessageBoxButton.YesNo, MessageBoxImage.Question);
@@ -2371,6 +2780,7 @@ public partial class MainWindow : Window
 
         foreach (var request in _imageRequests.Values.ToArray())
             request.Source.Cancel();
+        _addressSuggestionCancellation?.Cancel();
 
         if (!_isPrivateBrowsing)
         {
@@ -2428,6 +2838,10 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 await FillSavedCredentialAsync();
                 break;
+            case (ModifierKeys.Control | ModifierKeys.Shift, Key.M):
+                e.Handled = true;
+                await OpenPasswordManagerAsync();
+                break;
             case (ModifierKeys.Control, Key.W):
                 e.Handled = true;
                 if (_activeTab is not null)
@@ -2457,6 +2871,10 @@ public partial class MainWindow : Window
             case (ModifierKeys.Alt, Key.Right):
                 e.Handled = true;
                 NavigateForward(focused);
+                break;
+            case (ModifierKeys.None, Key.Escape) when AddressSuggestionsPopup.IsOpen:
+                e.Handled = true;
+                CloseAddressSuggestions();
                 break;
             case (ModifierKeys.None, Key.Escape) when AddressBox.IsFocused:
                 e.Handled = true;

@@ -22,6 +22,7 @@ internal sealed class BrowserSettings
     public bool ConfirmCloseMultipleTabs { get; set; } = true;
     public bool SiteNotificationsEnabled { get; set; } = true;
     public bool AskWhereToSaveDownloads { get; set; }
+    public bool UseWindowsHelloForPasswords { get; set; }
     public string TorBridges { get; set; } = "";
     public bool MemorySaverEnabled { get; set; } = true;
     public int MemorySaverIdleSeconds { get; set; } = 120;
