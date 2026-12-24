@@ -251,7 +251,7 @@
         <div class="card matte">
           <div class="row"><div><b>Локальный Tor</b><span id="tor-status">Tor не запущен</span></div><button class="button" id="tor-install" type="button">Установить Tor</button></div>
           <div class="row"><div><b>Подключение</b><span>Только адреса .onion автоматически направляются в локальный SOCKS5. Обычный трафик идёт напрямую.</span></div><div class="actions"><button class="button" id="tor-start" type="button">Подключить</button><button class="button" id="tor-stop" type="button">Отключить</button></div></div>
-          <div class="row"><div><b>Мосты Tor</b><span>Вставьте строки Bridge от Tor Project. Поддерживаются obfs4, Snowflake и WebTunnel.</span></div></div>
+          <div class="row"><div><b>Мосты Tor</b><span>Вставьте строки мостов с сайта Tor Project или из Telegram — с префиксом Bridge или без него. Поддерживаются obfs4, Snowflake и WebTunnel.</span></div></div>
           <textarea id="tor-bridges" class="wide-textarea" rows="5" spellcheck="false" placeholder="Bridge obfs4 ..."></textarea>
           <div class="row"><button class="button" id="tor-reconnect" type="button">Сохранить мосты и переподключиться</button><a href="https://bridges.torproject.org/" target="_blank" rel="noopener noreferrer">Получить мосты Tor Project ↗</a></div>
           <p class="note">Это интеграция Tor SOCKS5 для onion-маршрутизации, а не Tor Browser. Она не включает защиту от снятия браузерного отпечатка и не делает обычные сайты анонимными.</p>

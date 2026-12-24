@@ -268,14 +268,15 @@ internal sealed class TorService : IDisposable
                     char.IsControl(character) || character is '"' or '\\' or '#' or ';'))
                 throw new InvalidDataException("Строка моста содержит недопустимые символы.");
 
-            if (!line.StartsWith("Bridge ", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Каждая строка моста должна начинаться с Bridge.");
-
-            var transport = line.Split(' ', StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(1);
+            var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var hasPrefix = parts.Length > 0 && parts[0].Equals("Bridge", StringComparison.OrdinalIgnoreCase);
+            var transport = parts.ElementAtOrDefault(hasPrefix ? 1 : 0);
             if (transport is null || !new[] { "obfs4", "snowflake", "webtunnel", "meek_lite" }
                     .Contains(transport, StringComparer.OrdinalIgnoreCase))
                 throw new InvalidDataException("Поддерживаются мосты obfs4, Snowflake, WebTunnel и meek_lite.");
-            result.Add(line);
+
+            // Bridges copied directly from bridges.torproject.org often omit the torrc keyword.
+            result.Add(hasPrefix ? line : "Bridge " + line);
         }
         return result.Distinct(StringComparer.Ordinal).ToArray();
     }

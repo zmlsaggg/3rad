@@ -321,6 +321,10 @@ public partial class MainWindow : Window
         core.Settings.IsStatusBarEnabled = false;
 
         core.Settings.IsScriptEnabled = IsScriptEnabledFor(core.Source);
+        // Keep the private start/settings scheme explicitly filtered; the wildcard also covers
+        // normal web requests so DNT and NoScript policies are applied consistently.
+        foreach (var filter in InternalPages.Filters)
+            core.AddWebResourceRequestedFilter(filter, CoreWebView2WebResourceContext.All);
         core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += (_, args) =>
         {
@@ -496,7 +500,10 @@ public partial class MainWindow : Window
         TabBar.Children.Remove(tab.Header);
         if (tab.View is not null)
         {
-            CancelImageRequestsFor(tab.View.CoreWebView2);
+            var core = tab.View.CoreWebView2;
+            CancelImageRequestsFor(core);
+            _torPendingNavigations.Remove(core);
+            _torAllowedNavigations.RemoveWhere(item => ReferenceEquals(item.Core, core));
             BrowserHost.Children.Remove(tab.View);
             tab.View.Dispose();
         }
@@ -514,6 +521,8 @@ public partial class MainWindow : Window
                 ? opener
                 : _tabs[Math.Min(index, _tabs.Count - 1)]);
         }
+
+        SaveSession();
     }
 
     private void SwitchTab(int delta)
