@@ -68,7 +68,7 @@ internal sealed class BrowserHistoryStore
         {
             var now = DateTime.UtcNow;
             var index = _entries.FindIndex(entry =>
-                entry.Url.Equals(url, StringComparison.OrdinalIgnoreCase));
+                entry.Url.Equals(url, StringComparison.Ordinal));
             if (index >= 0)
             {
                 var old = _entries[index];
@@ -101,7 +101,7 @@ internal sealed class BrowserHistoryStore
                     continue;
 
                 var index = _entries.FindIndex(existing =>
-                    existing.Url.Equals(entry.Url, StringComparison.OrdinalIgnoreCase));
+                    existing.Url.Equals(entry.Url, StringComparison.Ordinal));
                 var normalized = entry with { VisitCount = Math.Max(1, entry.VisitCount) };
                 if (index < 0)
                     _entries.Add(normalized);
@@ -178,6 +178,7 @@ internal sealed class BrowserHistoryStore
         {
             _entries.Clear();
             SaveUnsafe();
+            RemoveLegacyDatabase();
         }
     }
 
@@ -231,7 +232,7 @@ internal sealed class BrowserHistoryStore
     {
         _entries = _entries
             .Where(entry => entry is not null && IsWebUrl(entry.Url))
-            .GroupBy(entry => entry.Url, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(entry => entry.Url, StringComparer.Ordinal)
             .Select(group => group.OrderByDescending(entry => entry.LastVisitedUtc).First())
             .OrderByDescending(entry => entry.LastVisitedUtc)
             .ToList();
