@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -36,7 +37,8 @@ internal sealed record BrowserImportRequest(
     bool IncludeExtensions = false,
     string? ExtensionManifestPath = null);
 
-internal sealed record ImportedBrowserExtension(string Id, string Name, string Version, string SourceDirectory);
+internal sealed record ImportedBrowserExtension(
+    string Id, string Name, string Version, string SourceDirectory, bool Temporary = false);
 
 internal sealed record ImportedBrowserCookie(
     string Domain,
@@ -89,7 +91,8 @@ internal static class BrowserDataImportService
             ("Opera Developer", Path.Combine(roaming, "Opera Software", "Opera Developer")),
             ("Vivaldi", Path.Combine(local, "Vivaldi", "User Data")),
             ("Vivaldi Snapshot", Path.Combine(local, "Vivaldi", "User Data Snapshot")),
-            ("Chromium", Path.Combine(local, "Chromium", "User Data"))
+            ("Chromium", Path.Combine(local, "Chromium", "User Data")),
+            ("Firefox", Path.Combine(roaming, "Mozilla", "Firefox", "Profiles"))
         };
 
         var profiles = new List<BrowserProfileInfo>();
@@ -102,6 +105,17 @@ internal static class BrowserDataImportService
             if (name.StartsWith("Opera", StringComparison.OrdinalIgnoreCase))
             {
                 directories = [root];
+            }
+            else if (name.Equals("Firefox", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    directories = Directory.EnumerateDirectories(root).ToArray();
+                }
+                catch (IOException)
+                {
+                    continue;
+                }
             }
             else
             {
@@ -129,7 +143,8 @@ internal static class BrowserDataImportService
                     !File.Exists(Path.Combine(profilePath, "Login Data")) &&
                     !File.Exists(Path.Combine(profilePath, "Network", "Cookies")) &&
                     !File.Exists(Path.Combine(profilePath, "Cookies")) &&
-                    !Directory.Exists(Path.Combine(profilePath, "Extensions")))
+                    !Directory.Exists(Path.Combine(profilePath, "Extensions")) &&
+                    !HasXpiExtensions(Path.Combine(profilePath, "extensions")))
                     continue;
 
                 var profileName = ReadProfileName(profilePath);
@@ -254,11 +269,107 @@ internal static class BrowserDataImportService
                 if (result.Count >= 256)
                     break;
             }
+
+            // Firefox stores WebExtensions as signed .xpi archives rather than unpacked
+            // Chromium-style folders. Extract only validated archives to a temporary directory;
+            // MainWindow removes these temporary folders after copying into the 3rad profile.
+            foreach (var xpi in Directory.EnumerateFiles(root, "*.xpi", SearchOption.TopDirectoryOnly).Take(256))
+            {
+                token.ThrowIfCancellationRequested();
+                var imported = ReadXpiExtension(xpi, token);
+                if (imported is not null)
+                    result.Add(imported);
+                if (result.Count >= 256)
+                    break;
+            }
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
 
         return result;
+    }
+
+    private static bool HasXpiExtensions(string directory)
+    {
+        try
+        {
+            return Directory.Exists(directory) &&
+                   Directory.EnumerateFiles(directory, "*.xpi", SearchOption.TopDirectoryOnly).Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static ImportedBrowserExtension? ReadXpiExtension(string archivePath, CancellationToken token)
+    {
+        const long maxArchiveBytes = 100L * 1024 * 1024;
+        const long maxExpandedBytes = 100L * 1024 * 1024;
+        const int maxEntries = 10000;
+        var info = new FileInfo(archivePath);
+        if (!info.Exists || info.Length is <= 0 or > maxArchiveBytes)
+            return null;
+
+        var destination = Path.Combine(Path.GetTempPath(), "3rad-firefox-xpi-import-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var archive = ZipFile.OpenRead(archivePath);
+            if (archive.Entries.Count is 0 or > maxEntries)
+                return null;
+
+            Directory.CreateDirectory(destination);
+            long expandedBytes = 0;
+            foreach (var entry in archive.Entries)
+            {
+                token.ThrowIfCancellationRequested();
+                var unixType = (entry.ExternalAttributes >> 16) & 0xF000;
+                if (unixType == 0xA000)
+                    throw new InvalidDataException("XPI содержит символическую ссылку.");
+
+                var relative = entry.FullName.Replace('/', Path.DirectorySeparatorChar)
+                    .Replace('\\', Path.DirectorySeparatorChar);
+                if (Path.IsPathRooted(relative))
+                    throw new InvalidDataException("XPI содержит абсолютный путь.");
+
+                var fullPath = Path.GetFullPath(Path.Combine(destination, relative));
+                var prefix = Path.GetFullPath(destination) + Path.DirectorySeparatorChar;
+                if (!fullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("XPI содержит выход за пределы архива.");
+
+                if (entry.FullName.EndsWith("/", StringComparison.Ordinal) ||
+                    entry.FullName.EndsWith("\\", StringComparison.Ordinal))
+                {
+                    Directory.CreateDirectory(fullPath);
+                    continue;
+                }
+
+                expandedBytes += entry.Length;
+                if (expandedBytes > maxExpandedBytes)
+                    throw new InvalidDataException("Распакованный XPI превышает 100 МБ.");
+
+                Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+                using var input = entry.Open();
+                using var output = new FileStream(fullPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                input.CopyTo(output);
+            }
+
+            var extension = TryReadExtension(destination, Path.GetFileNameWithoutExtension(archivePath));
+            if (extension is null)
+                throw new InvalidDataException("В XPI не найден совместимый WebExtension manifest.json.");
+
+            return extension with { Temporary = true };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+        {
+            try { if (Directory.Exists(destination)) Directory.Delete(destination, recursive: true); } catch { }
+            return null;
+        }
+        catch
+        {
+            try { if (Directory.Exists(destination)) Directory.Delete(destination, recursive: true); } catch { }
+            throw;
+        }
     }
 
     private static ImportedBrowserExtension ReadExternalExtension(string manifestPath)
