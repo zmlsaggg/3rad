@@ -11,7 +11,7 @@
         UseLayoutRounding="True">
     <shell:WindowChrome.WindowChrome>
         <!-- The caption area starts below the resize border: 6 + 38 = height of the tab row. -->
-        <shell:WindowChrome CaptionHeight="38" ResizeBorderThickness="6"
+        <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="6"
                             GlassFrameThickness="0" UseAeroCaptionButtons="False" />
     </shell:WindowChrome.WindowChrome>
 
@@ -22,7 +22,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="{DynamicResource TabStripBackground}" Padding="8,6">
+        <Border x:Name="WindowDragRegion" Grid.Row="0" Background="{DynamicResource TabStripBackground}" Padding="8,6" PreviewMouseLeftButtonDown="WindowDragRegion_PreviewMouseLeftButtonDown">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0">
                     <Button x:Name="MinimizeButton" Content="&#xE921;" ToolTip="Свернуть"
@@ -124,7 +124,7 @@
                 <ColumnDefinition x:Name="AiColumn" Width="0" />
             </Grid.ColumnDefinitions>
 
-            <Grid x:Name="BrowserHost">
+            <Grid x:Name="BrowserHost" Background="{DynamicResource PageBackground}">
                 <TextBlock x:Name="StartupMessage" Text="3rad запускается…" TextWrapping="Wrap" MaxWidth="640"
                            TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
                            Foreground="{DynamicResource MutedForeground}" FontSize="14" />

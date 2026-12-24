@@ -11,8 +11,10 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Media3D;
 using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using System.Windows.Threading;
@@ -123,6 +125,33 @@ public partial class MainWindow : Window
         UpdateProtectionButton();
     }
 
+    private void WindowDragRegion_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left)
+            return;
+
+        // Controls in the tab strip keep their own clicks. Empty title-bar space remains draggable.
+        for (var current = e.OriginalSource as DependencyObject;
+             current is not null && !ReferenceEquals(current, WindowDragRegion);
+             current = current is Visual or Visual3D
+                 ? VisualTreeHelper.GetParent(current)
+                 : LogicalTreeHelper.GetParent(current))
+        {
+            if (current is ButtonBase or TextBoxBase or ScrollBar)
+                return;
+        }
+
+        e.Handled = true;
+        if (e.ClickCount == 2)
+        {
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+            return;
+        }
+
+        try { DragMove(); }
+        catch (InvalidOperationException) { }
+    }
+
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
@@ -137,8 +166,7 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(_dataRoot);
             Directory.CreateDirectory(DownloadsPath);
             LoadDownloadHistory();
-            TorService.WritePacFile(_dataRoot);
-            var pacUrl = new Uri(TorService.PacFilePath(_dataRoot)).AbsoluteUri;
+            var pacUrl = _torService.StartPacServer().AbsoluteUri;
 
             var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
             {
@@ -223,8 +251,11 @@ public partial class MainWindow : Window
         header.Click += async (_, _) => await ActivateTabAsync(tab);
         closeButton.Click += async (_, _) => await CloseTabAsync(tab);
 
-        _tabs.Add(tab);
-        TabBar.Children.Add(header);
+        var insertAt = _settings.TabsNextToCurrent && _activeTab is not null
+            ? Math.Max(0, _tabs.IndexOf(_activeTab) + 1)
+            : _tabs.Count;
+        _tabs.Insert(insertAt, tab);
+        TabBar.Children.Insert(insertAt, header);
         UpdateHeader(tab);
         Motion.Enter(header, offset: 5);
         await ActivateTabAsync(tab);
@@ -257,6 +288,8 @@ public partial class MainWindow : Window
         if (tab.View is null)
         {
             var view = new WebView2();
+            var pageColor = (FindResource("PageBackground") as SolidColorBrush)?.Color ?? Colors.Transparent;
+            view.DefaultBackgroundColor = System.Drawing.Color.FromArgb(pageColor.A, pageColor.R, pageColor.G, pageColor.B);
             tab.View = view;
             BrowserHost.Children.Add(view);
 
@@ -319,6 +352,12 @@ public partial class MainWindow : Window
         core.Profile.DefaultDownloadFolderPath = DownloadsPath;
         core.Profile.PreferredTrackingPreventionLevel = TrackingLevel;
         core.Settings.IsStatusBarEnabled = false;
+        core.PermissionRequested += (_, args) =>
+        {
+            // Keep Chromium's normal per-site permission prompt unless the user disabled it.
+            if (args.PermissionKind == CoreWebView2PermissionKind.Notifications && !_settings.SiteNotificationsEnabled)
+                args.State = CoreWebView2PermissionState.Deny;
+        };
 
         core.Settings.IsScriptEnabled = IsScriptEnabledFor(core.Source);
         // Keep the private start/settings scheme explicitly filtered; the wildcard also covers
@@ -333,6 +372,15 @@ public partial class MainWindow : Window
             {
                 args.Response = InternalPages.CreateResponse(
                     _environment!, requestUrl, new PagePalette(Theme), SearchTemplate, _extensions.FindIcon);
+                return;
+            }
+
+            // Onion pages must not silently load clearnet resources: those requests would bypass
+            // the Tor-only PAC rule and could expose the user's real IP to the third-party host.
+            if (TorService.IsOnionUrl(tab.Url) && IsClearnetHttpResource(requestUrl))
+            {
+                args.Response = _environment!.CreateWebResourceResponse(
+                    Stream.Null, 403, "Blocked to prevent leaving Tor", "Content-Type: text/plain; charset=utf-8");
                 return;
             }
 
@@ -355,6 +403,20 @@ public partial class MainWindow : Window
             if (InternalPages.IsInternal(args.Uri))
             {
                 core.Settings.IsScriptEnabled = true;
+                return;
+            }
+
+            if (TorService.IsOnionUrl(tab.Url) && IsClearnetHttpResource(args.Uri))
+            {
+                args.Cancel = true;
+                if (args.IsUserInitiated)
+                {
+                    Dispatcher.BeginInvoke(() => DialogWindow.Show(
+                        this, "Ссылка покидает Tor",
+                        "Переход на обычный сайт будет выполнен напрямую и раскроет ваш обычный IP. " +
+                        "Скопируйте адрес и откройте его отдельно после закрытия onion-вкладки.",
+                        accept: "Понятно"));
+                }
                 return;
             }
 
@@ -545,7 +607,7 @@ public partial class MainWindow : Window
         var idleSince = DateTime.UtcNow.AddSeconds(-_settings.MemorySaverIdleSeconds);
         foreach (var tab in _tabs.ToArray())
         {
-            if (tab == _activeTab || tab.LastActiveUtc > idleSince ||
+            if (tab == _activeTab || tab.LastActiveUtc > idleSince || IsMemorySaverExcluded(tab.Url) ||
                 tab.View?.CoreWebView2 is not { IsSuspended: false } core)
                 continue;
 
@@ -1158,9 +1220,6 @@ public partial class MainWindow : Window
             case "openHistory":
                 await OpenHistoryAsync();
                 break;
-            case "hashFile":
-                await HashFileAsync(core);
-                break;
             case "trustCurrentSite":
                 TrustCurrentSite();
                 break;
@@ -1357,6 +1416,15 @@ public partial class MainWindow : Window
             case "restoreTabsOnStartup":
                 _settings.RestoreTabsOnStartup = value.GetBoolean();
                 break;
+            case "tabsNextToCurrent":
+                _settings.TabsNextToCurrent = value.GetBoolean();
+                break;
+            case "confirmCloseMultipleTabs":
+                _settings.ConfirmCloseMultipleTabs = value.GetBoolean();
+                break;
+            case "siteNotificationsEnabled":
+                _settings.SiteNotificationsEnabled = value.GetBoolean();
+                break;
             case "askWhereToSaveDownloads":
                 _settings.AskWhereToSaveDownloads = value.GetBoolean();
                 break;
@@ -1368,6 +1436,9 @@ public partial class MainWindow : Window
                 break;
             case "memorySaverIdleSeconds":
                 _settings.MemorySaverIdleSeconds = Math.Clamp(value.GetInt32(), 30, 600);
+                break;
+            case "memorySaverExclusions":
+                _settings.MemorySaverExclusions = ParseTrustedSites(value.GetString());
                 break;
         }
 
@@ -1484,22 +1555,62 @@ public partial class MainWindow : Window
             noScriptMode = _settings.NoScriptMode,
             trustedScriptSites = string.Join(Environment.NewLine, _settings.TrustedScriptSites),
             restoreTabsOnStartup = _settings.RestoreTabsOnStartup,
+            tabsNextToCurrent = _settings.TabsNextToCurrent,
+            confirmCloseMultipleTabs = _settings.ConfirmCloseMultipleTabs,
+            siteNotificationsEnabled = _settings.SiteNotificationsEnabled,
             askWhereToSaveDownloads = _settings.AskWhereToSaveDownloads,
             torBridges = _settings.TorBridges,
             memorySaverEnabled = _settings.MemorySaverEnabled,
-            memorySaverIdleSeconds = _settings.MemorySaverIdleSeconds
+            memorySaverIdleSeconds = _settings.MemorySaverIdleSeconds,
+            memorySaverExclusions = string.Join(Environment.NewLine, _settings.MemorySaverExclusions)
         }
     });
 
-    private static List<string> ParseTrustedSites(string? text) =>
-        (text ?? "").Split(new[] { '\r', '\n', ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
-            .Select(value => value.Trim().TrimStart('.').ToLowerInvariant())
-            .Where(value => value.Length > 0 && value.Length <= 253 &&
-                value.All(character => char.IsLetterOrDigit(character) || character is '.' or '-' or '*') &&
-                value.Contains('.') && !value.Contains("..", StringComparison.Ordinal))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(200)
-            .ToList();
+    private bool IsMemorySaverExcluded(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return false;
+
+        var host = uri.Host.TrimEnd('.').ToLowerInvariant();
+        return _settings.MemorySaverExclusions.Any(entry =>
+        {
+            var wildcard = entry.StartsWith("*.", StringComparison.Ordinal);
+            var allowedHost = (wildcard ? entry[2..] : entry).TrimEnd('.').ToLowerInvariant();
+            return host.Equals(allowedHost, StringComparison.OrdinalIgnoreCase) ||
+                wildcard && host.EndsWith("." + allowedHost, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    private static List<string> ParseTrustedSites(string? text)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in (text ?? "").Split(new[] { '\r', '\n', ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var entry = raw.Trim().ToLowerInvariant();
+            var wildcard = entry.StartsWith("*.", StringComparison.Ordinal);
+            var host = wildcard ? entry[2..] : entry;
+            if (host.Length is 0 or > 253 || host.Contains('*') ||
+                host.StartsWith('.') || host.EndsWith('.') ||
+                Uri.CheckHostName(host) != UriHostNameType.Dns)
+                continue;
+
+            var labels = host.Split('.');
+            if (labels.Any(label => label.Length is 0 or > 63 ||
+                label[0] == '-' || label[^1] == '-' ||
+                label.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '-')))
+                continue;
+
+            result.Add(wildcard ? "*." + host : host);
+            if (result.Count >= 200) break;
+        }
+
+        return result.ToList();
+    }
+
+    private static bool IsClearnetHttpResource(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+        !uri.Host.EndsWith(".onion", StringComparison.OrdinalIgnoreCase);
 
     private bool IsTrustedScriptSite(string host)
     {
@@ -1508,9 +1619,13 @@ public partial class MainWindow : Window
         {
             var allowed = entry.Trim().ToLowerInvariant();
             if (allowed.StartsWith("*.", StringComparison.Ordinal))
-                allowed = allowed[2..];
-            return normalized.Equals(allowed, StringComparison.OrdinalIgnoreCase) ||
-                   normalized.EndsWith("." + allowed, StringComparison.OrdinalIgnoreCase);
+            {
+                var suffix = allowed[1..]; // Includes leading dot: the apex is not trusted.
+                return normalized.EndsWith(suffix, StringComparison.OrdinalIgnoreCase);
+            }
+
+            // A plain entry trusts only that exact host. Subdomains require an explicit wildcard.
+            return normalized.Equals(allowed, StringComparison.OrdinalIgnoreCase);
         });
     }
 
@@ -1659,32 +1774,6 @@ public partial class MainWindow : Window
             File.WriteAllText(SessionPath, JsonSerializer.Serialize(urls));
         }
         catch { /* A session file must never prevent browsing or shutdown. */ }
-    }
-
-    private async Task HashFileAsync(CoreWebView2 core)
-    {
-        var dialog = new OpenFileDialog { Title = "Выберите файл для проверки" };
-        if (dialog.ShowDialog(this) != true)
-            return;
-
-        SendHash("Считаем…", busy: true);
-        try
-        {
-            var blake3 = await BrowserCrypto.HashFileBlake3Async(dialog.FileName);
-            var sha256 = await BrowserCrypto.HashFileSha256Async(dialog.FileName);
-            SendHash($"{Path.GetFileName(dialog.FileName)}\nBLAKE3   {blake3}\nSHA-256  {sha256}", busy: false);
-        }
-        catch (Exception ex)
-        {
-            SendHash("Не удалось прочитать файл: " + ex.Message, busy: false);
-        }
-
-        void SendHash(string text, bool busy)
-        {
-            // The tab may have been closed or have left the settings page in the meantime.
-            if (_tabs.Any(tab => tab.View?.CoreWebView2 == core) && InternalPages.IsSettings(core.Source))
-                core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "hash", busy, text }));
-        }
     }
 
     private void ToggleTrackingProtection()
@@ -2020,6 +2109,17 @@ public partial class MainWindow : Window
     // names the page comes right after, so the window waits for it before it closes.
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        if (!_closeConfirmed && _settings.ConfirmCloseMultipleTabs && _tabs.Count > 1)
+        {
+            var answer = MessageBox.Show(this, $"Открыто вкладок: {_tabs.Count}. Закрыть все?",
+                "Закрытие 3rad", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer != MessageBoxResult.Yes)
+            {
+                e.Cancel = true;
+                return;
+            }
+        }
+
         foreach (var request in _imageRequests.Values.ToArray())
             request.Source.Cancel();
 

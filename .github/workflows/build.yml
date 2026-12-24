@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: 3rad-main-release-${{ github.ref }}
@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   build:
+    name: Build Windows package
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -40,7 +41,8 @@ jobs:
       - name: Build Velopack packages
         shell: pwsh
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          # Build and PR validation need read-only access to the public previous feed.
+          GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/Build-Velopack.ps1 -Version "0.1.${{ github.run_number }}"
 
       - name: Upload Velopack artifacts
@@ -51,24 +53,40 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Check that this is the latest main commit
+  release:
+    name: Publish Windows release
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Download built package
+        uses: actions/download-artifact@v4
+        with:
+          name: 3rad-velopack-win-x64
+          path: ./artifacts/velopack
+
+      - name: Check that this is still the latest main commit
         id: current
-        if: github.event_name != 'pull_request'
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; "X-GitHub-Api-Version" = "2022-11-28" }
-          $branch = Invoke-RestMethod -Uri "https://api.github.com/repos/${{ github.repository }}/commits/main" -Headers $headers
-          if ($branch.sha -ne "${{ github.sha }}") {
-            "is_current=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-            Write-Host "Skipping release: a newer commit is already on main."
-          } else {
-            "is_current=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          }
+          branch="$(gh api repos/${{ github.repository }}/commits/main --jq .sha)"
+          if [ "$branch" = "${{ github.sha }}" ]; then
+            echo "is_current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_current=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping release: a newer commit is already on main."
+          fi
 
       - name: Publish GitHub Release
-        if: github.event_name != 'pull_request' && steps.current.outputs.is_current == 'true'
+        if: steps.current.outputs.is_current == 'true'
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.RELEASE_TOKEN || github.token }}

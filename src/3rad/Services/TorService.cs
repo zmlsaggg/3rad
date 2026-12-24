@@ -1,5 +1,6 @@
 using System.IO;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
@@ -18,13 +19,22 @@ internal sealed class TorService : IDisposable
 {
     private const string BundleUrl =
         "https://dist.torproject.org/torbrowser/16.0.4/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz";
-    private const int SocksPort = 9151;
+    private const long MaximumArchiveBytes = 64L * 1024 * 1024;
+    private const long MaximumExpandedBytes = 512L * 1024 * 1024;
+    private const long MaximumEntryBytes = 128L * 1024 * 1024;
+    private const int MaximumArchiveEntries = 20_000;
+    private const string ExpectedBundleSha256 = "a604c095282582fb7a466a47c945715f0ea148cbe8bbfe71a070970c702dbbd9";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(4) };
 
     private readonly string _root;
     private readonly string _runtimeRoot;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly int _socksPort;
+    private TcpListener? _pacListener;
+    private CancellationTokenSource? _pacCancellation;
+    private Task? _pacServerTask;
     private Process? _process;
+    private TorProcessJob? _processJob;
     private string _status = "Tor ещё не установлен";
     private bool _disposed;
 
@@ -32,31 +42,89 @@ internal sealed class TorService : IDisposable
     {
         _root = Path.Combine(dataRoot, "TorBundle");
         _runtimeRoot = Path.Combine(dataRoot, "TorRuntime");
+        _socksPort = FindFreeLoopbackPort();
     }
 
-    public string Status => _process is { HasExited: false } ? "Tor запущен · SOCKS5 127.0.0.1:9151" : _status;
+    public string Status => _process is { HasExited: false }
+        ? $"Tor запущен · SOCKS5 127.0.0.1:{_socksPort}" : _status;
     public bool IsInstalled => File.Exists(TorExecutable);
     public bool IsRunning => _process is { HasExited: false };
     public static bool IsOnionUrl(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
         uri.Host.EndsWith(".onion", StringComparison.OrdinalIgnoreCase);
 
-    public static string PacFilePath(string dataRoot) =>
-        Path.Combine(dataRoot, "onion-proxy.pac");
-
-    public static void WritePacFile(string dataRoot)
+    private static int FindFreeLoopbackPort()
     {
-        Directory.CreateDirectory(dataRoot);
-        var path = PacFilePath(dataRoot);
-        const string pac = """
-            function FindProxyForURL(url, host) {
-              host = (host || "").toLowerCase();
-              if (host === "localhost" || host === "127.0.0.1" || host === "::1") return "DIRECT";
-              if (host.endsWith(".onion")) return "SOCKS5 127.0.0.1:9151";
-              return "DIRECT";
+        using var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        return ((IPEndPoint)probe.LocalEndpoint).Port;
+    }
+
+    private string BuildPacContents() => string.Join("\n", new[]
+    {
+        "function FindProxyForURL(url, host) {",
+        "  host = (host || \"\").toLowerCase();",
+        "  if (host === \"localhost\" || host === \"127.0.0.1\" || host === \"::1\") return \"DIRECT\";",
+        $"  if (host.endsWith(\".onion\")) return \"SOCKS5 127.0.0.1:{_socksPort}\";",
+        "  return \"DIRECT\";",
+        "}"
+    });
+
+    /// <summary>Serves PAC over a loopback HTTP endpoint and never binds to a public interface.</summary>
+    public Uri StartPacServer()
+    {
+        ThrowIfDisposed();
+        if (_pacListener is not null)
+        {
+            var active = (IPEndPoint)_pacListener.LocalEndpoint;
+            return new Uri($"http://127.0.0.1:{active.Port}/onion-proxy.pac");
+        }
+
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start(8);
+        _pacListener = listener;
+        _pacCancellation = new CancellationTokenSource();
+        _pacServerTask = Task.Run(() => ServePacRequestsAsync(listener, _pacCancellation.Token));
+        var endpoint = (IPEndPoint)listener.LocalEndpoint;
+        return new Uri($"http://127.0.0.1:{endpoint.Port}/onion-proxy.pac");
+    }
+
+    private async Task ServePacRequestsAsync(TcpListener listener, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            TcpClient client;
+            try { client = await listener.AcceptTcpClientAsync(token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+            catch (ObjectDisposedException) { break; }
+            catch (SocketException) when (token.IsCancellationRequested) { break; }
+
+            using (client)
+            {
+                try
+                {
+                    await using var stream = client.GetStream();
+                    using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, leaveOpen: true);
+                    var requestLine = await reader.ReadLineAsync(token).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(requestLine)) continue;
+                    while (!string.IsNullOrEmpty(await reader.ReadLineAsync(token).ConfigureAwait(false))) { }
+
+                    var ok = requestLine.StartsWith("GET /onion-proxy.pac ", StringComparison.Ordinal);
+                    var body = Encoding.UTF8.GetBytes(ok ? BuildPacContents() : "Not Found");
+                    var header = Encoding.ASCII.GetBytes(
+                        $"HTTP/1.1 {(ok ? "200 OK" : "404 Not Found")}\r\n" +
+                        $"Content-Type: {(ok ? "application/x-ns-proxy-autoconfig" : "text/plain")}\r\n" +
+                        $"Content-Length: {body.Length}\r\n" +
+                        "Cache-Control: no-store\r\nConnection: close\r\n\r\n");
+                    await stream.WriteAsync(header, token).ConfigureAwait(false);
+                    await stream.WriteAsync(body, token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is IOException or OperationCanceledException or SocketException)
+                {
+                    // Browser PAC probes can disconnect once the response is received.
+                }
             }
-            """;
-        File.WriteAllText(path, pac, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        }
     }
 
     public async Task InstallAsync(IProgress<string>? progress = null, CancellationToken token = default)
@@ -73,7 +141,8 @@ internal sealed class TorService : IDisposable
         await _gate.WaitAsync(token);
         try
         {
-            if (IsRunning && await IsSocksReadyAsync(token))
+            if (IsRunning && await IsSocksReadyAsync(token) &&
+                IsBootstrapped(Path.Combine(_runtimeRoot, "tor.log")))
                 return;
 
             StopCore();
@@ -98,7 +167,7 @@ internal sealed class TorService : IDisposable
             {
                 "ClientOnly 1",
                 $"DataDirectory {Quote(dataPath)}",
-                $"SocksPort 127.0.0.1:{SocksPort}",
+                $"SocksPort 127.0.0.1:{_socksPort}",
                 "SafeSocks 1",
                 "SocksPolicy accept 127.0.0.1",
                 "SocksPolicy reject *",
@@ -131,6 +200,8 @@ internal sealed class TorService : IDisposable
                 WindowStyle = ProcessWindowStyle.Hidden
             };
             _process = Process.Start(start) ?? throw new InvalidOperationException("Windows не запустил tor.exe.");
+            // KILL_ON_JOB_CLOSE also terminates lyrebird.exe if 3rad is force-closed or crashes.
+            _processJob = TorProcessJob.TryCreateAndAssign(_process);
 
             var deadline = DateTime.UtcNow.AddMinutes(5);
             var socksReady = false;
@@ -159,7 +230,7 @@ internal sealed class TorService : IDisposable
                 // Wait for the daemon's explicit 100% bootstrap notice before opening onion pages.
                 if (socksReady && IsBootstrapped(logPath))
                 {
-                    _status = "Tor подключён · SOCKS5 127.0.0.1:9151";
+                    _status = $"Tor подключён · SOCKS5 127.0.0.1:{_socksPort}";
                     progress?.Report(_status);
                     return;
                 }
@@ -175,6 +246,17 @@ internal sealed class TorService : IDisposable
                 : "Tor не открыл локальный SOCKS5-порт за 5 минут.";
             throw new TimeoutException(timeoutMessage +
                 (tail.Length > 0 ? Environment.NewLine + tail : ""));
+        }
+        catch (OperationCanceledException)
+        {
+            StopCore();
+            _status = "Запуск Tor отменён";
+            throw;
+        }
+        catch
+        {
+            StopCore();
+            throw;
         }
         finally { _gate.Release(); }
     }
@@ -194,52 +276,89 @@ internal sealed class TorService : IDisposable
             return;
         }
 
-        Directory.CreateDirectory(_root);
-        var archive = Path.Combine(Path.GetTempPath(), "3rad-tor-expert-bundle.tar.gz");
+        var staging = _root + ".new";
+        var archive = Path.Combine(Path.GetTempPath(), "3rad-tor-" + Guid.NewGuid().ToString("N") + ".tar.gz");
         try
         {
-            progress?.Report("Скачиваем официальный Tor Expert Bundle (около 23 МБ)…");
+            if (Directory.Exists(staging))
+                Directory.Delete(staging, recursive: true);
+            Directory.CreateDirectory(staging);
+
+            progress?.Report("Скачиваем официальный Tor Expert Bundle…");
             using (var response = await Http.GetAsync(BundleUrl, HttpCompletionOption.ResponseHeadersRead, token))
             {
                 response.EnsureSuccessStatusCode();
+                if (response.Content.Headers.ContentLength is > MaximumArchiveBytes)
+                    throw new InvalidDataException("Архив Tor превышает допустимый размер 64 МБ.");
+
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 await using var source = await response.Content.ReadAsStreamAsync(token);
-                await using var destination = new FileStream(archive, FileMode.Create, FileAccess.Write, FileShare.None);
-                await source.CopyToAsync(destination, token);
+                await using var destination = new FileStream(
+                    archive, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.WriteThrough);
+                var buffer = new byte[81920];
+                long received = 0;
+                for (int read; (read = await source.ReadAsync(buffer, token)) > 0;)
+                {
+                    received += read;
+                    if (received > MaximumArchiveBytes)
+                        throw new InvalidDataException("Загрузка Tor превысила допустимый размер 64 МБ.");
+                    hash.AppendData(buffer, 0, read);
+                    await destination.WriteAsync(buffer.AsMemory(0, read), token);
+                }
+                destination.Flush(flushToDisk: true);
+
+                var actualHash = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+                if (!actualHash.Equals(ExpectedBundleSha256, StringComparison.Ordinal))
+                    throw new CryptographicException("SHA-256 архива Tor не совпадает с опубликованной контрольной суммой Tor Project.");
             }
 
-            progress?.Report("Распаковываем Tor и pluggable transports…");
-            await Task.Run(() => ExtractSafely(archive, _root, token), token);
-            if (!IsInstalled)
+            progress?.Report("Проверяем архив и распаковываем Tor…");
+            await Task.Run(() => ExtractSafely(archive, staging, token), token);
+            if (!Directory.EnumerateFiles(staging, "tor.exe", SearchOption.AllDirectories).Any())
                 throw new InvalidDataException("В архиве Tor Expert Bundle не найден tor.exe.");
-            _status = "Tor Expert Bundle установлен";
+
+            // Keep the previous install untouched until the verified staging folder is complete.
+            if (Directory.Exists(_root))
+                Directory.Delete(_root, recursive: true);
+            Directory.Move(staging, _root);
+            _status = "Tor Expert Bundle установлен и проверен";
             progress?.Report(_status);
         }
         finally
         {
             try { File.Delete(archive); } catch { }
+            try { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); } catch { }
         }
     }
 
     private static void ExtractSafely(string archivePath, string destinationRoot, CancellationToken token)
     {
-        var root = Path.GetFullPath(destinationRoot);
-        var prefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (new FileInfo(archivePath).Length > MaximumArchiveBytes)
+            throw new InvalidDataException("Архив Tor превышает допустимый размер.");
+
+        var root = Path.GetFullPath(destinationRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         using var input = File.OpenRead(archivePath);
         using var gzip = new GZipStream(input, CompressionMode.Decompress, leaveOpen: false);
         using var reader = new TarReader(gzip, leaveOpen: false);
 
         TarEntry? entry;
+        var entryCount = 0;
+        long totalWritten = 0;
         while ((entry = reader.GetNextEntry(copyData: false)) is not null)
         {
             token.ThrowIfCancellationRequested();
+            if (++entryCount > MaximumArchiveEntries)
+                throw new InvalidDataException("В архиве Tor слишком много элементов.");
+
             var name = entry.Name.Replace('\\', '/');
-            if (string.IsNullOrWhiteSpace(name) || name.StartsWith('/') ||
-                name.Split('/').Any(part => part is ".." or ".")) continue;
+            var parts = name.Split('/');
+            if (string.IsNullOrWhiteSpace(name) || name.StartsWith('/') || Path.IsPathRooted(name) ||
+                name.Contains(':') || parts.Any(part => part is ".." or "."))
+                throw new InvalidDataException("В архиве Tor обнаружен недопустимый путь.");
 
             var target = Path.GetFullPath(Path.Combine(root, name.Replace('/', Path.DirectorySeparatorChar)));
-            if (!target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
-                !target.Equals(root, StringComparison.OrdinalIgnoreCase))
-                continue;
+            if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Путь элемента архива выходит за пределы папки Tor.");
 
             if (entry.EntryType == TarEntryType.Directory)
             {
@@ -247,13 +366,34 @@ internal sealed class TorService : IDisposable
                 continue;
             }
 
+            // Do not materialize links, devices, sparse files, or other special archive entries.
             if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile))
                 continue;
+            if (entry.Length < 0 || entry.Length > MaximumEntryBytes ||
+                totalWritten + entry.Length > MaximumExpandedBytes)
+                throw new InvalidDataException("Распакованный архив Tor превышает допустимый размер.");
 
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            if (entry.DataStream is null) continue;
-            using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
-            entry.DataStream.CopyTo(output);
+            if (entry.DataStream is null)
+            {
+                if (entry.Length == 0) { using var empty = File.Create(target); continue; }
+                throw new InvalidDataException("В архиве Tor отсутствует поток данных файла.");
+            }
+
+            using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            var buffer = new byte[81920];
+            long entryWritten = 0;
+            for (int read; (read = entry.DataStream.Read(buffer, 0, buffer.Length)) > 0;)
+            {
+                entryWritten += read;
+                totalWritten += read;
+                if (entryWritten > MaximumEntryBytes || totalWritten > MaximumExpandedBytes)
+                    throw new InvalidDataException("Распакованный архив Tor превышает допустимый размер.");
+                output.Write(buffer, 0, read);
+            }
+
+            if (entryWritten != entry.Length)
+                throw new InvalidDataException("Длина файла в архиве Tor не совпадает с заголовком.");
         }
     }
 
@@ -286,7 +426,7 @@ internal sealed class TorService : IDisposable
         try
         {
             using var client = new TcpClient();
-            await client.ConnectAsync(IPAddress.Loopback, SocksPort, token);
+            await client.ConnectAsync(IPAddress.Loopback, _socksPort, token);
             return client.Connected;
         }
         catch (SocketException) { return false; }
@@ -294,16 +434,24 @@ internal sealed class TorService : IDisposable
         catch { return false; }
     }
 
-    private static bool IsBootstrapped(string logPath)
+    private static string ReadRecentLogText(string path)
     {
         try
         {
-            return File.Exists(logPath) &&
-                   File.ReadAllText(logPath).Contains("Bootstrapped 100%", StringComparison.OrdinalIgnoreCase);
+            if (!File.Exists(path)) return "";
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var count = (int)Math.Min(stream.Length, 64 * 1024);
+            stream.Seek(-count, SeekOrigin.End);
+            var bytes = new byte[count];
+            var read = stream.Read(bytes, 0, count);
+            return Encoding.UTF8.GetString(bytes, 0, read);
         }
-        catch (IOException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
+        catch (IOException) { return ""; }
+        catch (UnauthorizedAccessException) { return ""; }
     }
+
+    private static bool IsBootstrapped(string logPath) =>
+        ReadRecentLogText(logPath).Contains("Bootstrapped 100%", StringComparison.OrdinalIgnoreCase);
 
     private static string Quote(string value) =>
         "\"" + value.Replace('\\', '/').Replace("\"", "\\\"") + "\"";
@@ -315,9 +463,8 @@ internal sealed class TorService : IDisposable
     {
         try
         {
-            if (!File.Exists(path)) return "";
-            var lines = File.ReadAllLines(path);
-            return string.Join(Environment.NewLine, lines.TakeLast(12));
+            return string.Join(Environment.NewLine,
+                ReadRecentLogText(path).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).TakeLast(12));
         }
         catch { return ""; }
     }
@@ -325,18 +472,24 @@ internal sealed class TorService : IDisposable
     private void StopCore()
     {
         var process = _process;
+        var job = _processJob;
         _process = null;
-        if (process is null) return;
+        _processJob = null;
         try
         {
-            if (!process.HasExited)
+            if (process is not null && !process.HasExited)
             {
                 process.Kill(entireProcessTree: true);
                 process.WaitForExit(3000);
             }
         }
         catch { }
-        finally { process.Dispose(); }
+        finally
+        {
+            // Closing the job handle is the final kill-on-close guarantee for every child process.
+            job?.Dispose();
+            process?.Dispose();
+        }
     }
 
     private string TorExecutable =>
@@ -356,6 +509,10 @@ internal sealed class TorService : IDisposable
         if (_disposed) return;
         StopCore();
         _disposed = true;
+        try { _pacCancellation?.Cancel(); } catch { }
+        try { _pacListener?.Stop(); } catch { }
+        try { _pacServerTask?.Wait(TimeSpan.FromSeconds(1)); } catch { }
+        _pacCancellation?.Dispose();
         _gate.Dispose();
     }
 }

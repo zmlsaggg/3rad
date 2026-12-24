@@ -1,0 +1,108 @@
+name: Security checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "23 5 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-audit:
+    name: .NET vulnerable dependency audit
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore Windows app
+        run: dotnet restore ./src/3rad/3rad.csproj
+
+      - name: Check Windows dependencies
+        shell: pwsh
+        run: |
+          $output = dotnet list ./src/3rad/3rad.csproj package --vulnerable --include-transitive 2>&1
+          $output | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) { throw "dotnet list package failed." }
+          if (($output -join "`n") -match "(?i)has the following vulnerable packages|Severity\s+Advisory URL") {
+            throw "Vulnerable NuGet packages detected."
+          }
+
+      - name: Install Android workload
+        run: dotnet workload install maui-android
+
+      - name: Restore mobile app
+        run: dotnet restore ./mobile/3rad.Mobile/3rad.Mobile.csproj -p:TargetFrameworks=net10.0-android
+
+      - name: Check mobile dependencies
+        shell: pwsh
+        run: |
+          $output = dotnet list ./mobile/3rad.Mobile/3rad.Mobile.csproj package --vulnerable --include-transitive --framework net10.0-android --no-restore 2>&1
+          $output | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) { throw "dotnet list package failed." }
+          if (($output -join "`n") -match "(?i)has the following vulnerable packages|Severity\s+Advisory URL") {
+            throw "Vulnerable NuGet packages detected."
+          }
+
+  codeql:
+    name: CodeQL
+    runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [csharp, javascript]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+
+      - name: Setup .NET 10
+        if: matrix.language == 'csharp'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Prepare app and installer icons
+        if: matrix.language == 'csharp'
+        shell: pwsh
+        run: ./scripts/Prepare-Branding.ps1
+
+      - name: Build Windows C# project
+        if: matrix.language == 'csharp'
+        run: |
+          dotnet restore ./src/3rad/3rad.csproj
+          dotnet build ./src/3rad/3rad.csproj -c Release --no-restore
+
+      - name: Install Android workload for C# analysis
+        if: matrix.language == 'csharp'
+        run: dotnet workload install maui-android
+
+      - name: Build Android C# target
+        if: matrix.language == 'csharp'
+        run: |
+          dotnet restore ./mobile/3rad.Mobile/3rad.Mobile.csproj -p:TargetFrameworks=net10.0-android
+          dotnet build ./mobile/3rad.Mobile/3rad.Mobile.csproj -f net10.0-android -c Release -p:TargetFrameworks=net10.0-android --no-restore
+
+      - name: Auto-build JavaScript
+        if: matrix.language == 'javascript'
+        uses: github/codeql-action/autobuild@v4
+
+      - uses: github/codeql-action/analyze@v4
+
+# Dependency Review is not enabled for this repository's GitHub dependency graph (API returns 403).
+# NuGet vulnerability scanning and CodeQL remain mandatory; enable the repository dependency graph
+# in Settings → Code security → Dependency graph to restore pull-request diff review.

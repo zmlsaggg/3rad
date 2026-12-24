@@ -104,31 +104,39 @@ internal sealed class ExtensionStore
 
     public async Task DownloadAsync(string id, string browserVersion, string path, Action<int> reportPercent)
     {
+        const long maximumPackageBytes = 128L * 1024 * 1024;
+        if (!IsId(id))
+            throw new InvalidDataException("Некорректный ID расширения.");
+
         var url = "https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx3" +
-                  $"&prodversion={browserVersion}&x=id%3D{id}%26installsource%3Dondemand%26uc";
+                  $"&prodversion={Uri.EscapeDataString(browserVersion)}&x=id%3D{id}%26installsource%3Dondemand%26uc";
         using var response = await _client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
         if (response.StatusCode == HttpStatusCode.NoContent)
             throw new InvalidDataException("Магазин не отдаёт расширение для этой версии WebView2.");
         response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength is > maximumPackageBytes)
+            throw new InvalidDataException("Пакет расширения превышает допустимый размер 128 МБ.");
 
         await using var source = await response.Content.ReadAsStreamAsync();
-        await using var target = File.Create(path);
+        await using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         var buffer = new byte[81920];
         long received = 0;
         var reported = 0;
+        var total = response.Content.Headers.ContentLength;
         for (int read; (read = await source.ReadAsync(buffer)) > 0;)
         {
-            await target.WriteAsync(buffer.AsMemory(0, read));
             received += read;
-            if (response.Content.Headers.ContentLength is not { } total)
+            if (received > maximumPackageBytes)
+                throw new InvalidDataException("Загрузка расширения превысила допустимый размер 128 МБ.");
+            await target.WriteAsync(buffer.AsMemory(0, read));
+            if (total is not { } length || length <= 0)
                 continue;
 
-            var percent = (int)(received * 100 / total);
+            var percent = (int)(received * 100 / length);
             if (percent < reported + 5)
                 continue;
-
             reported = percent;
-            reportPercent(percent);
+            reportPercent(Math.Clamp(percent, 0, 100));
         }
     }
 

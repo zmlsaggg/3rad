@@ -25,13 +25,16 @@
   </script>
   <style>
     main { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; padding:40px 24px 12vh; }
+    .search-workspace { display:grid; grid-template-columns:150px minmax(0,760px); align-items:start; gap:18px; width:min(940px,100%); }
+    .workspace-content { min-width:0; width:100%; }
+    .ai-search-note { margin:0 12px 12px; color:var(--muted); font-size:13px; line-height:1.45; }
     .brand-logo { display:block; width:min(360px,72vw); max-height:190px; height:auto; object-fit:contain; padding:0; border:0; border-radius:0; background:transparent; filter:drop-shadow(0 12px 24px rgb(0 0 0 / .16)); user-select:none; }
     h1 { margin:20px 0 28px; font-size:clamp(56px,7vw,84px); font-weight:700; line-height:1; letter-spacing:-.055em; user-select:none; }
-    .mode-switch { display:flex; align-items:center; gap:5px; margin:0 0 24px; padding:5px; border:1px solid var(--stroke); border-radius:28px; background:var(--surface); box-shadow:0 10px 28px -16px rgb(0 0 0 / .2); }
-    .mode-switch button { min-width:116px; height:42px; padding:0 18px; border:0; border-radius:22px; color:var(--muted); background:transparent; font-size:15px; font-weight:600; transition:background .15s ease,color .15s ease,transform .15s ease; }
+    .mode-switch { display:flex; flex-direction:column; gap:5px; margin:0; padding:5px; border:1px solid var(--stroke); border-radius:22px; background:var(--surface); box-shadow:0 10px 28px -16px rgb(0 0 0 / .2); }
+    .mode-switch button { width:100%; min-width:0; height:44px; padding:0 15px; border:0; border-radius:17px; color:var(--muted); background:transparent; text-align:left; font-size:14px; font-weight:600; transition:background .15s ease,color .15s ease,transform .15s ease; }
     .mode-switch button[aria-pressed=true] { color:var(--on-action); background:var(--action); }
     .mode-switch button:active { transform:scale(.97); }
-    #search-form { display:flex; align-items:center; gap:16px; width:min(760px,100%); height:76px; padding:0 10px 0 28px; border:1px solid var(--stroke); border-radius:38px; background:var(--surface); box-shadow:0 24px 60px -18px rgb(0 0 0 / .22),inset 0 1px rgb(255 255 255 / .1); transition:border-color .18s ease,box-shadow .18s ease; }
+    #search-form { display:flex; align-items:center; gap:16px; width:100%; height:76px; padding:0 10px 0 28px; border:1px solid var(--stroke); border-radius:38px; background:var(--surface); box-shadow:0 24px 60px -18px rgb(0 0 0 / .22),inset 0 1px rgb(255 255 255 / .1); transition:border-color .18s ease,box-shadow .18s ease; }
     #search-form:focus-within,#image-prompt:focus { border-color:var(--accent); box-shadow:0 24px 60px -18px rgb(0 0 0 / .28),0 0 0 5px var(--accent-soft); }
     #search-form>svg { flex:none; color:var(--muted); }
     input,textarea { color:var(--text); }
@@ -44,7 +47,7 @@
     #search-form button:hover,.primary-button:hover:enabled { background:color-mix(in srgb,var(--action) 84%,var(--on-action)); }
     #search-form button:active,.primary-button:active:enabled { transform:scale(.95); }
     .hint { margin:16px 0 0; color:var(--muted); font-size:13px; text-align:center; }
-    #image-studio { width:min(760px,100%); animation:studio-in .2s ease both; }
+    #image-studio { width:100%; animation:studio-in .2s ease both; }
     @keyframes studio-in { from {opacity:0;transform:translateY(8px)} to {opacity:1;transform:translateY(0)} }
     .studio-heading { margin:0 0 18px; text-align:center; }
     .studio-heading h2 { margin:0; font-size:21px; font-weight:650; letter-spacing:-.025em; }
@@ -70,6 +73,9 @@
     .result-actions button:hover,.result-actions a:hover { background:color-mix(in srgb,var(--surface-strong) 86%,var(--text)); }
     @media (max-width:760px) {
       main { justify-content:flex-start; padding-top:36px; }
+      .search-workspace { grid-template-columns:minmax(0,1fr); gap:16px; }
+      .mode-switch { flex-direction:row; width:100%; justify-content:center; }
+      .mode-switch button { flex:1; text-align:center; padding:0 8px; }
       .brand-logo { width:min(310px,78vw); max-height:160px; padding:0; }
       .variants { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .studio-actions { align-items:stretch; flex-direction:column; }
@@ -77,8 +83,8 @@
       .studio-note { max-width:none; }
     }
     @media (max-width:560px) {
-      .mode-switch { margin-bottom:20px; }
-      .mode-switch button { min-width:104px; }
+      .mode-switch { margin-bottom:0; }
+      .mode-switch button { min-width:0; font-size:13px; }
       #search-form { height:64px; padding:0 7px 0 20px; gap:12px; }
       #search-form button { width:50px; height:50px; }
       #search-input { font-size:17px; }
@@ -90,10 +96,13 @@
 <body>
   <main>
     <img class="brand-logo" src="logo.png" alt="3rad" draggable="false">
+    <div class="search-workspace">
     <nav class="mode-switch" aria-label="Режим стартовой страницы">
       <button id="search-mode" type="button" aria-pressed="true">Поиск</button>
       <button id="image-mode" type="button" aria-pressed="false">Изображения</button>
+      <button id="ai-search-mode" type="button" aria-pressed="false">ИИ-поиск</button>
     </nav>
+      <div class="workspace-content">
     <form class="matte" id="search-form" role="search">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
       <input id="search-input" name="q" type="search" aria-label="Поиск" placeholder="Поиск" autocomplete="off" autofocus required>
@@ -101,6 +110,7 @@
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
       </button>
     </form>
+        <p id="ai-search-note" class="ai-search-note" hidden>Запрос откроется в Google AI Mode. API-ключ не нужен; доступность и лимиты определяет Google.</p>
     <section id="image-studio" hidden aria-label="Генерация изображений">
       <div class="studio-heading"><h2>Создать изображение</h2><p>Опишите идею — выберите вариант генерации</p></div>
       <form id="image-form">
@@ -129,6 +139,9 @@
         </div>
       </div>
     </section>
+
+      </div>
+    </div>
   </main>
   <script>
     const input = document.getElementById('search-input');
@@ -137,6 +150,8 @@
     const promptInput = document.getElementById('image-prompt');
     const searchMode = document.getElementById('search-mode');
     const imageMode = document.getElementById('image-mode');
+    const aiSearchMode = document.getElementById('ai-search-mode');
+    const aiSearchNote = document.getElementById('ai-search-note');
     const imageStudio = document.getElementById('image-studio');
     const generateButton = document.getElementById('generate-button');
     const imageStatus = document.getElementById('image-status');
@@ -152,6 +167,7 @@
     const variants = [...document.querySelectorAll('[data-variant]')];
     const nativeRequests = new Map();
     let selectedVariant = 'v1';
+    let activeMode = 'search';
     let lastImageUrl = '';
     let lastShareUrl = '';
 
@@ -163,20 +179,23 @@
     };
 
     function setMode(mode) {
+      activeMode = mode;
       const images = mode === 'images';
-      searchMode.setAttribute('aria-pressed', String(!images));
+      const ai = mode === 'ai';
+      searchMode.setAttribute('aria-pressed', String(mode === 'search'));
       imageMode.setAttribute('aria-pressed', String(images));
+      aiSearchMode.setAttribute('aria-pressed', String(ai));
       searchForm.hidden = images;
       imageStudio.hidden = !images;
-      if (images) {
-        promptInput.focus({ preventScroll: true });
-        if (window.innerWidth < 760) imageStudio.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      } else {
-        input.focus({ preventScroll: true });
-      }
+      aiSearchNote.hidden = !ai;
+      input.placeholder = ai ? 'Спросить ИИ…' : 'Поиск';
+      input.setAttribute('aria-label', ai ? 'Запрос для ИИ-поиска' : 'Поиск');
+      if (images) promptInput.focus({ preventScroll: true });
+      else input.focus({ preventScroll: true });
     }
     searchMode.addEventListener('click', () => setMode('search'));
     imageMode.addEventListener('click', () => setMode('images'));
+    aiSearchMode.addEventListener('click', () => setMode('ai'));
 
     variants.forEach(button => button.addEventListener('click', () => {
       selectedVariant = button.dataset.variant;
@@ -187,7 +206,15 @@
     searchForm.addEventListener('submit', event => {
       event.preventDefault();
       const query = input.value.trim();
-      if (query) location.href = search.url(query);
+      if (!query) return;
+      if (activeMode === 'ai') {
+        const url = new URL('https://www.google.com/search');
+        url.searchParams.set('udm', '50');
+        url.searchParams.set('q', query);
+        location.href = url.toString();
+      } else {
+        location.href = search.url(query);
+      }
     });
 
     function waitForImage(url, timeoutMs = 90000) {
@@ -657,7 +684,8 @@
       Object.entries(data.variables).forEach(([name, value]) => root.style.setProperty(name, value));
       search.template = data.searchUrl;
     });
-    if (new URLSearchParams(location.search).get('mode') === 'images') setMode('images');
+    const initialMode = new URLSearchParams(location.search).get('mode');
+    if (initialMode === 'images' || initialMode === 'ai') setMode(initialMode);
   </script>
 </body>
 </html>
