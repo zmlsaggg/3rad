@@ -2,6 +2,10 @@ using System.Windows.Media;
 
 namespace ThreeRad.Themes;
 
+internal sealed record ImportedBrowserTheme(
+    string Id, string Name, string Page, string TabStrip, string Toolbar, string Address,
+    string Text, string MutedText, string Accent, DateTime ImportedAtUtc);
+
 internal sealed record BrowserTheme(
     string Id,
     string Name,

@@ -69,9 +69,11 @@ public partial class MainWindow : Window
     private string DownloadsHistoryPath => Path.Combine(_dataRoot, "downloads.json");
     private string SessionPath => Path.Combine(_dataRoot, "session.json");
 
-    private BrowserTheme Theme => ThemeCatalog.Get(_settings.ThemeId);
+    private BrowserTheme Theme => ThemeCatalog.Get(_settings.ThemeId, _settings.ImportedThemes);
 
-    public MainWindow(bool privateBrowsing = false, string? privateStartUrl = null)
+    public MainWindow() : this(privateBrowsing: false, privateStartUrl: null) { }
+
+    public MainWindow(bool privateBrowsing, string? privateStartUrl = null)
     {
         _isPrivateBrowsing = privateBrowsing;
         _privateProfilePath = privateBrowsing
@@ -99,9 +101,8 @@ public partial class MainWindow : Window
         {
             _memoryTimer.Stop();
             _updateCheckTimer.Stop();
-            if (!_isPrivateBrowsing)
-                _torService.Dispose();
-            else
+            _torService.Dispose();
+            if (_isPrivateBrowsing)
                 await CleanupPrivateProfileAsync();
         };
         PreviewKeyDown += OnPreviewKeyDown;
@@ -205,7 +206,7 @@ public partial class MainWindow : Window
             }
             else
             {
-                var startupTabs = _settings.RestoreTabsOnStartup ? LoadSession() : [];
+                var startupTabs = !_isPrivateBrowsing && _settings.RestoreTabsOnStartup ? LoadSession() : [];
                 if (startupTabs.Count == 0)
                     startupTabs.Add(InternalPages.StartUrl);
                 // Restore tab headers immediately, but initialize only the selected WebView2.
@@ -368,7 +369,7 @@ public partial class MainWindow : Window
 
     private void ConfigureWebView(BrowserTab tab, CoreWebView2 core)
     {
-        ConfigurePageAccess(core, () => _tabs.Contains(tab), () => _ = CloseTabAsync(tab));
+        ConfigurePageAccess(core, () => _tabs.Contains(tab), () => _ = CloseTabAsync(tab), tab);
         core.Profile.DefaultDownloadFolderPath = DownloadsPath;
         core.Profile.PreferredTrackingPreventionLevel = TrackingLevel;
         core.Settings.IsStatusBarEnabled = false;
@@ -531,17 +532,17 @@ public partial class MainWindow : Window
     }
 
     // Rules shared by tabs and the AI panel.
-    private void ConfigurePageAccess(CoreWebView2 core, Func<bool> isOpen, Action close)
+    private void ConfigurePageAccess(CoreWebView2 core, Func<bool> isOpen, Action close, BrowserTab? ownerTab = null)
     {
         core.NavigationStarting += (_, args) =>
         {
             if (_adultAllowedNavigations.Remove((core, args.Uri)))
                 return;
 
-            if (!_isPrivateBrowsing && args.IsUserInitiated && _adultSiteFilter.IsAdultUrl(args.Uri))
+            if (!_isPrivateBrowsing && ownerTab is not null && args.IsUserInitiated && _adultSiteFilter.IsAdultUrl(args.Uri))
             {
                 args.Cancel = true;
-                Dispatcher.BeginInvoke(() => AskToOpenAdultSitePrivately(tab, core, args.Uri));
+                Dispatcher.BeginInvoke(() => AskToOpenAdultSitePrivately(ownerTab!, core, args.Uri));
                 return;
             }
 
@@ -977,6 +978,8 @@ public partial class MainWindow : Window
 
     private void SaveDownloadHistory()
     {
+        if (_isPrivateBrowsing)
+            return;
         try
         {
             var history = _downloadItems
@@ -1498,7 +1501,9 @@ public partial class MainWindow : Window
                 _settings.SearchEngine = value.GetString()!;
                 break;
             case "themeId":
-                _settings.ThemeId = value.GetString()!;
+                var selectedTheme = value.GetString();
+                if (ThemeCatalog.GetAll(_settings.ImportedThemes).Any(theme => theme.Id == selectedTheme))
+                    _settings.ThemeId = selectedTheme!;
                 break;
             case "animationsEnabled":
                 _settings.AnimationsEnabled = value.GetBoolean();
@@ -1630,7 +1635,7 @@ public partial class MainWindow : Window
         type = "state",
         version = UpdateService.CurrentVersion.ToString(),
         engines = SearchEngines.All.Select(engine => new { id = engine.Id, name = engine.Name, category = engine.Category }),
-        themes = ThemeCatalog.All.Select(theme => new
+        themes = ThemeCatalog.GetAll(_settings.ImportedThemes).Select(theme => new
         {
             id = theme.Id,
             name = theme.Name,
