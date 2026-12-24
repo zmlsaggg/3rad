@@ -87,7 +87,7 @@ jobs:
 
       - name: Publish GitHub Release
         if: steps.current.outputs.is_current == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           token: ${{ secrets.RELEASE_TOKEN || github.token }}
           tag_name: v0.1.${{ github.run_number }}
