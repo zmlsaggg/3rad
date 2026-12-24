@@ -151,6 +151,7 @@
     .engine-groups { display:grid; gap:18px; padding:12px 22px 18px; }
     .engine-group h3 { margin:0 0 9px; color:var(--muted); font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
     .engine-options { display:flex; flex-wrap:wrap; gap:7px; }
+    .engine-more { display:flex; justify-content:center; margin:4px auto 2px; }
     .engine-option { position:relative; }
     .engine-option input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
     .engine-option span { display:grid; place-items:center; min-height:36px; padding:0 13px; border:1px solid var(--stroke); border-radius:18px; color:var(--text); font-size:13px; font-weight:600; }
@@ -197,7 +198,7 @@
       <a href="#privacy" title="Приватность" aria-label="Приватность"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.8 7 9.5 4.1-1.7 7-5.2 7-9.5V6l-7-3Z"/></svg><span>Приватность</span></a>
       <a href="#tor" title="Tor" aria-label="Tor"><svg viewBox="0 0 24 24"><path d="M12 3c-4.9 0-8.8 4-8.8 9s3.9 9 8.8 9 8.8-4 8.8-9-3.9-9-8.8-9Z"/><path d="M12 6v12M6.5 9.2h11M6.5 14.8h11"/></svg><span>Tor</span></a>
       <a href="#memory" title="Память" aria-label="Память"><svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0"/><path d="m12 15 4-5"/></svg><span>Память</span></a>
-      <a href="#files" title="Проверка файлов" aria-label="Проверка файлов"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="m9 14 2 2 4-4"/></svg><span>Проверка файлов</span></a>
+      <a href="#tabs" title="Вкладки" aria-label="Вкладки"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 5v4"/></svg><span>Вкладки</span></a>
       <a href="#import" title="Импорт данных" aria-label="Импорт данных"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M4 17v3h16v-3"/></svg><span>Импорт данных</span></a>
       <a href="#about" title="О браузере" aria-label="О браузере"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>О браузере</span></a>
     </nav>
@@ -208,8 +209,8 @@
       <section id="search">
         <h2>Поисковая система</h2>
         <div class="card matte">
-          <div class="row"><div><b>Найти поисковик</b><span>Обычные, приватные, региональные, специализированные и Tor-поисковики.</span></div></div>
-          <div class="row"><input id="engine-filter" class="wide-input" type="search" placeholder="Поиск по названию…" autocomplete="off"></div>
+          <div class="row"><div><b>Популярные поисковики</b><span>Сначала показаны основные варианты. Остальные можно раскрыть ниже или найти через поиск.</span></div></div>
+          <div class="row"><input id="engine-filter" class="wide-input" type="search" placeholder="Найти любой поисковик…" autocomplete="off"></div>
           <div id="engines" class="engine-groups" role="radiogroup" aria-label="Поисковая система"></div>
         </div>
       </section>
@@ -219,6 +220,14 @@
         <div class="themes" id="themes"></div>
         <div class="card matte">
           <label class="row"><div><b>Анимации интерфейса</b></div><div class="switch"><input type="checkbox" role="switch" data-key="animationsEnabled"><i></i></div></label>
+        </div>
+      </section>
+
+      <section id="tabs">
+        <h2>Вкладки</h2>
+        <div class="card matte">
+          <label class="row"><div><b>Открывать новые вкладки рядом с текущей</b><span>Новая вкладка появится справа от активной, а не в конце списка.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="tabsNextToCurrent"><i></i></div></label>
+          <label class="row"><div><b>Подтверждать закрытие нескольких вкладок</b><span>Показывать предупреждение, если закрывается окно с двумя и более вкладками.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="confirmCloseMultipleTabs"><i></i></div></label>
         </div>
       </section>
 
@@ -236,6 +245,7 @@
           <div class="row"><div><b>Защита от отслеживания</b><span>Использует встроенный механизм Chromium и фильтры блокировщиков.</span></div></div>
           <div class="row"><b>Уровень защиты</b><div class="choices" id="tracking-level" role="radiogroup" aria-label="Уровень защиты"></div></div>
           <label class="row"><div><b>Do Not Track</b><span>Отправлять сайтам заголовок DNT: 1. Сайты не обязаны его соблюдать.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="doNotTrackEnabled"><i></i></div></label>
+          <label class="row"><div><b>Запрашивать разрешение на уведомления</b><span>Сайты смогут показать стандартный запрос Chromium. При выключении запросы будут автоматически отклоняться.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="siteNotificationsEnabled"><i></i></div></label>
           <label class="row"><div><b>Только HTTPS</b><span>Повышает HTTP до HTTPS, кроме onion-сервисов.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="httpsOnlyEnabled"><i></i></div></label>
           <div class="row"><div><b>NoScript · блокировка JavaScript</b><span>По умолчанию выключено. В строгом режиме скрипты запрещены, пока сайт не добавлен в доверенные.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="noScriptEnabled"><i></i></div></div>
           <div class="row"><b>Режим NoScript</b><div class="choices" id="no-script-mode" role="radiogroup" aria-label="Режим NoScript"></div></div>
@@ -265,14 +275,6 @@
           <label class="row"><div><b>Спрашивать, куда сохранять файлы</b><span>Показывать диалог выбора имени и папки при каждой загрузке.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="askWhereToSaveDownloads"><i></i></div></label>
           <label class="row"><div><b>Усыплять неактивные вкладки</b><span>Страница и её история сохраняются</span></div><div class="switch"><input type="checkbox" role="switch" data-key="memorySaverEnabled"><i></i></div></label>
           <div class="row"><b>Усыплять через</b><div class="choices" id="idle" role="radiogroup" aria-label="Усыплять через"></div></div>
-        </div>
-      </section>
-
-      <section id="files">
-        <h2>Проверка файлов</h2>
-        <div class="card matte">
-          <div class="row"><div><b>Контрольные суммы</b><span>BLAKE3 и SHA-256 для любого файла на диске</span></div><button class="button" id="hash" type="button">Выбрать файл</button></div>
-          <pre id="hash-result" hidden></pre>
         </div>
       </section>
 
@@ -323,16 +325,20 @@
       }));
     }
 
+    let showAllSearchEngines = false;
+
     function renderEngineList(engines, selected) {
       const query = $('engine-filter').value.trim().toLocaleLowerCase();
       const filtered = engines.filter(engine => !query ||
         (engine.name + ' ' + engine.category + ' ' + engine.id).toLocaleLowerCase().includes(query));
-      const categories = [...new Set(filtered.map(engine => engine.category))];
-      $('engines').replaceChildren(...categories.map(category => {
+      const common = filtered.filter(engine => engine.category === 'Общие');
+      const visible = query || showAllSearchEngines ? filtered : common;
+      const categories = [...new Set(visible.map(engine => engine.category))];
+      const groups = categories.map(category => {
         const heading = document.createElement('h3');
         heading.textContent = category;
         const options = Object.assign(document.createElement('div'), { className: 'engine-options' });
-        for (const engine of filtered.filter(item => item.category === category)) {
+        for (const engine of visible.filter(item => item.category === category)) {
           const label = Object.assign(document.createElement('label'), { className: 'engine-option' });
           const input = Object.assign(document.createElement('input'), {
             type: 'radio', name: 'search-engine', value: engine.id, checked: engine.id === selected
@@ -347,12 +353,30 @@
         group.className = 'engine-group';
         group.append(heading, options);
         return group;
-      }));
+      });
+
+      $('engines').replaceChildren(...groups);
       if (filtered.length === 0) {
         const empty = document.createElement('p');
         empty.className = 'note';
         empty.textContent = 'По этому запросу поисковики не найдены.';
         $('engines').append(empty);
+      } else if (!query) {
+        const moreCount = engines.length - engines.filter(engine => engine.category === 'Общие').length;
+        if (moreCount > 0) {
+          const toggle = document.createElement('button');
+          toggle.type = 'button';
+          toggle.className = 'button engine-more';
+          toggle.textContent = showAllSearchEngines
+            ? 'Свернуть дополнительные поисковики'
+            : `Показать остальные поисковики · ${moreCount}`;
+          toggle.setAttribute('aria-expanded', String(showAllSearchEngines));
+          toggle.addEventListener('click', () => {
+            showAllSearchEngines = !showAllSearchEngines;
+            renderEngineList(engines, selected);
+          });
+          $('engines').append(toggle);
+        }
       }
     }
 
@@ -467,7 +491,6 @@
     $('import-browser-data').addEventListener('click', () => post({ type: 'importBrowserData' }));
     $('open-downloads').addEventListener('click', () => post({ type: 'openDownloads' }));
     $('open-history').addEventListener('click', () => post({ type: 'openHistory' }));
-    $('hash').addEventListener('click', () => post({ type: 'hashFile' }));
     $('update').addEventListener('click', () => post({ type: 'update' }));
 
     let opened = false;
@@ -479,11 +502,6 @@
         // The first state changes the page height, so repeat the scroll to the linked section.
         if (!opened && location.hash) $(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' });
         opened = true;
-      }
-      if (data.type === 'hash') {
-        $('hash').disabled = data.busy;
-        $('hash-result').hidden = !data.text;
-        $('hash-result').textContent = data.text;
       }
       if (data.type === 'theme') {
         const root = document.documentElement;

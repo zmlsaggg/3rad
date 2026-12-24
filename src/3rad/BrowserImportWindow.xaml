@@ -1,88 +1,94 @@
 <Window x:Class="ThreeRad.BrowserImportWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Импорт данных · 3rad"
-        Width="640" Height="610" MinWidth="560" MinHeight="540"
-        WindowStartupLocation="CenterOwner"
+        Title="Перенос данных · 3rad"
+        Width="900" Height="740" MinWidth="760" MinHeight="640"
+        ResizeMode="CanResize" WindowStartupLocation="CenterOwner"
         Background="{DynamicResource PageBackground}"
         Foreground="{DynamicResource AppForeground}"
         FontFamily="Segoe UI">
-    <Grid Margin="28">
+    <Grid Margin="32">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Margin="0,0,0,22">
-            <TextBlock Text="Перенос данных" FontSize="26" FontWeight="SemiBold" />
-            <TextBlock Text="Импортируйте историю, cookies и пароли из Chrome, Edge, Brave, Yandex, Opera, Opera GX и Vivaldi."
-                       Margin="0,6,0,0" TextWrapping="Wrap"
+        <StackPanel Grid.Row="0" Margin="0,0,0,24">
+            <TextBlock Text="Перенос данных" FontSize="28" FontWeight="SemiBold" />
+            <TextBlock Text="Выберите источник и отметьте, что нужно перенести в 3rad."
+                       Margin="0,7,0,0" FontSize="14" TextWrapping="Wrap"
                        Foreground="{DynamicResource MutedForeground}" />
         </StackPanel>
 
-        <StackPanel Grid.Row="1" Margin="0,0,0,20">
-            <TextBlock Text="Браузер и профиль" FontWeight="SemiBold" Margin="0,0,0,8" />
-            <ComboBox x:Name="SourcePicker" Height="38" Padding="10,6"
-                      DisplayMemberPath="DisplayName" />
-            <TextBlock x:Name="NoSourcesText" Text="Поддерживаемые профили не найдены. Можно импортировать пароли из CSV."
-                       Margin="0,7,0,0" FontSize="12" TextWrapping="Wrap"
-                       Foreground="{DynamicResource MutedForeground}" Visibility="Collapsed" />
-        </StackPanel>
-
-        <StackPanel Grid.Row="2" Margin="0,0,0,20">
-            <TextBlock Text="Что перенести" FontWeight="SemiBold" Margin="0,0,0,8" />
-            <CheckBox x:Name="HistoryCheck" IsChecked="True" Content="История посещений"
-                      Margin="0,5" FontSize="14" />
-            <CheckBox x:Name="CookiesCheck" IsChecked="True" Content="Cookies и активные сессии"
-                      Margin="0,5" FontSize="14" />
-            <CheckBox x:Name="PasswordsCheck" IsChecked="True" Content="Сохранённые пароли"
-                      Margin="0,5" FontSize="14" />
-        </StackPanel>
-
-        <Border Grid.Row="3" Padding="14" CornerRadius="14"
-                BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1"
-                Background="{DynamicResource ToolbarBackground}" Margin="0,0,0,18">
-            <DockPanel>
-                <Button DockPanel.Dock="Right" Content="Выбрать CSV" Padding="13,8"
-                        Click="SelectCsv_Click" Margin="12,0,0,0" />
-                <StackPanel>
-                    <TextBlock Text="Экспорт паролей (по возможности)" FontWeight="SemiBold" />
-                    <TextBlock x:Name="CsvStatus"
-                               Text="CSV не выбран. Старые профили будут прочитаны напрямую, если их защита это позволяет."
-                               Margin="0,5,0,0" FontSize="12" TextWrapping="Wrap"
-                               Foreground="{DynamicResource MutedForeground}" />
-                </StackPanel>
-            </DockPanel>
-        </Border>
-
-        <Border Grid.Row="4" Padding="14" CornerRadius="14"
-                BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1"
-                Background="{DynamicResource AddressBackground}">
-            <StackPanel>
-                <TextBlock Text="Важно о защите Chrome и Edge" FontWeight="SemiBold" />
-                <TextBlock Text="Новые версии используют App-Bound Encryption: другие приложения не могут расшифровать часть cookies и паролей. Такие данные будут пропущены, а не обходить защиту. Для паролей экспортируйте CSV в менеджере паролей исходного браузера. Пароли в 3rad хранятся локально в зашифрованном виде."
-                           Margin="0,7,0,0" FontSize="12" TextWrapping="Wrap"
-                           Foreground="{DynamicResource MutedForeground}" />
-                <TextBlock Text="Закройте исходный браузер перед импортом для наиболее полного результата. CSV содержит пароли открытым текстом — после успешного импорта удалите его."
-                           Margin="0,9,0,0" FontSize="12" TextWrapping="Wrap"
-                           Foreground="{DynamicResource MutedForeground}" />
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.08*" />
+                <ColumnDefinition Width="0.92*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                <Border Padding="20" CornerRadius="18"
+                        BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1"
+                        Background="{DynamicResource ToolbarBackground}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="01 · Браузер и профиль" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12" />
+                        <ComboBox x:Name="SourcePicker" Height="42" Padding="12,7" DisplayMemberPath="DisplayName" />
+                        <TextBlock x:Name="NoSourcesText"
+                                   Text="Совместимые профили не найдены. Можно импортировать пароли из CSV."
+                                   Margin="0,10,0,0" FontSize="13" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedForeground}" Visibility="Collapsed" />
+                    </StackPanel>
+                </Border>
+                <Border Padding="20" CornerRadius="18"
+                        BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1"
+                        Background="{DynamicResource ToolbarBackground}">
+                    <StackPanel>
+                        <TextBlock Text="02 · Что переносить" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8" />
+                        <CheckBox x:Name="HistoryCheck" IsChecked="True" Content="История посещений" Margin="0,9" FontSize="14" />
+                        <CheckBox x:Name="CookiesCheck" IsChecked="True" Content="Cookies и активные сессии" Margin="0,9" FontSize="14" />
+                        <CheckBox x:Name="PasswordsCheck" IsChecked="True" Content="Сохранённые пароли" Margin="0,9" FontSize="14" />
+                        <TextBlock Text="Неотмеченные данные останутся в исходном браузере."
+                                   Margin="0,10,0,0" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedForeground}" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
-        </Border>
 
-        <StackPanel Grid.Row="5" Margin="0,18,0,0">
-            <TextBlock x:Name="StatusText" MinHeight="34" TextWrapping="Wrap"
-                       Foreground="{DynamicResource MutedForeground}" />
-            <ProgressBar x:Name="ImportProgress" Height="4" Margin="0,4,0,12"
-                         IsIndeterminate="False" Visibility="Collapsed" />
+            <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                <Border Padding="20" CornerRadius="18"
+                        BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1"
+                        Background="{DynamicResource ToolbarBackground}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="03 · CSV с паролями" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock x:Name="CsvStatus"
+                                   Text="Не выбран. Если исходный браузер разрешает прямой импорт, CSV не понадобится."
+                                   Margin="0,8,0,14" FontSize="13" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedForeground}" />
+                        <Button Content="Выбрать CSV" Padding="16,9" HorizontalAlignment="Left" Click="SelectCsv_Click" />
+                    </StackPanel>
+                </Border>
+                <Border Padding="20" CornerRadius="18"
+                        BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1"
+                        Background="{DynamicResource AddressBackground}">
+                    <StackPanel>
+                        <TextBlock Text="Перед импортом" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Text="Современные версии Chrome и Edge используют App-Bound Encryption. Часть cookies и паролей может быть недоступна другим приложениям — 3rad не обходит эту защиту."
+                                   Margin="0,9,0,0" FontSize="13" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedForeground}" />
+                        <TextBlock Text="Закройте исходный браузер для наиболее полного результата. CSV содержит пароли открытым текстом: после импорта удалите этот файл."
+                                   Margin="0,12,0,0" FontSize="13" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedForeground}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+
+        <StackPanel Grid.Row="2" Margin="0,22,0,0">
+            <TextBlock x:Name="StatusText" MinHeight="26" TextWrapping="Wrap" Foreground="{DynamicResource MutedForeground}" />
+            <ProgressBar x:Name="ImportProgress" Height="4" Margin="0,6,0,14" IsIndeterminate="False" Visibility="Collapsed" />
             <DockPanel LastChildFill="False">
-                <Button DockPanel.Dock="Right" x:Name="ImportButton"
-                        Content="Импортировать" Padding="18,9" Click="Import_Click" />
-                <Button x:Name="CloseButton" Content="Закрыть" Padding="18,9"
-                        Click="Close_Click" />
+                <Button DockPanel.Dock="Right" x:Name="ImportButton" Content="Начать перенос" Padding="20,10" Click="Import_Click" />
+                <Button x:Name="CloseButton" Content="Отмена" Padding="20,10" Click="Close_Click" />
             </DockPanel>
         </StackPanel>
     </Grid>
