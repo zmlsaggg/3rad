@@ -47,7 +47,7 @@ internal static class InternalPages
         ["/base.css"] = ("Pages/base.css", "text/css; charset=utf-8"),
         ["/noise.png"] = ("Pages/noise.png", "image/png"),
         ["/logo-badge.png"] = ("Pages/logo-badge.png", "image/png"),
-        ["/logo.png"] = ("branding/3rad-icon.png", "image/png")
+        ["/logo.png"] = ("branding/3rad-logo-full.png", "image/png")
     };
 
     public static CoreWebView2CustomSchemeRegistration CreateScheme() =>
