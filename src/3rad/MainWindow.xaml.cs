@@ -62,6 +62,7 @@ public partial class MainWindow : Window
     private BrowserTab? _activeTab;
     private readonly HashSet<string> _signedInAiServices = new();
     private bool _pageAskedToClose;
+    private bool _restartForUpdate;
     private bool _closeConfirmed;
     private bool _extensionsStarted;
     private string? _pendingStartupNavigation;
@@ -2656,6 +2657,7 @@ public partial class MainWindow : Window
                         UseShellExecute = true,
                         Verb = "runas"
                     });
+                    _restartForUpdate = true;
                     Close();
                     return;
                 }
@@ -2697,6 +2699,7 @@ public partial class MainWindow : Window
             await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
             // Velopack performs the apply/restart in silent mode; only the 3rad window is shown.
             _updateService.ApplyUpdateAndRestart(update);
+            _restartForUpdate = true;
             progressWindow.Close();
             Close();
         }
@@ -2764,7 +2767,7 @@ public partial class MainWindow : Window
     // names the page comes right after, so the window waits for it before it closes.
     private void OnClosing(object? sender, CancelEventArgs e)
     {
-        if (!_closeConfirmed && _settings.ConfirmCloseMultipleTabs && _tabs.Count > 1)
+        if (!_restartForUpdate && !_closeConfirmed && _settings.ConfirmCloseMultipleTabs && _tabs.Count > 1)
         {
             var answer = MessageBox.Show(this, $"Открыто вкладок: {_tabs.Count}. Закрыть все?",
                 "Закрытие 3rad", MessageBoxButton.YesNo, MessageBoxImage.Question);
