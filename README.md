@@ -48,14 +48,12 @@ The start page has an **Изображения** mode alongside Search. It expos
 
 - **Variant 1** uses the anonymous Pollinations Classic image route. It needs no sign-in or key, but is shared and rate-limited (currently about one image per 45 seconds per IP), fits output within a 768×768 area, and may add a watermark.
 - **Variant 2** calls the public FLUX.1 Schnell Hugging Face Space. No developer token is embedded; the public Space may queue requests, rate-limit, or become unavailable.
-- **Variant 3** uses a FLUX.1 Schnell model through Puter.js.
-- **Variant 4** uses GPT Image through Puter.js.
+- **Variant 3** uses GPT Image through Puter.js. The user may need to sign in, and generation can consume their own service limits or credits.
+- **Variant 4** uses AI Horde anonymously. It needs no registration or personal API key, but anonymous requests have the lowest queue priority; wait times vary with volunteer workers and load.
 
-Variants 3 and 4 ask the user to sign in when needed. Puter uses a user-pays model, so generations can consume that user's own service limits or credits; 3rad does not store a developer API key or run an image-generation backend.
+On Windows, Variants 1, 2 and 4 are requested by the native C# service over HTTPS through the WebView2 message bridge. Variant 3 uses Puter.js within the browser profile. The public GitHub Pages page uses the browser APIs directly.
 
-In the Windows app, Variants 1 and 2 are requested by the native C# service over HTTPS and returned to the built-in page through the WebView2 message bridge. This avoids relying on cross-origin response headers in WebView2. On the public GitHub Pages site, the same interface calls the public browser integrations directly. Puter.js uses the browser profile, so its sign-in session is kept by WebView2.
-
-The no-key and public-demo variants are best-effort services, not uptime-guaranteed production endpoints. A failed variant can be changed in the same selector without changing the prompt.
+After a successful generation, 3rad can publish a numbered share link such as `https://zmlsaggg.github.io/3rad/generated/123`. The image is optimized to WebP where possible, uploaded to TempFile.org and kept for **48 hours**. The lightweight route page lives in GitHub Pages; the image binary stays on TempFile.org, so it does not inflate the Pages repository or its traffic. The link carries the TempFile file ID in its query string, while a public CounterAPI counter assigns the next number. The counter is public and unauthenticated, so it is suitable for a hobby feature but is not tamper-proof; users could artificially advance the sequence. TempFile.org offers up to 48 hours of retention only, not permanent storage, and its API prohibits commercial use without permission.
 
 ## Build
 

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#17181b">
+  <title>Изображение · 3rad</title>
+  <style>
+    :root { color-scheme: light dark; --page:#f1f3f5; --surface:#fff; --text:#202124; --muted:#69717d; --stroke:#00000020; --action:#18181b; --on-action:#fff; }
+    @media(prefers-color-scheme:dark) { :root { --page:#17181b; --surface:#222328; --text:#f1f1f3; --muted:#a7a8af; --stroke:#ffffff24; --action:#f1f1f3; --on-action:#17181b; } }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px; color:var(--text); background:radial-gradient(ellipse at 50% 0,color-mix(in srgb,var(--surface) 80%,transparent),transparent 65%),var(--page); font:15px/1.5 "Segoe UI",system-ui,sans-serif; }
+    main { width:min(820px,100%); padding:clamp(22px,5vw,42px); border:1px solid var(--stroke); border-radius:28px; background:var(--surface); box-shadow:0 24px 70px -35px #0008; }
+    .brand { display:flex; align-items:center; gap:10px; color:var(--muted); font-weight:700; letter-spacing:.02em; }
+    .dot { width:28px; height:28px; display:grid; place-items:center; border-radius:9px; color:var(--on-action); background:var(--action); font-size:17px; }
+    h1 { margin:24px 0 6px; font-size:clamp(27px,5vw,40px); line-height:1.1; letter-spacing:-.04em; }
+    p { margin:8px 0; color:var(--muted); }
+    .preview { margin:24px 0 18px; overflow:hidden; border:1px solid var(--stroke); border-radius:20px; background:var(--page); }
+    iframe { display:block; width:100%; height:min(66vh,640px); min-height:360px; border:0; background:var(--page); }
+    .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:20px; }
+    a { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:0 18px; border:1px solid var(--stroke); border-radius:24px; color:var(--text); text-decoration:none; font-weight:650; }
+    a.primary { color:var(--on-action); border-color:var(--action); background:var(--action); }
+    a:hover { filter:brightness(.92); }
+    .small { margin-top:18px; font-size:12px; }
+    [hidden] { display:none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand"><span class="dot">3</span> 3rad</div>
+    <section id="valid" hidden>
+      <h1 id="title">Изображение</h1>
+      <p id="expiry"></p>
+      <div class="preview"><iframe id="preview" title="Опубликованное изображение" loading="eager" referrerpolicy="no-referrer"></iframe></div>
+      <div class="actions">
+        <a class="primary" id="download" target="_blank" rel="noopener noreferrer">Открыть и скачать</a>
+        <a href="/3rad/">Открыть 3rad</a>
+      </div>
+      <p class="small">Файл хранится на внешнем временном хостинге и автоматически удаляется по истечении срока.</p>
+    </section>
+    <section id="invalid" hidden>
+      <h1 id="error-title">Ссылка недоступна</h1>
+      <p id="error-text">Ссылка не содержит данных изображения или срок хранения истёк.</p>
+      <div class="actions"><a class="primary" href="/3rad/">Открыть 3rad</a></div>
+    </section>
+  </main>
+  <script>
+    const match = location.pathname.match(/\/generated\/(\d+)\/?$/);
+    const params = new URLSearchParams(location.search);
+    const fileId = params.get('f') || '';
+    const expiry = Number(params.get('e'));
+    const number = match ? Number(match[1]) : 0;
+    const validId = /^[A-Za-z0-9]{11}$/.test(fileId);
+    const expired = Number.isFinite(expiry) && expiry > 0 && Date.now() >= expiry;
+    if (match && Number.isSafeInteger(number) && number > 0 && validId && !expired) {
+      document.getElementById('valid').hidden = false;
+      document.getElementById('title').textContent = 'Изображение #' + number;
+      document.getElementById('expiry').textContent = expiry
+        ? 'Ссылка действует до ' + new Date(expiry).toLocaleString()
+        : 'Временная ссылка';
+      document.getElementById('preview').src = 'https://tempfile.org/' + encodeURIComponent(fileId) + '/preview';
+      document.getElementById('download').href = 'https://tempfile.org/' + encodeURIComponent(fileId) + '/';
+    } else {
+      document.getElementById('invalid').hidden = false;
+      if (expired) {
+        document.getElementById('error-title').textContent = 'Срок хранения истёк';
+        document.getElementById('error-text').textContent = 'Изображение автоматически удалено через 48 часов после публикации.';
+      } else if (!match) {
+        document.getElementById('error-title').textContent = 'Страница не найдена';
+        document.getElementById('error-text').textContent = 'Проверьте адрес нумерованной ссылки.';
+      }
+    }
+  </script>
+</body>
+</html>
