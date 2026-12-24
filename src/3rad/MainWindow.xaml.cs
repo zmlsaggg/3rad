@@ -777,6 +777,8 @@ public partial class MainWindow : Window
                 .ToList();
 
             ShowAddressSuggestions(local);
+            if (_isPrivateBrowsing)
+                return; // Never send private-window keystrokes to an external suggestion provider.
             var remote = await SearchSuggestionService.GetRemoteAsync(query, _settings.SearchEngine, cancellation.Token);
             if (version != Volatile.Read(ref _addressSuggestionVersion) ||
                 !AddressBox.IsKeyboardFocused ||
@@ -1164,8 +1166,10 @@ public partial class MainWindow : Window
             if (!File.Exists(DownloadsHistoryPath))
                 return;
 
-            var history = JsonSerializer.Deserialize<List<DownloadHistoryEntry>>(
-                File.ReadAllText(DownloadsHistoryPath)) ?? [];
+            if (_isPrivateBrowsing)
+                return;
+            var history = EncryptedJsonStore.LoadOrMigrate(
+                DownloadsHistoryPath, static () => new List<DownloadHistoryEntry>());
             foreach (var item in history
                          .Where(item => !string.IsNullOrWhiteSpace(item.FilePath))
                          .OrderByDescending(item => item.StartedAt)
@@ -1188,7 +1192,7 @@ public partial class MainWindow : Window
                 .Take(150)
                 .Select(item => item.ToHistory())
                 .ToArray();
-            File.WriteAllText(DownloadsHistoryPath, JsonSerializer.Serialize(history));
+            EncryptedJsonStore.Save(DownloadsHistoryPath, history);
         }
         catch
         {
@@ -1785,6 +1789,8 @@ public partial class MainWindow : Window
             items = local
         }, JsonSerializerOptions.Web));
 
+        if (_isPrivateBrowsing)
+            return; // Private-mode search text stays inside the browser until the user submits it.
         var remote = await SearchSuggestionService.GetRemoteAsync(query, _settings.SearchEngine);
         if (!InternalPages.IsStart(core.Source))
             return;
@@ -2355,7 +2361,8 @@ public partial class MainWindow : Window
         try
         {
             if (!File.Exists(SessionPath)) return [];
-            var saved = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(SessionPath)) ?? [];
+            var saved = EncryptedJsonStore.LoadOrMigrate(
+                SessionPath, static () => new List<string>());
             return saved.Where(url => InternalPages.IsInternal(url) || BrowserHistoryStore.IsWebUrl(url))
                 .Where(url => !url.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -2392,10 +2399,7 @@ public partial class MainWindow : Window
                     if (version != Volatile.Read(ref _sessionWriteVersion))
                         return;
 
-                    var json = JsonSerializer.Serialize(snapshot);
-                    var temporary = SessionPath + ".tmp";
-                    await File.WriteAllTextAsync(temporary, json).ConfigureAwait(false);
-                    File.Move(temporary, SessionPath, overwrite: true);
+                    EncryptedJsonStore.Save(SessionPath, snapshot);
                 }
                 catch
                 {

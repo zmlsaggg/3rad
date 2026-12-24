@@ -11,16 +11,62 @@
   <link rel="stylesheet" href="base.css">
   <!--3rad:host-->
   <script>
+    const SAFE_SEARCH_ORIGINS = new Set([
+      'https://duckduckgo.com', 'https://www.google.com', 'https://yandex.ru',
+      'https://www.bing.com', 'https://search.brave.com', 'https://search.yahoo.com',
+      'https://go.mail.ru', 'https://nova.rambler.ru', 'https://search.aol.com',
+      'https://www.ask.com', 'https://www.startpage.com', 'https://www.qwant.com',
+      'https://www.ecosia.org', 'https://www.mojeek.com', 'https://swisscows.com',
+      'https://metager.org', 'https://searx.be', 'https://yep.com', 'https://you.com',
+      'https://kagi.com', 'https://search.naver.com', 'https://www.baidu.com',
+      'https://www.sogou.com', 'https://search.seznam.cz', 'https://search.daum.net',
+      'https://search.goo.ne.jp', 'https://en.wikipedia.org', 'https://ru.wikipedia.org',
+      'https://github.com', 'https://stackoverflow.com', 'https://www.reddit.com',
+      'https://www.youtube.com', 'https://scholar.google.com', 'https://pubmed.ncbi.nlm.nih.gov',
+      'https://www.semanticscholar.org', 'https://arxiv.org', 'https://archive.org',
+      'https://developer.mozilla.org', 'https://www.wolframalpha.com',
+      'http://juhanurmihxlp77nkq76byazcldy2hlmovfu2epvl5ankdibsot4csyd.onion',
+      'http://torchsfe235y6d7wguqo6g4ucxqq7frrm5fpgkjssdhthsq4kjmmisid.onion'
+    ]);
     window.search = {
       template: window.threeRad?.searchUrl ?? (matchMedia('(prefers-color-scheme: dark)').matches
         ? 'https://duckduckgo.com/?q=%s&kae=d&k7=17181b&kj=17181b'
         : 'https://duckduckgo.com/?q=%s&k7=f1f3f5&kj=f1f3f5'),
       url(query) { return this.template.replace('%s', () => encodeURIComponent(query)); }
     };
+    function getSafeSearchDestination(query) {
+      try {
+        const url = new URL(window.search.url(query));
+        if (!SAFE_SEARCH_ORIGINS.has(url.origin) || url.username || url.password)
+          return null;
+        return url.href;
+      } catch {
+        return null;
+      }
+    }
+    function getSafeHistoryDestination(value) {
+      try {
+        const url = new URL(value);
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+          return null;
+        return url.href;
+      } catch {
+        return null;
+      }
+    }
+    function navigateToSearch(query, replace = false) {
+      const destination = getSafeSearchDestination(query);
+      if (!destination) return;
+      if (replace) location.replace(destination);
+      else location.assign(destination);
+    }
     const sharedQuery = new URLSearchParams(location.search).get('q')?.trim();
     if (sharedQuery) {
-      document.documentElement.hidden = true;
-      location.replace(search.url(sharedQuery));
+      const destination = getSafeSearchDestination(sharedQuery);
+      if (destination) {
+        document.documentElement.hidden = true;
+        navigateToSearch(sharedQuery, true);
+      }
     }
   </script>
   <style>
@@ -281,7 +327,8 @@
       closeSearchSuggestions();
       if (!item) return;
       if (item.kind === 'history' && item.value) {
-        location.href = item.value;
+        const destination = getSafeHistoryDestination(item.value);
+        if (destination) location.assign(destination);
         return;
       }
       input.value = item.text || item.value || '';
@@ -360,9 +407,9 @@
         const url = new URL('https://www.google.com/search');
         url.searchParams.set('udm', '50');
         url.searchParams.set('q', query);
-        location.href = url.toString();
+        location.assign(url.toString());
       } else {
-        location.href = search.url(query);
+        navigateToSearch(query);
       }
     });
 
@@ -863,10 +910,31 @@
         return;
       }
       if (data?.type !== 'theme') return;
+      if (!['light', 'dark'].includes(data.colorScheme) ||
+          !data.variables || typeof data.variables !== 'object' || Array.isArray(data.variables))
+        return;
+      const properties = new Map([
+        ['--page', /^#[0-9a-f]{8}$/i], ['--glow', /^#[0-9a-f]{8}$/i],
+        ['--surface', /^#[0-9a-f]{8}$/i], ['--surface-strong', /^#[0-9a-f]{8}$/i],
+        ['--text', /^#[0-9a-f]{8}$/i], ['--muted', /^#[0-9a-f]{8}$/i],
+        ['--stroke', /^#[0-9a-f]{8}$/i], ['--accent', /^#[0-9a-f]{8}$/i],
+        ['--accent-soft', /^#[0-9a-f]{8}$/i], ['--action', /^#[0-9a-f]{8}$/i],
+        ['--on-action', /^#[0-9a-f]{8}$/i], ['--grain', /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/]
+      ]);
       const root = document.documentElement;
       root.style.colorScheme = data.colorScheme;
-      Object.entries(data.variables).forEach(([name, value]) => root.style.setProperty(name, value));
-      search.template = data.searchUrl;
+      Object.entries(data.variables).forEach(([name, value]) => {
+        const rule = properties.get(name);
+        if (rule && typeof value === 'string' && rule.test(value))
+          root.style.setProperty(name, value);
+      });
+      if (typeof data.searchUrl === 'string') {
+        try {
+          const candidate = new URL(data.searchUrl.replace('%s', '3rad-check'));
+          if (SAFE_SEARCH_ORIGINS.has(candidate.origin) && !candidate.username && !candidate.password)
+            search.template = data.searchUrl;
+        } catch { }
+      }
     });
     const initialMode = new URLSearchParams(location.search).get('mode');
     if (initialMode === 'images' || initialMode === 'ai') setMode(initialMode);

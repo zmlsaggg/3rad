@@ -317,6 +317,32 @@
   <script>
     const $ = id => document.getElementById(id);
     const host = window.chrome?.webview;
+    const THEME_PROPERTIES = new Map([
+      ['--page', /^#[0-9a-f]{8}$/i],
+      ['--glow', /^#[0-9a-f]{8}$/i],
+      ['--surface', /^#[0-9a-f]{8}$/i],
+      ['--surface-strong', /^#[0-9a-f]{8}$/i],
+      ['--text', /^#[0-9a-f]{8}$/i],
+      ['--muted', /^#[0-9a-f]{8}$/i],
+      ['--stroke', /^#[0-9a-f]{8}$/i],
+      ['--accent', /^#[0-9a-f]{8}$/i],
+      ['--accent-soft', /^#[0-9a-f]{8}$/i],
+      ['--action', /^#[0-9a-f]{8}$/i],
+      ['--on-action', /^#[0-9a-f]{8}$/i],
+      ['--grain', /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/]
+    ]);
+    function applyNativeTheme(data) {
+      if (!data || !['light', 'dark'].includes(data.colorScheme) ||
+          !data.variables || typeof data.variables !== 'object' || Array.isArray(data.variables))
+        return;
+      const root = document.documentElement;
+      root.style.colorScheme = data.colorScheme;
+      Object.entries(data.variables).forEach(([name, value]) => {
+        const rule = THEME_PROPERTIES.get(name);
+        if (rule && typeof value === 'string' && rule.test(value))
+          root.style.setProperty(name, value);
+      });
+    }
     const post = message => host?.postMessage(message);
     const set = (key, value) => post({ type: 'set', key, value });
     const intervals = [[30, '30 сек'], [60, '1 мин'], [120, '2 мин'], [300, '5 мин'], [600, '10 мин']];
@@ -510,17 +536,16 @@
     let opened = false;
     let lastState = null;
     host?.addEventListener('message', ({ data }) => {
-      if (data.type === 'state') {
+      if (data?.type === 'state' && data.settings && Array.isArray(data.engines) &&
+          Array.isArray(data.themes) && Array.isArray(data.aiServices) && data.update && data.extensions) {
         lastState = data;
         renderState(data);
         // The first state changes the page height, so repeat the scroll to the linked section.
         if (!opened && location.hash) $(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' });
         opened = true;
       }
-      if (data.type === 'theme') {
-        const root = document.documentElement;
-        root.style.colorScheme = data.colorScheme;
-        Object.entries(data.variables).forEach(([name, value]) => root.style.setProperty(name, value));
+      if (data?.type === 'theme') {
+        applyNativeTheme(data);
       }
     });
 

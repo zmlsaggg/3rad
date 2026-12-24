@@ -34,8 +34,13 @@ internal static class SearchSuggestionService
         {
             "google" => "https://suggestqueries.google.com/complete/search?client=firefox&q=" + escaped,
             "bing" => "https://api.bing.com/osjson.aspx?query=" + escaped,
-            _ => "https://ac.duckduckgo.com/ac/?q=" + escaped + "&type=list"
+            "duckduckgo" => "https://ac.duckduckgo.com/ac/?q=" + escaped + "&type=list",
+            _ => null
         };
+        // Unsupported providers get no remote suggestions. Do not disclose their queries to
+        // a different search company as an invisible fallback.
+        if (endpoint is null)
+            return [];
 
         try
         {
