@@ -289,7 +289,7 @@
     }
 
     function renderSearchSuggestions(items, requestId) {
-      if (requestId !== suggestionRequest) return;
+      if (Number(requestId) !== suggestionRequest) return;
       suggestionItems = Array.isArray(items) ? items.slice(0, 10) : [];
       selectedSuggestion = -1;
       searchSuggestions.replaceChildren();
@@ -320,13 +320,13 @@
     function requestSearchSuggestions() {
       clearTimeout(suggestionTimer);
       const query = input.value.trim();
-      if (!webview || activeMode !== 'search' || query.length < 2 || /\\s/.test(query) === false && /^(?:https?:\\/\\/|www\\.)/i.test(query)) {
+      if (!webview || activeMode !== 'search' || query.length < 2 || /^(?:https?:\\/\\/|www\\.)/i.test(query)) {
         closeSearchSuggestions();
         return;
       }
       const requestId = ++suggestionRequest;
       suggestionTimer = setTimeout(() => {
-        webview.postMessage({ type: 'searchSuggest', query, requestId });
+        webview.postMessage({ type: 'searchSuggest', query, requestId: String(requestId) });
       }, 105);
     }
 
