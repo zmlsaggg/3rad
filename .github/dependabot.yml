@@ -4,16 +4,49 @@ updates:
     directory: /src/3rad
     schedule:
       interval: weekly
-    open-pull-requests-limit: 8
+    open-pull-requests-limit: 2
+    groups:
+      nuget-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+      nuget-major:
+        patterns:
+          - "*"
+        update-types:
+          - major
+    ignore:
+      # MAUI 11 targets .NET 11; this application currently targets .NET 10.
+      - dependency-name: Microsoft.Maui.Controls
+        update-types:
+          - version-update:semver-major
+      # Hold the tested SQLite 11.x line until the next framework migration.
+      - dependency-name: Microsoft.Data.Sqlite
+        update-types:
+          - version-update:semver-major
 
   - package-ecosystem: nuget
     directory: /mobile/3rad.Mobile
     schedule:
       interval: weekly
-    open-pull-requests-limit: 8
+    open-pull-requests-limit: 1
+    groups:
+      maui-mobile:
+        patterns:
+          - "Microsoft.Maui.*"
+    ignore:
+      - dependency-name: Microsoft.Maui.Controls
+        update-types:
+          - version-update:semver-major
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 8
+    open-pull-requests-limit: 1
+    groups:
+      github-actions:
+        patterns:
+          - "*"

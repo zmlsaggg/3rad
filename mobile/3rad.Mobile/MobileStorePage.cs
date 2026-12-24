@@ -13,6 +13,8 @@ internal sealed class MobileStorePage : ContentPage
     [
         new("apps","Microsoft Store","Каталог приложений Windows.",q=>"https://apps.microsoft.com/search?query="+Uri.EscapeDataString(q)),
         new("apps","Uptodown Desktop","Каталог программ для компьютера.",q=>"https://www.uptodown.com/"),
+        new("apps","WinGet Packages","Репозиторий манифестов Windows Package Manager.",q=>"https://github.com/microsoft/winget-pkgs/search?q="+Uri.EscapeDataString(q)+"&type=code"),
+        new("apps","Chocolatey","Каталог пакетов Windows.",q=>"https://community.chocolatey.org/packages?q="+Uri.EscapeDataString(q)),
         new("games","Steam","Игры, демо и бесплатные проекты.",q=>"https://store.steampowered.com/search/?term="+Uri.EscapeDataString(q)),
         new("games","Epic Games Store","Каталог игр и бесплатные раздачи.",q=>"https://store.epicgames.com/en-US/browse?q="+Uri.EscapeDataString(q)),
         new("games","GOG","Игры без DRM и классика ПК.",q=>"https://www.gog.com/en/games?query="+Uri.EscapeDataString(q)),
@@ -27,6 +29,7 @@ internal sealed class MobileStorePage : ContentPage
         new("android","Uptodown Android","Каталог Android-приложений.",q=>"https://en.uptodown.com/android"),
         new("themes","Chrome Web Store Themes","Темы Chrome и Edge (CRX).",q=>"https://chromewebstore.google.com/category/themes"),
         new("themes","Firefox Themes","Темы Firefox (XPI).",q=>"https://addons.mozilla.org/firefox/themes/"),
+        new("themes","Microsoft Edge Add-ons","Каталог оформления Microsoft Edge.",q=>"https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home?category=Appearance"),
         new("themes","Vivaldi Themes","Темы Vivaldi.",q=>"https://themes.vivaldi.net/")
     ];
     private string _category = "all";

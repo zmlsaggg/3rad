@@ -173,6 +173,48 @@
     const variantNote = document.getElementById('variant-note');
     const shareNote = document.getElementById('share-note');
     const webview = window.chrome?.webview;
+
+    // Establish a connection only when the user approaches a link; keep at most six origins.
+    // Local, private-network and onion hosts are deliberately excluded.
+    const preconnectedOrigins = new Set();
+    const maxPreconnectOrigins = 6;
+    function preconnectOnIntent(target) {
+      if (preconnectedOrigins.size >= maxPreconnectOrigins) return;
+      try {
+        const url = new URL(target, location.href);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+        const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+        const octets = host.split('.').map(Number);
+        const privateIpv4 = octets.length === 4 && octets.every(value => Number.isInteger(value) && value >= 0 && value <= 255) &&
+          (octets[0] === 0 || octets[0] === 10 || octets[0] === 127 ||
+           (octets[0] === 169 && octets[1] === 254) ||
+           (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) ||
+           (octets[0] === 192 && octets[1] === 168) ||
+           (octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127));
+        const privateIpv6 = host === '::' || host === '::1' || host.startsWith('fe80:') ||
+          host.startsWith('fc') || host.startsWith('fd');
+        if (host.endsWith('.onion') || host === 'localhost' || host.endsWith('.localhost') ||
+            host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.test') ||
+            privateIpv4 || privateIpv6) return;
+        if (preconnectedOrigins.has(url.origin)) return;
+        preconnectedOrigins.add(url.origin);
+        const hint = document.createElement('link');
+        hint.rel = 'preconnect';
+        hint.href = url.origin;
+        hint.crossOrigin = 'anonymous';
+        document.head.append(hint);
+      } catch {
+        // Ignore invalid and non-web URLs.
+      }
+    }
+    function handlePreconnectIntent(event) {
+      const target = event.target;
+      const link = target instanceof Element ? target.closest('a[href]') : null;
+      if (link) preconnectOnIntent(link.href);
+    }
+    document.addEventListener('pointerover', handlePreconnectIntent, { passive: true });
+    document.addEventListener('focusin', handlePreconnectIntent);
+
     const nativeImageGeneration = Boolean(webview && window.threeRad?.nativeImageGeneration);
     const variants = [...document.querySelectorAll('[data-variant]')];
     const nativeRequests = new Map();
