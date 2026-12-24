@@ -9,6 +9,7 @@ public partial class BrowserImportWindow : Window
 {
     private readonly Func<BrowserImportRequest, Task<string>> _import;
     private string? _passwordCsvPath;
+    private string? _extensionManifestPath;
 
     internal BrowserImportWindow(
         IReadOnlyList<BrowserProfileInfo> sources,
@@ -43,6 +44,24 @@ public partial class BrowserImportWindow : Window
         PasswordsCheck.IsChecked = true;
     }
 
+    private void SelectExtensionManifest_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Выберите manifest.json распакованного Web Extension",
+            Filter = "manifest.json|manifest.json|Все файлы (*.*)|*.*",
+            FileName = "manifest.json",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        _extensionManifestPath = dialog.FileName;
+        ExtensionManifestStatus.Text = Path.GetFileName(Path.GetDirectoryName(_extensionManifestPath)) + " · manifest.json";
+        ExtensionsCheck.IsChecked = true;
+    }
+
     private async void Import_Click(object sender, RoutedEventArgs e)
     {
         var request = new BrowserImportRequest(
@@ -50,9 +69,11 @@ public partial class BrowserImportWindow : Window
             HistoryCheck.IsChecked == true,
             CookiesCheck.IsChecked == true,
             PasswordsCheck.IsChecked == true,
-            _passwordCsvPath);
+            _passwordCsvPath,
+            ExtensionsCheck.IsChecked == true,
+            _extensionManifestPath);
 
-        if (!request.IncludeHistory && !request.IncludeCookies && !request.IncludePasswords)
+        if (!request.IncludeHistory && !request.IncludeCookies && !request.IncludePasswords && !request.IncludeExtensions)
         {
             StatusText.Text = "Выберите хотя бы один тип данных.";
             return;
