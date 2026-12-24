@@ -469,6 +469,7 @@
       const file = result.files?.[0];
       if (!response.ok || !result.success || !file?.id || !file?.expiryTime)
         throw new Error(result.error || 'Резервное хранилище не смогло сохранить изображение.');
+      await waitForImage('https://tempfile.org/' + encodeURIComponent(file.id) + '/preview', 15000);
       return { ...file, storage: 'tempfile' };
     }
 
@@ -486,6 +487,7 @@
       const file = result.file;
       if (!response.ok || !result.success || !file?.id || !file?.expiryTime)
         throw new Error(result.error || 'Не удалось сохранить изображение во временном хранилище.');
+      await waitForImage('https://tempfile.org/' + encodeURIComponent(file.id) + '/preview', 15000);
       return file;
     }
 

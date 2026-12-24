@@ -62,6 +62,15 @@
         parsed.hostname === 'img.pixelvault.dev' &&
         /^\/anonymous\/anon_[A-Za-z0-9_-]+(?:\.(?:png|jpe?g|gif|webp|avif))?$/i.test(parsed.pathname);
     } catch {}
+    const preview = document.getElementById('preview');
+    preview.addEventListener('error', () => {
+      document.getElementById('valid').hidden = true;
+      document.getElementById('invalid').hidden = false;
+      document.getElementById('error-title').textContent = 'Хост изображения недоступен';
+      document.getElementById('error-text').textContent =
+        'Ссылка на 3rad открылась, но внешний хост не отдал файл. Создайте новую ссылку: браузер проверяет изображение и переключается на резервное хранилище, если CDN не отвечает.';
+    });
+
     const validStorage = validPixelVaultUrl || validId;
     const expired = Number.isFinite(expiry) && expiry > 0 && Date.now() >= expiry;
     if (match && validRouteId && validStorage && !expired) {
