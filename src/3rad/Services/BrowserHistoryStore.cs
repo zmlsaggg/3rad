@@ -73,16 +73,17 @@ internal sealed class BrowserHistoryStore
             if (index >= 0)
             {
                 var old = _entries[index];
-                _entries[index] = old with
+                _entries.RemoveAt(index);
+                _entries.Insert(0, old with
                 {
                     Title = string.IsNullOrEmpty(title) ? old.Title : title,
                     LastVisitedUtc = old.LastVisitedUtc > now ? old.LastVisitedUtc : now,
                     VisitCount = old.VisitCount < int.MaxValue ? old.VisitCount + 1 : int.MaxValue
-                };
+                });
             }
             else
             {
-                _entries.Add(new BrowserHistoryEntry(url, title ?? string.Empty, now, 1));
+                _entries.Insert(0, new BrowserHistoryEntry(url, title ?? string.Empty, now, 1));
             }
 
             TrimEntries();
@@ -118,6 +119,7 @@ internal sealed class BrowserHistoryStore
                 }
             }
 
+            _entries = _entries.OrderByDescending(entry => entry.LastVisitedUtc).ToList();
             TrimEntries();
             SaveUnsafe();
         }
@@ -137,7 +139,6 @@ internal sealed class BrowserHistoryStore
             }
 
             return results
-                .OrderByDescending(entry => entry.LastVisitedUtc)
                 .Take(Math.Clamp(limit, 1, 2000))
                 .ToArray();
         }
@@ -241,12 +242,8 @@ internal sealed class BrowserHistoryStore
 
     private void TrimEntries()
     {
-        if (_entries.Count <= MaximumEntries)
-            return;
-        _entries = _entries
-            .OrderByDescending(entry => entry.LastVisitedUtc)
-            .Take(MaximumEntries)
-            .ToList();
+        if (_entries.Count > MaximumEntries)
+            _entries.RemoveRange(MaximumEntries, _entries.Count - MaximumEntries);
     }
 
     private void SaveUnsafe() => EncryptedJsonStore.Save(_encryptedStorePath, _entries);
