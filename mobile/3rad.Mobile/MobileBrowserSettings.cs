@@ -22,7 +22,6 @@ internal sealed class MobileBrowserSettings
     public bool NotificationsEnabled { get; set; } = true;
     public bool RestoreTabsOnStartup { get; set; } = true;
     public bool MemorySaverEnabled { get; set; } = true;
-    public bool ClearHistoryOnExit { get; set; }
 
     public static MobileBrowserSettings Load()
     {

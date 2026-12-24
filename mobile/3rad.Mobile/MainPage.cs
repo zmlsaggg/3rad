@@ -109,7 +109,11 @@ public sealed class MainPage : ContentPage
         reload.Clicked += (_, _) => _activeTab?.Browser.Reload();
         newTab.Clicked += async (_, _) => await CreateTabAsync("https://zmlsaggg.github.io/3rad/");
         _address.Completed += (_, _) => NavigateAddress();
-        _address.Focused += (_, _) => _address.SelectAll();
+        _address.Focused += (_, _) =>
+        {
+            _address.CursorPosition = 0;
+            _address.SelectionLength = _address.Text?.Length ?? 0;
+        };
         history.Clicked += async (_, _) => await OpenHistoryAsync();
         settings.Clicked += async (_, _) => await OpenSettingsAsync();
 
@@ -130,7 +134,6 @@ public sealed class MainPage : ContentPage
         CornerRadius = 11,
         BackgroundColor = Color.FromArgb("#2b2f39"),
         TextColor = Colors.White,
-        AutomationProperties = { HelpText = hint }
     };
 
     private async Task RestoreSessionAsync()
@@ -370,11 +373,6 @@ public sealed class MainPage : ContentPage
     {
         var page = new MobileSettingsPage(_settings, _historyStore);
         page.SettingsChanged += (_, _) => ApplySettingsToTabs();
-        page.HistoryCleared += (_, _) =>
-        {
-            _settings.ClearHistoryOnExit = false;
-            _settings.Save();
-        };
         await Navigation.PushModalAsync(new NavigationPage(page));
     }
 

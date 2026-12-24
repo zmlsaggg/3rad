@@ -61,8 +61,8 @@ internal sealed class MobileHistoryStore
 
         try
         {
-            return await JsonSerializer.DeserializeAsync<List<MobileHistoryEntry>>(
-                File.OpenRead(_path)) ?? [];
+            await using var stream = File.OpenRead(_path);
+            return await JsonSerializer.DeserializeAsync<List<MobileHistoryEntry>>(stream) ?? [];
         }
         catch
         {
