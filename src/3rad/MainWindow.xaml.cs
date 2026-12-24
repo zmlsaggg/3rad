@@ -87,13 +87,17 @@ public partial class MainWindow : Window
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         _settings = BrowserSettings.Load(SettingsPath);
+        if (_privateProfilePath is not null)
+            Directory.CreateDirectory(_privateProfilePath);
         _torService = new TorService(_dataRoot);
         _adultSiteFilter = new AdultSiteFilter(_dataRoot);
-        _historyStore = new BrowserHistoryStore(Path.Combine(_dataRoot, "history.db"));
-        _passwordVault = new PasswordVault(Path.Combine(_dataRoot, "passwords.json"));
+        var privateDataRoot = _privateProfilePath ?? _dataRoot;
+        _historyStore = new BrowserHistoryStore(Path.Combine(privateDataRoot, "history.db"));
+        _passwordVault = new PasswordVault(Path.Combine(privateDataRoot, "passwords.json"));
         _extensions = new ExtensionManager(
-            Path.Combine(AppContext.BaseDirectory, "extensions"), Path.Combine(_dataRoot, "Extensions"),
-            _settings.Extensions, () => _settings.Save(SettingsPath));
+            Path.Combine(AppContext.BaseDirectory, "extensions"), Path.Combine(privateDataRoot, "Extensions"),
+            _isPrivateBrowsing ? [] : _settings.Extensions,
+            () => { if (!_isPrivateBrowsing) _settings.Save(SettingsPath); });
         ThemeService.Apply(Theme);
         Motion.Enabled = _settings.AnimationsEnabled;
 
@@ -1369,6 +1373,12 @@ public partial class MainWindow : Window
                 await OpenExtensionsAsync();
                 break;
             case "importBrowserData":
+                if (_isPrivateBrowsing)
+                {
+                    DialogWindow.Show(this, "Импорт в инкогнито",
+                        "Импорт профиля и сохранение паролей в приватном окне отключены.", accept: "Понятно");
+                    break;
+                }
                 // Show the modal import wizard after the WebView2 message callback has unwound.
                 await Dispatcher.Yield();
                 OpenBrowserImport();
