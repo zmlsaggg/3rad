@@ -1373,12 +1373,34 @@ public partial class MainWindow : Window
         }
 
         var importedExtensions = 0;
-        if (imported.Extensions.Count > 0)
+        var temporaryExtensionFolders = imported.Extensions
+            .Where(item => item.Temporary)
+            .Select(item => item.SourceDirectory)
+            .Where(path => Path.GetFullPath(path).StartsWith(
+                Path.GetFullPath(Path.Combine(Path.GetTempPath(), "3rad-firefox-xpi-import-")),
+                StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        try
         {
-            if (_activeTab?.View?.CoreWebView2 is { } extensionCore)
-                importedExtensions = await _extensions.ImportUnpackedAsync(extensionCore.Profile, imported.Extensions);
-            else
-                throw new InvalidOperationException("Сначала откройте обычную вкладку, чтобы добавить расширения в профиль.");
+            if (imported.Extensions.Count > 0)
+            {
+                if (_activeTab?.View?.CoreWebView2 is { } extensionCore)
+                    importedExtensions = await _extensions.ImportUnpackedAsync(extensionCore.Profile, imported.Extensions);
+                else
+                    throw new InvalidOperationException("Сначала откройте обычную вкладку, чтобы добавить расширения в профиль.");
+            }
+        }
+        finally
+        {
+            foreach (var folder in temporaryExtensionFolders)
+            {
+                try
+                {
+                    if (Directory.Exists(folder))
+                        Directory.Delete(folder, recursive: true);
+                }
+                catch { }
+            }
         }
 
         var cookieManager = _activeTab?.View?.CoreWebView2.CookieManager;
