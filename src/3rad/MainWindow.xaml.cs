@@ -54,6 +54,8 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<BrowserDownloadItem> _downloadItems = new();
     private readonly BrowserHistoryStore _historyStore;
     private readonly PasswordVault _passwordVault;
+    private CancellationTokenSource? _addressSuggestionCancellation;
+    private long _addressSuggestionVersion;
     private readonly DispatcherTimer _memoryTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer _updateCheckTimer = new() { Interval = UpdateCheckInterval };
     private CoreWebView2Environment? _environment;
@@ -123,6 +125,7 @@ public partial class MainWindow : Window
         ForwardButton.Click += (_, _) => NavigateForward(_activeTab?.View?.CoreWebView2);
         ReloadButton.Click += (_, _) => _activeTab?.View?.CoreWebView2?.Reload();
         AddressBox.KeyDown += OnAddressKeyDown;
+        AddressBox.TextChanged += AddressBox_TextChanged;
         ShieldButton.Click += (_, _) => ToggleTrackingProtection();
         DownloadsButton.Click += async (_, _) => await OpenDownloadsAsync();
         StoreButton.Click += async (_, _) => await OpenStoreAsync();
@@ -697,20 +700,148 @@ public partial class MainWindow : Window
 
     // ---- Navigation ----
 
+    private void AddressBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!AddressBox.IsKeyboardFocused)
+            return;
+
+        var query = AddressBox.Text.Trim();
+        if (query.Length < 2 || SearchSuggestionService.LooksLikeAddress(query))
+        {
+            CloseAddressSuggestions();
+            return;
+        }
+
+        _ = RefreshAddressSuggestionsAsync(query);
+    }
+
+    private async Task RefreshAddressSuggestionsAsync(string query)
+    {
+        _addressSuggestionCancellation?.Cancel();
+        _addressSuggestionCancellation?.Dispose();
+        var cancellation = new CancellationTokenSource();
+        _addressSuggestionCancellation = cancellation;
+        var version = Interlocked.Increment(ref _addressSuggestionVersion);
+
+        try
+        {
+            await Task.Delay(95, cancellation.Token);
+            var history = await Task.Run(() => _historyStore.Search(query, limit: 12), cancellation.Token);
+            if (version != Volatile.Read(ref _addressSuggestionVersion) ||
+                !AddressBox.IsKeyboardFocused ||
+                !AddressBox.Text.Trim().Equals(query, StringComparison.Ordinal))
+                return;
+
+            var local = history
+                .Where(entry => BrowserHistoryStore.IsWebUrl(entry.Url))
+                .Select(entry =>
+                {
+                    var uri = new Uri(entry.Url);
+                    var title = string.IsNullOrWhiteSpace(entry.Title) ? uri.Host : entry.Title;
+                    return new SearchSuggestion(title, uri.Host + " · История", "history", entry.Url);
+                })
+                .Take(7)
+                .ToList();
+
+            ShowAddressSuggestions(local);
+            var remote = await SearchSuggestionService.GetRemoteAsync(query, _settings.SearchEngine, cancellation.Token);
+            if (version != Volatile.Read(ref _addressSuggestionVersion) ||
+                !AddressBox.IsKeyboardFocused ||
+                !AddressBox.Text.Trim().Equals(query, StringComparison.Ordinal))
+                return;
+
+            var combined = local.Concat(remote)
+                .GroupBy(item => item.Kind == "history" ? item.Value : item.Text,
+                    StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .Take(10)
+                .ToArray();
+            ShowAddressSuggestions(combined);
+        }
+        catch (OperationCanceledException) { }
+        catch
+        {
+            // Search suggestions are optional and must never interrupt address entry.
+        }
+    }
+
+    private void ShowAddressSuggestions(IEnumerable<SearchSuggestion> suggestions)
+    {
+        var items = suggestions.ToArray();
+        AddressSuggestionsList.ItemsSource = items;
+        AddressSuggestionsList.SelectedIndex = -1;
+        AddressSuggestionsPopup.IsOpen = items.Length > 0;
+    }
+
+    private void CloseAddressSuggestions()
+    {
+        AddressSuggestionsPopup.IsOpen = false;
+        AddressSuggestionsList.SelectedIndex = -1;
+        _addressSuggestionCancellation?.Cancel();
+    }
+
+    private void AddressSuggestionsList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (AddressSuggestionsList.SelectedItem is SearchSuggestion suggestion)
+            NavigateFromSuggestion(suggestion);
+    }
+
+    private void NavigateFromSuggestion(SearchSuggestion suggestion)
+    {
+        CloseAddressSuggestions();
+        var destination = suggestion.Kind == "history" && BrowserHistoryStore.IsWebUrl(suggestion.Value)
+            ? suggestion.Value
+            : ResolveAddress(suggestion.Text);
+
+        if (_activeTab is { } tab)
+            NavigateTab(tab, destination);
+        else
+            _pendingStartupNavigation = destination;
+    }
+
     private void OnAddressKeyDown(object sender, KeyEventArgs e)
     {
+        if (AddressSuggestionsPopup.IsOpen && e.Key is Key.Down or Key.Up)
+        {
+            e.Handled = true;
+            var count = AddressSuggestionsList.Items.Count;
+            if (count > 0)
+            {
+                var current = AddressSuggestionsList.SelectedIndex;
+                if (current < 0)
+                    AddressSuggestionsList.SelectedIndex = e.Key == Key.Down ? 0 : count - 1;
+                else
+                    AddressSuggestionsList.SelectedIndex = (current + (e.Key == Key.Down ? 1 : -1) + count) % count;
+                AddressSuggestionsList.ScrollIntoView(AddressSuggestionsList.SelectedItem);
+            }
+            return;
+        }
+
+        if (e.Key == Key.Escape && AddressSuggestionsPopup.IsOpen)
+        {
+            e.Handled = true;
+            CloseAddressSuggestions();
+            return;
+        }
+
         if (e.Key != Key.Enter)
             return;
 
         e.Handled = true;
+        if (AddressSuggestionsPopup.IsOpen && AddressSuggestionsList.SelectedItem is SearchSuggestion selected)
+        {
+            NavigateFromSuggestion(selected);
+            return;
+        }
+
         var value = AddressBox.Text.Trim();
         if (value.Length == 0)
             return;
 
+        CloseAddressSuggestions();
         var destination = ResolveAddress(value);
         if (_activeTab is not { } tab)
         {
-            // The window can receive input while WebView2 is still being initialized.
             _pendingStartupNavigation = destination;
             return;
         }
@@ -1437,6 +1568,15 @@ public partial class MainWindow : Window
             return;
 
         var type = typeElement.GetString();
+        if (type == "searchSuggest")
+        {
+            var query = root.TryGetProperty("query", out var queryElement) ? queryElement.GetString() : null;
+            var suggestionRequestId = root.TryGetProperty("requestId", out var idElement) ? idElement.GetString() : null;
+            if (!string.IsNullOrWhiteSpace(query) && !string.IsNullOrWhiteSpace(suggestionRequestId))
+                await SendStartPageSuggestionsAsync(core, query, suggestionRequestId);
+            return;
+        }
+
         if (type == "shareAddress")
         {
             var url = root.TryGetProperty("url", out var urlElement) ? urlElement.GetString() : null;

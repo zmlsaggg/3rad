@@ -145,7 +145,8 @@
                     <Button x:Name="MenuNewTab" Tag="&#xE710;" Content="Новая вкладка" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuDownloads" Tag="&#xE896;" Content="Загрузки" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuHistory" Tag="&#xE81C;" Content="История" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuPasswords" Tag="&#xE8D7;" Content="Пароли для сайта" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuPasswords" Tag="&#xE8D7;" Content="Заполнить пароль" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuManagePasswords" Tag="&#xE72E;" Content="Менеджер паролей" Style="{StaticResource MenuItemButton}" />
                     <Border Height="1" Margin="12,6" Background="{DynamicResource StrokeBrush}" />
                     <CheckBox x:Name="MenuTracking" Tag="&#xEA18;" Content="Защита от отслеживания" Style="{StaticResource MenuSwitch}" />
                     <CheckBox x:Name="MenuMemory" Tag="&#xE945;" Content="Экономия памяти" Style="{StaticResource MenuSwitch}" />
@@ -160,7 +161,7 @@
             <Popup x:Name="AddressSuggestionsPopup"
                PlacementTarget="{Binding ElementName=AddressBox}"
                Placement="Bottom" VerticalOffset="7" HorizontalOffset="0"
-               StaysOpen="True" AllowsTransparency="True" PopupAnimation="Fade">
+               StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
             <Border Width="{Binding ActualWidth, ElementName=AddressBox}"
                     MaxHeight="390" CornerRadius="16" Padding="6"
                     Background="{DynamicResource PopupBackground}"
@@ -202,7 +203,7 @@
                                     <ColumnDefinition Width="30"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding Kind, Converter={x:Static local:SuggestionKindGlyphConverter.Instance}}"
+                                <TextBlock Text="⌕"
                                            FontFamily="{StaticResource IconFont}" FontSize="15"
                                            Foreground="{DynamicResource MutedForeground}" VerticalAlignment="Center"/>
                                 <StackPanel Grid.Column="1">
