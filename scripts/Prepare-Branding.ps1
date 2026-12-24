@@ -13,14 +13,12 @@ New-Item -ItemType Directory -Force -Path $brandingDir | Out-Null
 
 $source = [System.Drawing.Bitmap]::new($sourcePath)
 try {
-    # The uploaded artwork is centered on a large square canvas. Crop the badge itself,
-    # leaving out the small wordmark so the icon remains recognizable at 16–32 px.
-    $side = [Math]::Min([int]($source.Width * 0.29), [int]($source.Height * 0.31))
+    # The uploaded artwork is centered on a large square canvas: the badge spans 35.3-55.3% of
+    # its height and the wordmark starts at 59.5%. Crop the whole badge and stop well above the
+    # wordmark, so the icon stays recognizable at 16-32 px and never repeats the product name.
+    $side = [int]($source.Height * 0.21)
     $cropX = [int](($source.Width - $side) / 2)
-    $cropY = [int]($source.Height * 0.405)
-    if ($cropY + $side -gt $source.Height) {
-        $cropY = $source.Height - $side
-    }
+    $cropY = [int]($source.Height * 0.348)
 
     $crop = [System.Drawing.Rectangle]::new($cropX, $cropY, $side, $side)
     $master = [System.Drawing.Bitmap]::new(512, 512, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -31,6 +29,26 @@ try {
             $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
             $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
             $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+
+            # The artwork is a white glyph on a transparent canvas, so it disappears on light
+            # surfaces. Put a dark plate under the badge frame (coordinates follow the crop above).
+            $plate = [System.Drawing.Drawing2D.GraphicsPath]::new()
+            $plateBrush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, 11, 12, 14))
+            try {
+                $diameter = 112
+                $left = 69; $top = 24; $right = 445; $bottom = 490
+                $plate.AddArc($left, $top, $diameter, $diameter, 180, 90)
+                $plate.AddArc($right - $diameter, $top, $diameter, $diameter, 270, 90)
+                $plate.AddArc($right - $diameter, $bottom - $diameter, $diameter, $diameter, 0, 90)
+                $plate.AddArc($left, $bottom - $diameter, $diameter, $diameter, 90, 90)
+                $plate.CloseFigure()
+                $graphics.FillPath($plateBrush, $plate)
+            }
+            finally {
+                $plateBrush.Dispose()
+                $plate.Dispose()
+            }
+
             $graphics.DrawImage($source, [System.Drawing.Rectangle]::new(8, 8, 496, 496), $crop, [System.Drawing.GraphicsUnit]::Pixel)
         }
         finally { $graphics.Dispose() }
