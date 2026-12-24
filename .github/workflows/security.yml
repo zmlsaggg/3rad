@@ -46,7 +46,7 @@ jobs:
       - name: Check mobile dependencies
         shell: pwsh
         run: |
-          $output = dotnet list ./mobile/3rad.Mobile/3rad.Mobile.csproj package --vulnerable --include-transitive --framework net10.0-android 2>&1
+          $output = dotnet list ./mobile/3rad.Mobile/3rad.Mobile.csproj package --vulnerable --include-transitive --framework net10.0-android --no-restore 2>&1
           $output | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { throw "dotnet list package failed." }
           if (($output -join "`n") -match "(?i)has the following vulnerable packages|Severity\s+Advisory URL") {
