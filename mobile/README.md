@@ -4,7 +4,7 @@ The mobile app now shares browser logic with the Windows project instead of only
 
 - Shared search-engine catalog (41 engines, including Mail.ru, Rambler, specialist and Tor search entries).
 - Multiple tabs, address/search, Back/Forward/Reload, session restore and local visit history.
-- Native settings for tracker protection, NoScript-style JavaScript restrictions, trusted domains, HTTPS-only, third-party cookie blocking and notifications.
+- Native settings for tracker protection, NoScript-style JavaScript restrictions, trusted domains, HTTPS-only, third-party cookie blocking and notifications. The mobile UI does not expose a Do Not Track toggle because MAUI native WebViews do not provide a uniform way to add that HTTP header to all subresource requests.
 - Native notification permission and local test notification on Android and Apple platforms.
 - Android WebView privacy defaults: Safe Browsing, block mixed content, block local file/content access, disable third-party cookies, and intercept known tracker hosts while retaining MAUI navigation callbacks.
 - WKWebView JavaScript policy for iOS and Mac Catalyst.

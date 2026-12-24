@@ -17,7 +17,6 @@ internal sealed class MobileBrowserSettings
     public string NoScriptMode { get; set; } = "strict";
     public List<string> TrustedScriptSites { get; set; } = [];
     public bool HttpsOnlyEnabled { get; set; } = true;
-    public bool DoNotTrackEnabled { get; set; } = true;
     public bool BlockThirdPartyCookies { get; set; } = true;
     public bool NotificationsEnabled { get; set; } = true;
     public bool RestoreTabsOnStartup { get; set; } = true;

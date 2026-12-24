@@ -399,9 +399,11 @@ public sealed class MainPage : ContentPage
     {
         _settings = MobileBrowserSettings.Load();
         foreach (var tab in _tabs)
+        {
             MobilePrivacyPlatform.Apply(tab.Browser, tab.Url);
-        if (_activeTab is not null)
-            _activeTab.Browser.Reload();
+            // Recreate each document so JavaScript and content-blocking changes apply to every tab.
+            tab.Browser.Reload();
+        }
         _status.Text = $"Защита: {_settings.TrackingProtectionLevel}" +
                        (_settings.NoScriptEnabled ? " · NoScript" : "");
     }

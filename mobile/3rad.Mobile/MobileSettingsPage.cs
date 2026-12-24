@@ -14,7 +14,6 @@ internal sealed class MobileSettingsPage : ContentPage
     private readonly Editor _trustedSites = new();
     private readonly Switch _noScript = new();
     private readonly Switch _httpsOnly = new();
-    private readonly Switch _dnt = new();
     private readonly Switch _thirdPartyCookies = new();
     private readonly Switch _notifications = new();
     private readonly Switch _restoreTabs = new();
@@ -43,7 +42,6 @@ internal sealed class MobileSettingsPage : ContentPage
         _scriptMode.SelectedIndex = settings.NoScriptMode == "strict" ? 1 : 0;
         _noScript.IsToggled = settings.NoScriptEnabled;
         _httpsOnly.IsToggled = settings.HttpsOnlyEnabled;
-        _dnt.IsToggled = settings.DoNotTrackEnabled;
         _thirdPartyCookies.IsToggled = settings.BlockThirdPartyCookies;
         _notifications.IsToggled = settings.NotificationsEnabled;
         _restoreTabs.IsToggled = settings.RestoreTabsOnStartup;
@@ -61,10 +59,16 @@ internal sealed class MobileSettingsPage : ContentPage
                 Field("Защита от отслеживания", _trackingLevel),
                 Toggle("NoScript · блокировать JavaScript", _noScript),
                 Field("Режим NoScript", _scriptMode),
+                new Label
+                {
+                    Text = "Сбалансированный режим оставляет JavaScript включённым и опирается на фильтр известных трекеров. " +
+                           "Строгий режим выключает JavaScript на недоверенных доменах.",
+                    TextColor = Color.FromArgb("#9ca0ad"),
+                    FontSize = 12
+                },
                 Field("Доверенные домены (один на строку)", _trustedSites),
                 MakeButton("Сохранить доверенные домены", SaveTrustedSitesAsync),
                 Toggle("Только HTTPS", _httpsOnly),
-                Toggle("Do Not Track", _dnt),
                 Toggle("Блокировать сторонние cookie (Android)", _thirdPartyCookies),
                 Section("Удобство"),
                 Toggle("Восстанавливать вкладки при запуске", _restoreTabs),
@@ -107,7 +111,6 @@ internal sealed class MobileSettingsPage : ContentPage
         };
         _noScript.Toggled += (_, e) => { _settings.NoScriptEnabled = e.Value; SaveSettings(); };
         _httpsOnly.Toggled += (_, e) => { _settings.HttpsOnlyEnabled = e.Value; SaveSettings(); };
-        _dnt.Toggled += (_, e) => { _settings.DoNotTrackEnabled = e.Value; SaveSettings(); };
         _thirdPartyCookies.Toggled += (_, e) => { _settings.BlockThirdPartyCookies = e.Value; SaveSettings(); };
         _restoreTabs.Toggled += (_, e) => { _settings.RestoreTabsOnStartup = e.Value; SaveSettings(); };
         _notifications.Toggled += async (_, e) =>

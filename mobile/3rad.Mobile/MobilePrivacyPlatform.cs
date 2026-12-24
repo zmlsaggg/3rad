@@ -51,13 +51,15 @@ internal static class MobilePrivacyPlatform
 
     private static async Task ApplyAppleTrackerRulesAsync(WKWebView webView, bool enabled)
     {
-        var rules = await AppleTrackerRules.Value.ConfigureAwait(false);
+        WKContentRuleList? rules;
+        try { rules = await AppleTrackerRules.Value.ConfigureAwait(false); }
+        catch { return; }
         if (rules is null)
             return;
 
         await Microsoft.Maui.ApplicationModel.MainThread.InvokeOnMainThreadAsync(() =>
         {
-            var state = AppleRuleStates.GetOrCreateValue(webView);
+            var state = AppleRuleStates.GetValue(webView, _ => new AppleRuleState());
             var controller = webView.Configuration.UserContentController;
             if (enabled && !state.IsAttached)
             {
