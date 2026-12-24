@@ -8,7 +8,15 @@ internal sealed class BrowserSettings
     public string ThemeId { get; set; } = "chrome";
     public bool AnimationsEnabled { get; set; } = true;
     public bool TrackingProtectionEnabled { get; set; } = true;
+    public string TrackingProtectionLevel { get; set; } = "strict";
     public bool HttpsOnlyEnabled { get; set; } = true;
+    public bool DoNotTrackEnabled { get; set; } = true;
+    public bool NoScriptEnabled { get; set; }
+    public string NoScriptMode { get; set; } = "strict";
+    public List<string> TrustedScriptSites { get; set; } = [];
+    public bool RestoreTabsOnStartup { get; set; } = true;
+    public bool AskWhereToSaveDownloads { get; set; }
+    public string TorBridges { get; set; } = "";
     public bool MemorySaverEnabled { get; set; } = true;
     public int MemorySaverIdleSeconds { get; set; } = 120;
     public bool AiEnabled { get; set; }
@@ -17,6 +25,7 @@ internal sealed class BrowserSettings
     public double AiPanelWidth { get; set; } = 440;
     /// <summary>Installed extensions: store ID to the ID the browser profile uses.</summary>
     public Dictionary<string, string> Extensions { get; set; } = [];
+    public List<string> PinnedExtensions { get; set; } = [];
     public DateTime LastExtensionCheckUtc { get; set; }
     public DateTime LastUpdateCheckUtc { get; set; }
     public string? AvailableUpdateVersion { get; set; }
