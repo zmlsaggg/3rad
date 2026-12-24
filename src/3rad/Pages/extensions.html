@@ -169,7 +169,7 @@
       ['--accent-soft', /^#[0-9a-f]{8}$/i],
       ['--action', /^#[0-9a-f]{8}$/i],
       ['--on-action', /^#[0-9a-f]{8}$/i],
-      ['--grain', /^(?:0(?:\\.\\d+)?|1(?:\\.0+)?)$/]
+      ['--grain', /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/]
     ]);
     function applyNativeTheme(data) {
       if (!data || !['light', 'dark'].includes(data.colorScheme) ||
