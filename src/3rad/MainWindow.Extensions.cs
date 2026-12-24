@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using System.Windows.Controls;
@@ -58,6 +59,15 @@ public partial class MainWindow
             case "update":
                 await UpdateExtensionsAsync(force: true);
                 return;
+        }
+
+        var id = root.GetProperty("id").GetString()!;
+        if (!ExtensionStore.IsId(id))
+            return;
+
+        var installed = _extensions.Installed.FirstOrDefault(extension => extension.Id == id);
+        switch (type)
+        {
             case "pin":
                 var pinned = root.GetProperty("value").GetBoolean();
                 if (pinned)
@@ -72,16 +82,7 @@ public partial class MainWindow
                 _settings.Save(SettingsPath);
                 RefreshPinnedExtensions();
                 SendExtensionsState();
-                return;
-        }
-
-        var id = root.GetProperty("id").GetString()!;
-        if (!ExtensionStore.IsId(id))
-            return;
-
-        var installed = _extensions.Installed.FirstOrDefault(extension => extension.Id == id);
-        switch (type)
-        {
+                break;
             case "details":
                 await SendStoreDetailsAsync(core, id);
                 break;
