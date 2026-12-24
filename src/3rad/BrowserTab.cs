@@ -20,5 +20,8 @@ internal sealed class BrowserTab(string url, Button header, TextBlock headerText
     /// <summary>Hands the new browser view to the page that opened this tab, instead of navigating it.</summary>
     public Action<CoreWebView2>? AttachToOpener { get; set; }
 
+    /// <summary>True after the first document has reached the DOM or navigation completion.</summary>
+    public bool HasCompletedFirstNavigation { get; set; }
+
     public DateTime LastActiveUtc { get; set; } = DateTime.UtcNow;
 }
