@@ -89,7 +89,7 @@
                         Background="{DynamicResource AddressBackground}">
                     <StackPanel>
                         <TextBlock Text="Перед импортом" FontSize="15" FontWeight="SemiBold" />
-                        <TextBlock Text="Safari в Windows не хранит доступный профиль. Импортируйте его Web Extension после экспорта и распаковки. Opera, Chrome, Edge, Brave, Yandex и Vivaldi читаются из локальных профилей."
+                        <TextBlock Text="Firefox: расширения читаются из локального профиля (.xpi). Opera, Chrome, Edge, Brave, Yandex и Vivaldi сканируются автоматически. Safari в Windows не хранит доступный профиль: для него выберите manifest.json экспортированной/распакованной WebExtension-папки."
                                    Margin="0,9,0,0" FontSize="12" TextWrapping="Wrap"
                                    Foreground="{DynamicResource MutedForeground}" />
                         <TextBlock Text="Современные версии Chrome и Edge используют App-Bound Encryption. Часть cookies и паролей может быть недоступна другим приложениям — 3rad не обходит эту защиту."
