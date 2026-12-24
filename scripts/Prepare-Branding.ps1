@@ -13,9 +13,60 @@ New-Item -ItemType Directory -Force -Path $brandingDir | Out-Null
 
 $source = [System.Drawing.Bitmap]::new($sourcePath)
 try {
-    # The uploaded artwork is centered on a large square canvas: the badge spans 35.3-55.3% of
-    # its height and the wordmark starts at 59.5%. Crop the whole badge and stop well above the
-    # wordmark, so the icon stays recognizable at 16-32 px and never repeats the product name.
+    # Generate a separate, tightly cropped version of the complete logo (badge + wordmark).
+    # The original asset has transparent outer margins; alpha bounds keep the full artwork intact.
+    $minX = $source.Width; $minY = $source.Height
+    $maxX = -1; $maxY = -1
+    for ($y = 0; $y -lt $source.Height; $y++) {
+        for ($x = 0; $x -lt $source.Width; $x++) {
+            if ($source.GetPixel($x, $y).A -gt 8) {
+                if ($x -lt $minX) { $minX = $x }
+                if ($x -gt $maxX) { $maxX = $x }
+                if ($y -lt $minY) { $minY = $y }
+                if ($y -gt $maxY) { $maxY = $y }
+            }
+        }
+    }
+    if ($maxX -lt $minX -or $maxY -lt $minY) {
+        throw "The 3rad logo contains no visible pixels."
+    }
+
+    $contentWidth = $maxX - $minX + 1
+    $contentHeight = $maxY - $minY + 1
+    $padX = [int][Math]::Ceiling($contentWidth * 0.035)
+    $padY = [int][Math]::Ceiling($contentHeight * 0.06)
+    $fullLeft = [Math]::Max(0, $minX - $padX)
+    $fullTop = [Math]::Max(0, $minY - $padY)
+    $fullRight = [Math]::Min($source.Width - 1, $maxX + $padX)
+    $fullBottom = [Math]::Min($source.Height - 1, $maxY + $padY)
+    $fullBounds = [System.Drawing.Rectangle]::new(
+        $fullLeft, $fullTop, $fullRight - $fullLeft + 1, $fullBottom - $fullTop + 1)
+    $logoWidth = 1200
+    $logoHeight = [int][Math]::Round($logoWidth * $fullBounds.Height / $fullBounds.Width)
+    $fullLogo = [System.Drawing.Bitmap]::new(
+        $logoWidth, $logoHeight, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    try {
+        $logoGraphics = [System.Drawing.Graphics]::FromImage($fullLogo)
+        try {
+            $logoGraphics.Clear([System.Drawing.Color]::Transparent)
+            $logoGraphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $logoGraphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+            $logoGraphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+            $logoGraphics.DrawImage(
+                $source,
+                [System.Drawing.Rectangle]::new(0, 0, $logoWidth, $logoHeight),
+                $fullBounds,
+                [System.Drawing.GraphicsUnit]::Pixel)
+        }
+        finally { $logoGraphics.Dispose() }
+
+        $fullLogo.Save(
+            (Join-Path $brandingDir "3rad-logo-full.png"),
+            [System.Drawing.Imaging.ImageFormat]::Png)
+    }
+    finally { $fullLogo.Dispose() }
+
+    # The square badge-only crop below remains for compact Windows icons.
     $side = [int]($source.Height * 0.21)
     $cropX = [int](($source.Width - $side) / 2)
     $cropY = [int]($source.Height * 0.348)
