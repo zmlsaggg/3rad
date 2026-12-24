@@ -1,16 +1,15 @@
-using System.IO;
 using ThreeRad.Services;
 using Microsoft.Win32;
 using System.Windows;
 
 namespace ThreeRad;
 
-public partial class BrowserImportWindow : Window
+internal partial class BrowserImportWindow : Window
 {
     private readonly Func<BrowserImportRequest, Task<string>> _import;
     private string? _passwordCsvPath;
 
-    internal BrowserImportWindow(
+    public BrowserImportWindow(
         IReadOnlyList<BrowserProfileInfo> sources,
         Func<BrowserImportRequest, Task<string>> import)
     {

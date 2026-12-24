@@ -3,11 +3,11 @@ using System.Windows;
 
 namespace ThreeRad;
 
-public partial class CredentialPickerWindow : Window
+internal partial class CredentialPickerWindow : Window
 {
     internal SavedCredential? SelectedCredential => CredentialsList.SelectedItem as SavedCredential;
 
-    internal CredentialPickerWindow(IReadOnlyList<SavedCredential> credentials)
+    public CredentialPickerWindow(IReadOnlyList<SavedCredential> credentials)
     {
         InitializeComponent();
         CredentialsList.ItemsSource = credentials;
