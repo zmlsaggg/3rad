@@ -8,7 +8,8 @@ internal sealed class BrowserSettings
     public string ThemeId { get; set; } = "chrome";
     public bool AnimationsEnabled { get; set; } = true;
     public bool TrackingProtectionEnabled { get; set; } = true;
-    public string TrackingProtectionLevel { get; set; } = "strict";
+    // Empty means follow the legacy boolean until the user chooses a new explicit level.
+    public string TrackingProtectionLevel { get; set; } = "";
     public bool HttpsOnlyEnabled { get; set; } = true;
     public bool DoNotTrackEnabled { get; set; } = true;
     public bool NoScriptEnabled { get; set; }
