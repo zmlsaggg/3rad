@@ -89,7 +89,9 @@
               return null;
             const asset = parsed.pathname.match(/^\/anonymous\/(anon_[A-Za-z0-9_-]+)(\.(?:png|jpe?g|gif|webp|avif))?$/i);
             if (!asset) return null;
-            return new URL('/anonymous/' + asset[1] + (asset[2] || ''), 'https://img.pixelvault.dev/').href;
+            const extension = asset[2] ? asset[2].toLowerCase() : '';
+            return new URL('/anonymous/' + encodeURIComponent(asset[1]) + extension,
+              'https://img.pixelvault.dev/').href;
           })()
         : validId
           ? new URL(encodeURIComponent(fileId) + '/preview', 'https://tempfile.org/').href

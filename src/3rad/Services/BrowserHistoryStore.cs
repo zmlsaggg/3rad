@@ -10,7 +10,6 @@ internal sealed record BrowserTopSite(string Url, string Title, string Domain, i
 /// <summary>Local searchable history stored in an AES-GCM/DPAPI protected file.</summary>
 internal sealed class BrowserHistoryStore
 {
-    private const int MaximumEntries = 20000;
     private readonly string _encryptedStorePath;
     private readonly string _legacyDatabasePath;
     private readonly object _gate = new();
@@ -202,10 +201,9 @@ internal sealed class BrowserHistoryStore
         command.CommandText = """
             SELECT url, title, last_visited_ms, visit_count
             FROM history
-            ORDER BY last_visited_ms DESC
-            LIMIT $limit;
+            ORDER BY last_visited_ms DESC;
             """;
-        command.Parameters.AddWithValue("$limit", MaximumEntries);
+
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
@@ -236,14 +234,12 @@ internal sealed class BrowserHistoryStore
             .GroupBy(entry => entry.Url, StringComparer.OrdinalIgnoreCase)
             .Select(group => group.OrderByDescending(entry => entry.LastVisitedUtc).First())
             .OrderByDescending(entry => entry.LastVisitedUtc)
-            .Take(MaximumEntries)
             .ToList();
     }
 
     private void TrimEntries()
     {
-        if (_entries.Count > MaximumEntries)
-            _entries.RemoveRange(MaximumEntries, _entries.Count - MaximumEntries);
+        // History remains complete; do not silently discard older visits during encryption.
     }
 
     private void SaveUnsafe() => EncryptedJsonStore.Save(_encryptedStorePath, _entries);
