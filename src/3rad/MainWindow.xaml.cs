@@ -1721,6 +1721,65 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task<IReadOnlyList<SearchSuggestion>> GetStartPageSuggestionsAsync(
+        string query, CancellationToken cancellationToken)
+    {
+        query = query.Trim();
+        if (query.Length < 2 || query.Length > 120 || SearchSuggestionService.LooksLikeAddress(query))
+            return [];
+
+        var history = _isPrivateBrowsing
+            ? Array.Empty<BrowserHistoryEntry>()
+            : await Task.Run(() => _historyStore.Search(query, limit: 8), cancellationToken);
+
+        return history
+            .Where(entry => BrowserHistoryStore.IsWebUrl(entry.Url) &&
+                            !_adultSiteFilter.IsAdultUrl(entry.Url))
+            .Select(entry =>
+            {
+                var uri = new Uri(entry.Url);
+                var title = string.IsNullOrWhiteSpace(entry.Title) ? uri.IdnHost : entry.Title;
+                return new SearchSuggestion(title, uri.IdnHost + " · История", "history", entry.Url);
+            })
+            .ToArray();
+    }
+
+    private async Task SendStartPageSuggestionsAsync(
+        CoreWebView2 core, string query, string requestId)
+    {
+        if (requestId.Length > 64 || !InternalPages.IsStart(core.Source))
+            return;
+
+        var local = await GetStartPageSuggestionsAsync(query, CancellationToken.None);
+        if (!InternalPages.IsStart(core.Source))
+            return;
+
+        core.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        {
+            type = "searchSuggestions",
+            requestId,
+            items = local
+        }, JsonSerializerOptions.Web));
+
+        var remote = await SearchSuggestionService.GetRemoteAsync(query, _settings.SearchEngine);
+        if (!InternalPages.IsStart(core.Source))
+            return;
+
+        var items = local.Concat(remote)
+            .GroupBy(item => item.Kind == "history" ? item.Value : item.Text,
+                StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First())
+            .Take(10)
+            .ToArray();
+
+        core.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        {
+            type = "searchSuggestions",
+            requestId,
+            items
+        }, JsonSerializerOptions.Web));
+    }
+
     private async Task HandleImageGenerationMessageAsync(CoreWebView2 core, string json)
     {
         using var message = JsonDocument.Parse(json);
