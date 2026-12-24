@@ -1,0 +1,158 @@
+using System.Security.Cryptography;
+using System.Windows;
+using System.Windows.Controls;
+using ThreeRad.Services;
+
+namespace ThreeRad;
+
+public partial class PasswordManagerWindow : Window
+{
+    private readonly PasswordVault _vault;
+    private IReadOnlyList<SavedCredential> _all = [];
+    private SavedCredential? _selected;
+
+    internal PasswordManagerWindow(PasswordVault vault)
+    {
+        InitializeComponent();
+        _vault = vault;
+        RefreshList();
+        DeleteButton.IsEnabled = false;
+    }
+
+    private void RefreshList()
+    {
+        _all = _vault.GetAll();
+        ApplyFilter();
+    }
+
+    private void ApplyFilter()
+    {
+        var query = SearchBox.Text.Trim();
+        CredentialsList.ItemsSource = _all.Where(item =>
+            query.Length == 0 ||
+            item.Host.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            item.Username.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            item.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
+
+    private void CredentialsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        _selected = CredentialsList.SelectedItem as SavedCredential;
+        if (_selected is null)
+        {
+            DeleteButton.IsEnabled = false;
+            return;
+        }
+
+        HostBox.Text = _selected.Host;
+        DisplayNameBox.Text = _selected.DisplayName;
+        UsernameBox.Text = _selected.Username;
+        PasswordBox.Password = _selected.Password;
+        PasswordTextBox.Text = _selected.Password;
+        DeleteButton.IsEnabled = true;
+        StatusText.Text = "Обновлено: " + _selected.UpdatedUtc.ToLocalTime().ToString("g");
+    }
+
+    private void New_Click(object sender, RoutedEventArgs e)
+    {
+        _selected = null;
+        CredentialsList.SelectedItem = null;
+        HostBox.Clear();
+        DisplayNameBox.Clear();
+        UsernameBox.Clear();
+        PasswordBox.Clear();
+        PasswordTextBox.Clear();
+        StatusText.Text = "Новая запись";
+        DeleteButton.IsEnabled = false;
+        HostBox.Focus();
+    }
+
+    private void Save_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var host = HostBox.Text.Trim();
+            var username = UsernameBox.Text.Trim();
+            var password = ShowPasswordCheck.IsChecked == true ? PasswordTextBox.Text : PasswordBox.Password;
+            var name = string.IsNullOrWhiteSpace(DisplayNameBox.Text) ? host : DisplayNameBox.Text.Trim();
+            _vault.Save(new SavedCredential(host, username, password, name, DateTime.UtcNow));
+            RefreshList();
+            var savedHost = _vault.FindForHost(host).FirstOrDefault(item =>
+                item.Username.Equals(username, StringComparison.OrdinalIgnoreCase));
+            if (savedHost is not null)
+                CredentialsList.SelectedItem = CredentialsList.Items.Cast<SavedCredential>()
+                    .FirstOrDefault(item => item.Host.Equals(savedHost.Host, StringComparison.OrdinalIgnoreCase) &&
+                                            item.Username.Equals(savedHost.Username, StringComparison.OrdinalIgnoreCase));
+            StatusText.Text = "Запись сохранена.";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Не удалось сохранить: " + ex.Message;
+        }
+    }
+
+    private void Delete_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selected is null)
+            return;
+        if (MessageBox.Show(this, $"Удалить пароль для {_selected.Host} ({_selected.Username})?",
+                "Удаление пароля", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        _vault.Delete(_selected.Host, _selected.Username);
+        New_Click(sender, e);
+        RefreshList();
+        StatusText.Text = "Запись удалена.";
+    }
+
+    private void Generate_Click(object sender, RoutedEventArgs e)
+    {
+        const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-+";
+        var bytes = RandomNumberGenerator.GetBytes(24);
+        try
+        {
+            var password = new char[24];
+            for (var index = 0; index < password.Length; index++)
+                password[index] = alphabet[bytes[index] % alphabet.Length];
+            var generated = new string(password);
+            PasswordBox.Password = generated;
+            PasswordTextBox.Text = generated;
+            StatusText.Text = "Создан случайный пароль из 24 символов.";
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
+    private void Copy_Click(object sender, RoutedEventArgs e)
+    {
+        var password = ShowPasswordCheck.IsChecked == true ? PasswordTextBox.Text : PasswordBox.Password;
+        if (password.Length == 0)
+            return;
+        Clipboard.SetText(password);
+        StatusText.Text = "Пароль скопирован. Очистите буфер обмена после использования.";
+    }
+
+    private void ShowPasswordCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (PasswordBox is null || PasswordTextBox is null)
+            return;
+        if (ShowPasswordCheck.IsChecked == true)
+        {
+            PasswordTextBox.Text = PasswordBox.Password;
+            PasswordTextBox.Visibility = Visibility.Visible;
+            PasswordBox.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            PasswordBox.Password = PasswordTextBox.Text;
+            PasswordBox.Visibility = Visibility.Visible;
+            PasswordTextBox.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+}
