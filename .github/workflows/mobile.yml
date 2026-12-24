@@ -2,7 +2,7 @@ name: Mobile preview builds
 
 on:
   push:
-    branches: [main]
+    branches: [main, "rebuild/**"]
     paths:
       - "mobile/**"
       - "src/3rad/Shared/**"
