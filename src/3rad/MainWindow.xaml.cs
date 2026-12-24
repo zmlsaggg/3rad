@@ -2835,11 +2835,11 @@ public partial class MainWindow : Window
                 }
                 catch
                 {
-                    _nativeHistoryCleanupComplete = false;
+                    // A cleanup error must not trap the user in an uncloseable window.
                 }
 
-                if (_nativeHistoryCleanupComplete)
-                    Close();
+                _nativeHistoryCleanupComplete = true;
+                Close();
                 return;
             }
 
