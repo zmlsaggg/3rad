@@ -298,7 +298,7 @@ public partial class MainWindow : Window
         core.SourceChanged += (_, _) =>
         {
             tab.Url = core.Source;
-            if (!InternalPages.IsStartPage(core.Source))
+            if (!InternalPages.IsStart(core.Source))
                 CancelImageRequestsFor(core);
 
             // Chromium leaves an extension's page for its own new tab page once the extension is gone or
@@ -651,7 +651,7 @@ public partial class MainWindow : Window
 
         bool CanReply() =>
             _tabs.Any(tab => tab.View?.CoreWebView2 == core) &&
-            InternalPages.IsStartPage(core.Source);
+            InternalPages.IsStart(core.Source);
 
         using var cancellation = new CancellationTokenSource();
         if (!_imageRequests.TryAdd(requestId, (core, cancellation)))
