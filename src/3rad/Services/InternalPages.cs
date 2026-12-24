@@ -8,65 +8,109 @@ using ThreeRad.Themes;
 namespace ThreeRad.Services;
 
 /// <summary>
-/// Serves the start and settings pages from the app's resources under a private address. Real
-/// addresses keep Back, Forward and Reload working, unlike pages loaded from a string.
+/// Serves the browser's own pages from the app's resources under a private address. Real addresses
+/// keep Back, Forward and Reload working, unlike pages loaded from a string.
 /// </summary>
 internal static class InternalPages
 {
+    // Settings and extensions use a scheme of our own: extensions and their filter lists only work on web
+    // addresses, so they can neither block nor change these pages. It cannot be "3rad" because a scheme
+    // has to start with a letter.
+    private const string Scheme = "threerad";
+    private const string Origin = Scheme + "://app/";
+
+    // The start page loads a third-party script for image generation, so it must not share an origin with
+    // the pages that control the browser. That service also accepts only web addresses for signing in.
     // An IP literal: WebView2 waits for DNS on host names even though the request never leaves the app.
-    private const string Origin = "https://0.0.0.1/";
+    // Not 0.0.0.1: EasyPrivacy blocks it.
+    public const string StartUrl = "https://0.3.3.3/";
+
+    private const string ExtensionIconPath = "/extension-icon/";
     private const string HostMarker = "<!--3rad:host-->";
 
-    public const string StartUrl = Origin;
     public const string SettingsUrl = Origin + "settings";
-    public const string SettingsAddress = "3rad://settings";
-    public const string Filter = Origin + "*";
+    public const string ExtensionsUrl = Origin + "extensions";
+    private const string SettingsAddress = "3rad://settings";
+    private const string ExtensionsAddress = "3rad://extensions";
+    public static readonly string[] Filters = [StartUrl + "*", Origin + "*"];
+
+    private static readonly Dictionary<string, string> Pages = new()
+    {
+        [StartUrl] = "Pages/index.html",
+        [SettingsUrl] = "Pages/settings.html",
+        [ExtensionsUrl] = "Pages/extensions.html"
+    };
 
     private static readonly Dictionary<string, (string Resource, string ContentType)> Files = new()
     {
-        ["/"] = ("Pages/index.html", "text/html; charset=utf-8"),
-        ["/settings"] = ("Pages/settings.html", "text/html; charset=utf-8"),
+        ["/controls.css"] = ("Pages/controls.css", "text/css; charset=utf-8"),
         ["/base.css"] = ("Pages/base.css", "text/css; charset=utf-8"),
         ["/noise.png"] = ("Pages/noise.png", "image/png"),
+        ["/logo-badge.png"] = ("Pages/logo-badge.png", "image/png"),
         ["/logo.png"] = ("branding/3rad-icon.png", "image/png")
     };
 
+    public static CoreWebView2CustomSchemeRegistration CreateScheme() =>
+        new(Scheme) { HasAuthorityComponent = true, TreatAsSecure = true };
+
+    public static bool IsStart(string? url) =>
+        url is not null && url.StartsWith(StartUrl, StringComparison.OrdinalIgnoreCase);
+
     public static bool IsInternal(string? url) =>
-        url is not null && url.StartsWith(Origin, StringComparison.OrdinalIgnoreCase);
+        IsStart(url) || url is not null && url.StartsWith(Origin, StringComparison.OrdinalIgnoreCase);
 
     public static bool IsSettings(string? url) =>
         url is not null && url.StartsWith(SettingsUrl, StringComparison.OrdinalIgnoreCase);
 
-    public static bool IsStartPage(string? url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
-        uri.Scheme == Uri.UriSchemeHttps &&
-        uri.Host == "0.0.0.1" &&
-        uri.AbsolutePath == "/";
+    public static bool IsExtensions(string? url) =>
+        url is not null && url.StartsWith(ExtensionsUrl, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What the address field shows for a page.</summary>
     public static string GetAddress(string url) =>
-        IsSettings(url) ? SettingsAddress : IsInternal(url) ? string.Empty : url;
+        IsSettings(url) ? SettingsAddress : IsExtensions(url) ? ExtensionsAddress : IsInternal(url) ? string.Empty : url;
+
+    /// <returns>The page that <see cref="GetAddress"/> shows as the given address, or null.</returns>
+    public static string? FindByAddress(string address) =>
+        address.Equals(SettingsAddress, StringComparison.OrdinalIgnoreCase) ? SettingsUrl
+        : address.Equals(ExtensionsAddress, StringComparison.OrdinalIgnoreCase) ? ExtensionsUrl
+        : null;
 
     public static CoreWebView2WebResourceResponse CreateResponse(
         CoreWebView2Environment environment,
         string url,
         PagePalette palette,
-        string searchTemplate)
+        string searchTemplate,
+        Func<string, string?> findExtensionIcon)
     {
-        if (!Files.TryGetValue(new Uri(url).AbsolutePath, out var file))
-            return environment.CreateWebResourceResponse(Stream.Null, 404, "Not Found", string.Empty);
+        var address = new Uri(url);
+        var path = address.AbsolutePath;
+        if (path.StartsWith(ExtensionIconPath, StringComparison.Ordinal) &&
+            findExtensionIcon(path[ExtensionIconPath.Length..]) is { } icon)
+            return environment.CreateWebResourceResponse(
+                new MemoryStream(File.ReadAllBytes(icon)), 200, "OK", "Content-Type: image/png");
 
-        var content = Read(file.Resource);
-        if (file.ContentType.StartsWith("text/html", StringComparison.Ordinal))
+        byte[] content;
+        string contentType;
+        if (Pages.TryGetValue(address.GetLeftPart(UriPartial.Path), out var page))
         {
-            var html = Encoding.UTF8.GetString(content).Replace(HostMarker, BuildHostHead(palette, searchTemplate));
-            content = Encoding.UTF8.GetBytes(html);
+            content = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(Read(page))
+                .Replace(HostMarker, BuildHostHead(palette, searchTemplate)));
+            contentType = "text/html; charset=utf-8";
+        }
+        else if (Files.TryGetValue(path, out var file))
+        {
+            content = Read(file.Resource);
+            contentType = file.ContentType;
+        }
+        else
+        {
+            return environment.CreateWebResourceResponse(Stream.Null, 404, "Not Found", string.Empty);
         }
 
         // no-store: Back must render the current theme. frame-ancestors: sites cannot embed settings.
         return environment.CreateWebResourceResponse(
             new MemoryStream(content), 200, "OK",
-            $"Content-Type: {file.ContentType}\r\n" +
+            $"Content-Type: {contentType}\r\n" +
             "Cache-Control: no-store\r\n" +
             "Content-Security-Policy: frame-ancestors 'none'");
     }

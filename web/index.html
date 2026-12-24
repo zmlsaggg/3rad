@@ -9,14 +9,19 @@
   <link rel="apple-touch-icon" href="logo.png">
   <link rel="search" type="application/opensearchdescription+xml" title="3rad" href="opensearch.xml">
   <link rel="stylesheet" href="base.css">
+  <!-- Tells Dark Reader that the page has a dark theme of its own. -->
+  <meta name="darkreader-lock">
   <!--3rad:host-->
   <script>
+    // The desktop browser fills window.threeRad with the engine chosen in its settings.
     window.search = {
       template: window.threeRad?.searchUrl ?? (matchMedia('(prefers-color-scheme: dark)').matches
         ? 'https://duckduckgo.com/?q=%s&kae=d&k7=17181b&kj=17181b'
         : 'https://duckduckgo.com/?q=%s&k7=f1f3f5&kj=f1f3f5'),
       url(query) { return this.template.replace('%s', () => encodeURIComponent(query)); }
     };
+
+    // /?q=... opens results straight away, so the page works as a search engine address.
     const sharedQuery = new URLSearchParams(location.search).get('q')?.trim();
     if (sharedQuery) {
       document.documentElement.hidden = true;
@@ -24,43 +29,42 @@
     }
   </script>
   <style>
-    main { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; padding:40px 24px 12vh; }
-    .mark { width:104px; height:104px; filter:drop-shadow(0 18px 30px rgb(0 0 0 / .22)); user-select:none; }
-    h1 { margin:20px 0 28px; font-size:clamp(56px,7vw,84px); font-weight:700; line-height:1; letter-spacing:-.055em; user-select:none; }
-    .mode-switch { display:flex; align-items:center; gap:5px; margin:0 0 24px; padding:5px; border:1px solid var(--stroke); border-radius:28px; background:var(--surface); box-shadow:0 10px 28px -16px rgb(0 0 0 / .2); }
-    .mode-switch button { min-width:116px; height:42px; padding:0 18px; border:0; border-radius:22px; color:var(--muted); background:transparent; font-size:15px; font-weight:600; transition:background .15s ease,color .15s ease,transform .15s ease; }
+    main { display:flex; flex-direction:column; align-items:center; min-height:100vh; padding:13vh 24px 32px; }
+    h1 { width:min(300px,72vw); margin:0 0 26px; user-select:none; }
+    h1 svg { display:block; width:100%; }
+    .mode-switch { display:flex; align-items:center; gap:4px; margin:0 0 18px; padding:4px; border:1px solid var(--stroke); border-radius:21px; background:var(--surface); box-shadow:0 10px 28px -16px rgb(0 0 0 / .2); }
+    .mode-switch button { min-width:100px; height:32px; padding:0 16px; border:0; border-radius:16px; color:var(--muted); background:transparent; font-size:13.5px; font-weight:600; transition:background .15s ease,color .15s ease,transform .15s ease; }
     .mode-switch button[aria-pressed=true] { color:var(--on-action); background:var(--action); }
     .mode-switch button:active { transform:scale(.97); }
-    #search-form { display:flex; align-items:center; gap:16px; width:min(760px,100%); height:76px; padding:0 10px 0 28px; border:1px solid var(--stroke); border-radius:38px; background:var(--surface); box-shadow:0 24px 60px -18px rgb(0 0 0 / .22),inset 0 1px rgb(255 255 255 / .1); transition:border-color .18s ease,box-shadow .18s ease; }
-    #search-form:focus-within,#image-prompt:focus { border-color:var(--accent); box-shadow:0 24px 60px -18px rgb(0 0 0 / .28),0 0 0 5px var(--accent-soft); }
+    #search-form { display:flex; align-items:center; gap:12px; width:min(620px,100%); height:56px; padding:0 7px 0 20px; border:1px solid var(--stroke); border-radius:28px; background:var(--surface); box-shadow:0 16px 40px -16px rgb(0 0 0 / .22),inset 0 1px rgb(255 255 255 / .1); transition:border-color .18s ease,box-shadow .18s ease; }
+    #search-form:focus-within,#image-prompt:focus { border-color:var(--accent); box-shadow:0 16px 40px -16px rgb(0 0 0 / .28),0 0 0 4px var(--accent-soft); }
     #search-form>svg { flex:none; color:var(--muted); }
     input,textarea { color:var(--text); }
-    #search-input { flex:1; min-width:0; height:100%; border:0; background:none; font-size:20px; }
+    #search-input { flex:1; min-width:0; height:100%; border:0; background:none; font-size:16px; }
     #search-input:focus-visible { outline:0; }
     #search-input::placeholder,#image-prompt::placeholder { color:var(--muted); opacity:1; }
     #search-input::-webkit-search-cancel-button { display:none; }
-    #search-form button,.primary-button { display:grid; place-items:center; flex:none; min-width:56px; height:56px; padding:0 22px; border:0; border-radius:28px; color:var(--on-action); background:var(--action); font-size:15px; font-weight:650; transition:background .15s ease,transform .15s ease,opacity .15s ease; }
-    #search-form button { width:56px; padding:0; }
+    #search-form button,.primary-button { display:grid; place-items:center; flex:none; height:42px; padding:0 20px; border:0; border-radius:21px; color:var(--on-action); background:var(--action); font-size:14px; font-weight:650; transition:background .15s ease,transform .15s ease,opacity .15s ease; }
+    #search-form button { width:42px; padding:0; }
     #search-form button:hover,.primary-button:hover:enabled { background:color-mix(in srgb,var(--action) 84%,var(--on-action)); }
     #search-form button:active,.primary-button:active:enabled { transform:scale(.95); }
-    .hint { margin:16px 0 0; color:var(--muted); font-size:13px; text-align:center; }
-    #image-studio { width:min(760px,100%); animation:studio-in .2s ease both; }
+    #image-studio { width:min(620px,100%); animation:studio-in .2s ease both; }
     @keyframes studio-in { from {opacity:0;transform:translateY(8px)} to {opacity:1;transform:translateY(0)} }
-    .studio-heading { margin:0 0 18px; text-align:center; }
-    .studio-heading h2 { margin:0; font-size:21px; font-weight:650; letter-spacing:-.025em; }
-    .studio-heading p { margin:8px 0 0; color:var(--muted); font-size:14px; }
-    #image-prompt { display:block; width:100%; min-height:116px; resize:vertical; padding:20px 22px; border:1px solid var(--stroke); border-radius:24px; background:var(--surface); box-shadow:0 16px 44px -24px rgb(0 0 0 / .2); font-size:17px; line-height:1.5; transition:border-color .18s ease,box-shadow .18s ease; }
+    .studio-heading { margin:0 0 14px; text-align:center; }
+    .studio-heading h2 { margin:0; font-size:18px; font-weight:650; letter-spacing:-.025em; }
+    .studio-heading p { margin:4px 0 0; color:var(--muted); font-size:13px; }
+    #image-prompt { display:block; width:100%; min-height:92px; resize:vertical; padding:14px 18px; border:1px solid var(--stroke); border-radius:20px; background:var(--surface); box-shadow:0 16px 44px -24px rgb(0 0 0 / .2); font-family:inherit; font-size:15px; line-height:1.5; transition:border-color .18s ease,box-shadow .18s ease; }
     #image-prompt:focus { outline:0; }
-    .variant-label { margin:22px 0 10px; font-size:14px; font-weight:650; }
-    .variants { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
-    .variant { min-height:82px; padding:13px 12px; border:1px solid var(--stroke); border-radius:18px; text-align:left; color:var(--text); background:var(--surface); transition:border-color .15s ease,background .15s ease,transform .15s ease; }
+    .variant-label { margin:16px 0 8px; font-size:13px; font-weight:650; }
+    .variants { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+    .variant { min-height:70px; padding:10px 12px; border:1px solid var(--stroke); border-radius:16px; text-align:left; color:var(--text); background:var(--surface); transition:border-color .15s ease,background .15s ease,transform .15s ease; }
     .variant:hover { background:var(--surface-strong); transform:translateY(-1px); }
     .variant[aria-pressed=true] { border-color:var(--accent); background:color-mix(in srgb,var(--surface-strong) 78%,var(--accent-soft)); box-shadow:inset 0 0 0 1px var(--accent); }
-    .variant b { display:block; font-size:14px; font-weight:700; }
-    .variant span { display:block; margin-top:5px; color:var(--muted); font-size:12px; line-height:1.35; }
+    .variant b { display:block; font-size:13px; font-weight:700; }
+    .variant span { display:block; margin-top:3px; color:var(--muted); font-size:12px; line-height:1.35; }
     .studio-actions { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-top:16px; }
     .studio-note { margin:0; max-width:440px; color:var(--muted); font-size:12px; line-height:1.5; }
-    .primary-button { min-width:190px; height:52px; border-radius:26px; }
+    .primary-button { min-width:180px; }
     .primary-button:disabled { cursor:progress; opacity:.58; }
     #image-status { min-height:22px; margin:18px 0 0; color:var(--muted); font-size:14px; text-align:center; }
     #image-result { margin:22px auto 0; padding:12px; border:1px solid var(--stroke); border-radius:24px; background:var(--surface); box-shadow:0 24px 60px -24px rgb(0 0 0 / .24); }
@@ -69,38 +73,28 @@
     .result-actions button,.result-actions a { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:0 16px; border:1px solid var(--stroke); border-radius:20px; color:var(--text); background:var(--surface-strong); font-size:13px; font-weight:600; text-decoration:none; cursor:pointer; }
     .result-actions button:hover,.result-actions a:hover { background:color-mix(in srgb,var(--surface-strong) 86%,var(--text)); }
     @media (max-width:760px) {
-      main { justify-content:flex-start; padding-top:36px; }
-      .mark { width:84px; height:84px; }
-      h1 { margin:16px 0 24px; font-size:64px; }
+      main { padding-top:9vh; }
       .variants { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .studio-actions { align-items:stretch; flex-direction:column; }
       .primary-button { width:100%; }
       .studio-note { max-width:none; }
-    }
-    @media (max-width:560px) {
-      .mode-switch { margin-bottom:20px; }
-      .mode-switch button { min-width:104px; }
-      #search-form { height:64px; padding:0 7px 0 20px; gap:12px; }
-      #search-form button { width:50px; height:50px; }
-      #search-input { font-size:17px; }
-      #image-prompt { min-height:104px; }
     }
     @media (prefers-reduced-motion:reduce) { #image-studio { animation:none; } }
   </style>
 </head>
 <body>
   <main>
-    <img class="mark" src="logo.png" alt="" draggable="false">
-    <h1>3rad</h1>
+    <!-- The letters take the text color of the theme, so the logo reads on light and dark pages. -->
+    <h1><svg viewBox="0 0 876 412" role="img" aria-label="3rad"><image href="logo-badge.png" width="356" height="412"/><path fill="currentColor" d="M378.8 310.6C366.1 309.7 357.4 306.7 349.2 300.4C336.1 290.5 333.2 274.8 344.1 272.5C349.9 271.3 354.9 275.4 356.4 282.5C357.5 288.2 358.7 290.8 361.3 294.3C369.8 305.6 390.5 307.7 402.3 298.3C410.2 292 414.4 284.6 415.3 275.3C417 257.8 408.5 245.8 391.6 241.9C388.3 241.1 386.8 241 377.8 240.8C369.5 240.6 368.4 240.1 367.9 237C367.2 232.9 369.3 231.2 374.3 231.8C384.7 232.9 390.3 231.7 397.4 227C407 220.5 411.1 211.6 410 199.1C408.8 184.4 396.3 175.4 379.3 176.9C368.2 178 362 183.1 358.9 194C356.5 202.7 351 205.8 344.9 201.9C332.9 194.2 349 174.9 371.1 170.5C400.6 164.7 427.8 178.6 428.4 199.9C428.8 212 424 220.5 411.4 230.6C406 234.9 405.8 235.6 409.1 236.9C435 246.3 443 272.6 426.3 293.5C417.2 304.9 397.6 312 378.8 310.6ZM462.1 308.1C461 307.5 461.3 306.5 463.5 304.1C469 298 468.7 301.8 468.7 242.6C468.7 179.3 469 183.9 463.8 177.3C462.3 175.5 462 174.1 463 173.4C464.2 172.6 516.5 173.2 524 174.1C543.5 176.6 556.2 185.8 560.2 200.4C564.9 217.4 556.8 232.4 537.1 243C530.6 246.5 530.6 245.6 538.1 257C541.4 261.9 545 267.5 546.2 269.5C547.4 271.5 549.2 274.3 550.2 275.8C551.1 277.3 552.8 279.9 553.8 281.6C554.9 283.2 556.8 286.3 558.1 288.3C562.4 295.1 565.8 299 570.8 302.9C577.6 308.3 577.7 308.2 558.5 308.3C540.6 308.3 542.6 308.9 542.6 303.2C542.6 298.4 543.1 299.6 538 291.2C535.9 287.7 533.4 283.6 532.5 282.1C531.7 280.6 530.4 278.6 529.7 277.6C529.1 276.7 527.2 273.6 525.5 270.9C523.8 268.1 521.3 264.1 519.9 261.9C518.5 259.7 516.8 256.9 516.1 255.8C511.7 247.9 512.5 248.3 499.6 248.3C489.3 248.3 488.7 248.3 488 249.6C487.5 250.5 487.7 290.8 488.2 295C488.7 298.3 489.8 300.6 492.6 303.8C495.4 306.9 495.6 307.5 493.8 308C492.5 308.3 462.8 308.5 462.1 308.1ZM589.3 308C588.2 306.9 588.7 306.1 591.9 303.6C599.2 298 601.3 295 606.4 283.2C606.9 282.1 607.8 279.9 608.4 278.5C609 277.1 610.2 274.2 611 272.2C611.8 270.2 612.7 268 613.1 267.3C613.4 266.7 614.2 264.8 614.9 263.2C615.5 261.7 616.4 259.6 616.8 258.8C617.9 256.3 620.5 250 623 244C624.3 241.1 625.8 237.4 626.5 235.8C627.2 234.2 628.2 231.9 628.8 230.6C629.7 228.4 630.5 226.6 632.9 221.2C633.5 219.8 634.5 217.3 635.2 215.8C635.8 214.2 637 211.3 637.8 209.4C639.3 205.8 642.5 198.2 643.8 194.8C644.2 193.7 645 191.8 645.7 190.4C647.4 186.7 647.4 186.8 645.1 182.2C641.6 175.5 641.7 174.9 647 174.1C651.6 173.5 653.6 173 655.6 172.1C660.6 169.9 661.4 170.7 665.5 181.3C666.2 183.1 667 185.2 667.3 185.9C669.4 191 674.2 203.2 674.2 203.3C674.2 203.4 675 205.2 675.9 207.2C676.8 209.2 677.7 211.3 677.9 211.8C678.1 212.2 678.8 214.1 679.6 216C680.4 217.9 681.4 220.3 681.8 221.4C683.6 226.2 685.9 231.9 687.4 235.2C690.3 241.7 690.9 243.1 691.9 245.4C692.4 246.6 693 248.2 693.3 248.9C693.5 249.6 694.3 251.5 695 253.1C695.7 254.8 696.6 256.9 697 257.9C699.4 263.3 702.2 270.5 706.8 282.9C708.1 286.4 711.1 293.8 712 295.5C713.4 298.2 717.1 302.4 720.1 304.6C722.3 306.2 722.7 307 721.8 307.8C721 308.4 687.7 308.5 686.8 307.9C685.9 307.2 686.1 306.3 687.5 304.3C691.2 299.1 691.8 297.2 691.1 294C690.6 291.5 686.4 280.6 683.1 273.2C682.5 271.8 681.6 269.8 681.2 268.9C680.1 266.3 679.2 264.7 678.4 264.2C677.3 263.4 625.7 263.3 624.6 264.1C623.7 264.7 621.2 269.5 619 274.8C618.1 276.7 616.8 279.8 616.1 281.5C610.7 293.6 610.6 296.4 614.8 303.4C616.6 306.3 616.8 307.1 616 307.9C615.1 308.7 590 308.8 589.3 308ZM743.4 308C741.7 307.3 742 306.2 744.5 303.6C747.8 300.2 749.2 298 749.8 295.1C750.2 293.2 750.1 198 749.7 192.1C749.3 185.4 748.2 182.4 745 178.1C741.1 173 740.2 173.2 762.1 173.3C805.3 173.3 814 174.1 828.5 179.8C847.4 187.2 857.4 197.7 865.9 219.3C873.3 238.1 868.3 267 855 283C842.1 298.4 823.4 306.9 799.4 308C793.3 308.3 744.1 308.3 743.4 308ZM798.1 300C830.9 298.2 848.3 276.2 847.7 237.5C847.2 210.4 832.2 189.5 808.8 183C803 181.4 773.4 180 770.6 181.2C768.7 182 768.9 176.1 768.9 240.5C769 304.1 768.9 299.1 770.6 299.9C771.6 300.3 791.1 300.4 798.1 300ZM674 255.4C675.5 254.6 675.4 254.3 672.5 247.4C671.5 245 670.1 241.4 669.3 239.4C667.8 235.7 666.3 231.9 663.6 225.1C662.9 223.2 661.7 220.3 661 218.6C658.3 212.4 657 209.3 657 209.1C657 208.9 653.2 200.6 652.9 200.1C652.2 199.1 650 200.1 650 201.3C650 201.4 649.3 203.1 648.3 205.1C647.4 207 645.9 210.4 645 212.6C644.1 214.8 642.4 218.6 641.4 221C640.3 223.4 639 226.7 638.3 228.2C637.7 229.8 636.8 232.1 636.3 233.2C635.7 234.4 634.7 236.7 634.1 238.2C633.5 239.8 632.1 243 631.1 245.2C630.1 247.5 629.2 249.7 629.1 250C629 250.3 628.7 251.2 628.3 251.8C626.7 255 627.4 255.6 633.5 255.8C644.2 256.1 673.2 255.8 674 255.4ZM518.4 241C540.3 236.7 549.4 202.6 532.4 188.3C524.6 181.8 518.8 180.5 496.8 180.5C488.9 180.5 488.5 180.6 488 182.1C487.8 182.7 487.5 237.9 487.7 240.2C487.9 241.7 511.5 242.3 518.4 241Z"/></svg></h1>
     <nav class="mode-switch" aria-label="Режим стартовой страницы">
       <button id="search-mode" type="button" aria-pressed="true">Поиск</button>
       <button id="image-mode" type="button" aria-pressed="false">Изображения</button>
     </nav>
     <form class="matte" id="search-form" role="search">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
       <input id="search-input" name="q" type="search" aria-label="Поиск" placeholder="Поиск" autocomplete="off" autofocus required>
       <button type="submit" aria-label="Искать">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
       </button>
     </form>
     <section id="image-studio" hidden aria-label="Генерация изображений">
@@ -297,9 +291,12 @@
         : 'Отправляем запрос…';
       imageResult.hidden = true;
       try {
-        const url = nativeImageGeneration && (selectedVariant === 'v1' || selectedVariant === 'v2')
+        let url = nativeImageGeneration && (selectedVariant === 'v1' || selectedVariant === 'v2')
           ? await requestNativeImage(selectedVariant, prompt)
           : await generatePublicImage(selectedVariant, prompt);
+        // Browsers do not open data: addresses in a tab.
+        if (url.startsWith('data:')) url = URL.createObjectURL(await (await fetch(url)).blob());
+        URL.revokeObjectURL(lastImageUrl);
         lastImageUrl = url;
         resultImage.src = url;
         openImage.href = url;
