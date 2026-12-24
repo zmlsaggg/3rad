@@ -1516,7 +1516,7 @@ public partial class MainWindow : Window
     private static List<string> ParseTrustedSites(string? text)
     {
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var raw in (text ?? "").Split(['\\r', '\\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries))
+        foreach (var raw in (text ?? "").Split(new[] { '\r', '\n', ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
         {
             var entry = raw.Trim().ToLowerInvariant();
             var wildcard = entry.StartsWith("*.", StringComparison.Ordinal);

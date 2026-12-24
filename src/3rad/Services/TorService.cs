@@ -34,6 +34,7 @@ internal sealed class TorService : IDisposable
     private CancellationTokenSource? _pacCancellation;
     private Task? _pacServerTask;
     private Process? _process;
+    private TorProcessJob? _processJob;
     private string _status = "Tor ещё не установлен";
     private bool _disposed;
 
@@ -198,6 +199,8 @@ internal sealed class TorService : IDisposable
                 WindowStyle = ProcessWindowStyle.Hidden
             };
             _process = Process.Start(start) ?? throw new InvalidOperationException("Windows не запустил tor.exe.");
+            // KILL_ON_JOB_CLOSE also terminates lyrebird.exe if 3rad is force-closed or crashes.
+            _processJob = TorProcessJob.TryCreateAndAssign(_process);
 
             var deadline = DateTime.UtcNow.AddMinutes(5);
             var socksReady = false;
@@ -468,18 +471,24 @@ internal sealed class TorService : IDisposable
     private void StopCore()
     {
         var process = _process;
+        var job = _processJob;
         _process = null;
-        if (process is null) return;
+        _processJob = null;
         try
         {
-            if (!process.HasExited)
+            if (process is not null && !process.HasExited)
             {
                 process.Kill(entireProcessTree: true);
                 process.WaitForExit(3000);
             }
         }
         catch { }
-        finally { process.Dispose(); }
+        finally
+        {
+            // Closing the job handle is the final kill-on-close guarantee for every child process.
+            job?.Dispose();
+            process?.Dispose();
+        }
     }
 
     private string TorExecutable =>

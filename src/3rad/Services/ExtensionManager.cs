@@ -124,7 +124,7 @@ internal sealed class ExtensionManager(
         var folder = Path.GetFullPath(GetFolder(id)).TrimEnd(Path.DirectorySeparatorChar) +
                      Path.DirectorySeparatorChar;
         var largest = icons.MaxBy(icon => int.TryParse(icon.Key, out var size) ? size : 0).Value!.GetValue<string>();
-        var relative = largest.TrimStart('/', '\\\\');
+        var relative = largest.TrimStart('/', '\\');
         var path = Path.GetFullPath(Path.Combine(folder, relative));
         return path.StartsWith(folder, StringComparison.OrdinalIgnoreCase) && File.Exists(path) ? path : null;
     }
