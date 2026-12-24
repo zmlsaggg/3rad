@@ -860,7 +860,7 @@ public partial class MainWindow : Window
                     cookie.Expires = sourceCookie.ExpiresUtc ?? DateTime.MinValue;
                     cookie.SameSite = sourceCookie.SameSite switch
                     {
-                        0 => CoreWebView2CookieSameSiteKind.None,
+                        0 when sourceCookie.Secure => CoreWebView2CookieSameSiteKind.None,
                         1 => CoreWebView2CookieSameSiteKind.Lax,
                         2 => CoreWebView2CookieSameSiteKind.Strict,
                         _ => CoreWebView2CookieSameSiteKind.Lax
@@ -878,7 +878,8 @@ public partial class MainWindow : Window
         SendHistoryState();
         return $"Импорт завершён. История: {imported.History.Count:N0}; cookies: {importedCookies:N0}; пароли: {imported.Passwords.Count:N0}. " +
                $"Защита App-Bound пропустила cookies: {imported.SkippedAppBoundCookies:N0}, пароли: {imported.SkippedAppBoundPasswords:N0}. " +
-               $"Не удалось расшифровать или добавить: cookies {imported.SkippedUndecryptableCookies + failedCookies:N0}, пароли {imported.SkippedUndecryptablePasswords:N0}.";
+               $"Не удалось расшифровать или добавить: cookies {imported.SkippedUndecryptableCookies + failedCookies:N0}, пароли {imported.SkippedUndecryptablePasswords:N0}. " +
+               "После импорта cookies обновите открытую страницу сайта, чтобы применить новую сессию.";
     }
 
     private async Task FillSavedCredentialAsync()
@@ -1012,6 +1013,8 @@ public partial class MainWindow : Window
                 await OpenExtensionsAsync();
                 break;
             case "importBrowserData":
+                // Show the modal import wizard after the WebView2 message callback has unwound.
+                await Dispatcher.Yield();
                 OpenBrowserImport();
                 break;
             case "openDownloads":

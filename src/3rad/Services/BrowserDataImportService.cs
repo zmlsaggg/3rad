@@ -229,7 +229,7 @@ internal static class BrowserDataImportService
         var expiryColumn = Column(columns, "expires_utc", "0");
         var secureColumn = Column(columns, "is_secure", "0");
         var httpOnlyColumn = Column(columns, "is_httponly", "0");
-        var sameSiteColumn = Column(columns, "samesite", "0");
+        var sameSiteColumn = Column(columns, "samesite", "1");
 
         using var command = connection.CreateCommand();
         command.CommandText = $"""
