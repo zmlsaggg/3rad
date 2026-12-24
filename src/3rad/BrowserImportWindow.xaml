@@ -19,7 +19,7 @@
 
         <StackPanel Grid.Row="0" Margin="0,0,0,22">
             <TextBlock Text="Перенос данных" FontSize="26" FontWeight="SemiBold" />
-            <TextBlock Text="Импортируйте историю, сессии и сохранённые пароли из другого браузера."
+            <TextBlock Text="Импортируйте историю, cookies и пароли из Chrome, Edge, Brave, Yandex, Opera, Opera GX и Vivaldi."
                        Margin="0,6,0,0" TextWrapping="Wrap"
                        Foreground="{DynamicResource MutedForeground}" />
         </StackPanel>

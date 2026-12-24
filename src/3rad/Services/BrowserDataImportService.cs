@@ -68,7 +68,9 @@ internal static class BrowserDataImportService
             ("Microsoft Edge", Path.Combine(local, "Microsoft", "Edge", "User Data")),
             ("Brave", Path.Combine(local, "BraveSoftware", "Brave-Browser", "User Data")),
             ("Yandex Browser", Path.Combine(local, "Yandex", "YandexBrowser", "User Data")),
-            ("Opera", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Opera Software", "Opera Stable"))
+            ("Opera", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Opera Software", "Opera Stable")),
+            ("Opera GX", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Opera Software", "Opera GX Stable")),
+            ("Vivaldi", Path.Combine(local, "Vivaldi", "User Data"))
         };
 
         var profiles = new List<BrowserProfileInfo>();
@@ -78,7 +80,7 @@ internal static class BrowserDataImportService
                 continue;
 
             IEnumerable<string> directories;
-            if (name == "Opera")
+            if (name.StartsWith("Opera", StringComparison.OrdinalIgnoreCase))
             {
                 directories = [root];
             }

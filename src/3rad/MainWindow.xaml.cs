@@ -317,8 +317,7 @@ public partial class MainWindow : Window
                 await HandleImageGenerationMessageAsync(core, args.WebMessageAsJson);
         };
 
-        core.DOMContentLoaded += (_, _) => _ = AutofillCredentialAsync(core);
-
+        
         // SourceChanged and HistoryChanged also cover navigation inside a page (pushState, #anchors),
         // which never raises NavigationCompleted.
         core.SourceChanged += (_, _) =>
@@ -624,17 +623,6 @@ public partial class MainWindow : Window
 
     private Task OpenHistoryAsync() => OpenInternalPageAsync(InternalPages.HistoryUrl);
 
-    private void OpenBrowserImport()
-    {
-        var dialog = new BrowserImportWindow(
-            BrowserDataImportService.DetectProfiles(),
-            ImportBrowserDataAsync)
-        {
-            Owner = this
-        };
-        dialog.ShowDialog();
-    }
-
     private void TrackDownload(CoreWebView2DownloadStartingEventArgs args)
     {
         var path = GetDownloadPath(args.ResultFilePath);
@@ -645,8 +633,6 @@ public partial class MainWindow : Window
         var item = new BrowserDownloadItem(operation, path);
         _downloadItems.Insert(0, item);
         SaveDownloadHistory();
-        SendDownloadsState();
-
         SendDownloadsState();
 
         void RefreshDownload(object? sender, object eventArgs)
@@ -895,58 +881,69 @@ public partial class MainWindow : Window
                $"Не удалось расшифровать или добавить: cookies {imported.SkippedUndecryptableCookies + failedCookies:N0}, пароли {imported.SkippedUndecryptablePasswords:N0}.";
     }
 
-    private async Task AutofillCredentialAsync(CoreWebView2 core)
+    private async Task FillSavedCredentialAsync()
     {
+        if (_activeTab?.View?.CoreWebView2 is not { } core ||
+            !Uri.TryCreate(core.Source, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            DialogWindow.Show(this, "Пароли для сайта", "Откройте сайт, для которого нужно заполнить сохранённые данные.", accept: "Понятно");
+            return;
+        }
+
+        var matches = _passwordVault.FindForHost(uri.Host);
+        if (matches.Count == 0)
+        {
+            DialogWindow.Show(this, "Пароли для сайта", $"Для {uri.Host} сохранённых учётных записей нет.", accept: "Понятно");
+            return;
+        }
+
+        var picker = new CredentialPickerWindow(matches) { Owner = this };
+        if (picker.ShowDialog() != true || picker.SelectedCredential is not { } credential)
+            return;
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            username = credential.Username,
+            password = credential.Password
+        });
+        var script = """
+            (() => {
+              const credential = __CREDENTIAL__;
+              const visible = element => !!(element && element.getClientRects().length);
+              const fields = [...document.querySelectorAll('input:not([disabled]):not([type="hidden"])')]
+                .filter(visible);
+              const password = fields.find(field => (field.type || '').toLowerCase() === 'password');
+              if (!password) return 'password-field-not-found';
+              const before = fields.filter(field =>
+                field !== password &&
+                ['text', 'email', 'tel'].includes((field.type || '').toLowerCase()) &&
+                !!(field.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING));
+              const username = before.find(field =>
+                /user|email|login|identifier/i.test([field.name, field.id, field.autocomplete].join(' '))) ||
+                before.at(-1);
+              const setValue = (field, value) => {
+                if (!field) return;
+                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+                if (setter) setter.call(field, value); else field.value = value;
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                field.dispatchEvent(new Event('change', { bubbles: true }));
+              };
+              if (username && !username.value) setValue(username, credential.username);
+              setValue(password, credential.password);
+              return 'filled';
+            })();
+            """.Replace("__CREDENTIAL__", payload, StringComparison.Ordinal);
+
         try
         {
-            if (!_passwordVault.Count.Equals(0) &&
-                Uri.TryCreate(core.Source, UriKind.Absolute, out var uri) &&
-                (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
-            {
-                var credentials = _passwordVault.FindForHost(uri.Host);
-                // Never guess between accounts. Automatic fill is only used for one unambiguous match.
-                if (credentials.Count != 1)
-                    return;
-
-                var payload = JsonSerializer.Serialize(new
-                {
-                    username = credentials[0].Username,
-                    password = credentials[0].Password
-                });
-
-                var script = """
-                    (() => {
-                      const credential = __CREDENTIAL__;
-                      const visible = element => !!(element && element.getClientRects().length);
-                      const fields = [...document.querySelectorAll('input:not([disabled]):not([type="hidden"])')]
-                        .filter(visible);
-                      const password = fields.find(field => (field.type || '').toLowerCase() === 'password');
-                      if (!password || password.value) return;
-                      const before = fields.filter(field =>
-                        field !== password &&
-                        ['text', 'email', 'tel'].includes((field.type || '').toLowerCase()) &&
-                        !!(field.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING));
-                      const username = before.find(field =>
-                        /user|email|login|identifier/i.test([field.name, field.id, field.autocomplete].join(' '))) ||
-                        before.at(-1);
-                      const setValue = (field, value) => {
-                        if (!field || field.value) return;
-                        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-                        if (setter) setter.call(field, value); else field.value = value;
-                        field.dispatchEvent(new Event('input', { bubbles: true }));
-                        field.dispatchEvent(new Event('change', { bubbles: true }));
-                      };
-                      setValue(username, credential.username);
-                      setValue(password, credential.password);
-                    })();
-                    """.Replace("__CREDENTIAL__", payload, StringComparison.Ordinal);
-
-                await core.ExecuteScriptAsync(script);
-            }
+            var result = await core.ExecuteScriptAsync(script);
+            if (result.Contains("password-field-not-found", StringComparison.Ordinal))
+                DialogWindow.Show(this, "Пароли для сайта", "На странице не найдено поле пароля.", accept: "Понятно");
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // Some pages navigate or replace their document while the script is being sent.
+            DialogWindow.Show(this, "Пароли для сайта", "Не удалось заполнить форму: " + ex.Message, accept: "Понятно");
         }
     }
 
@@ -1596,6 +1593,7 @@ public partial class MainWindow : Window
         AddItem(MenuNewTab, () => _ = CreateTabAsync(InternalPages.StartUrl));
         AddItem(MenuDownloads, () => _ = OpenDownloadsAsync());
         AddItem(MenuHistory, () => _ = OpenHistoryAsync());
+        AddItem(MenuPasswords, () => _ = FillSavedCredentialAsync());
         AddItem(MenuAi, () => _ = _settings.AiEnabled ? OpenAiAsync(_settings.LastAiService) : OpenSettingsAsync("#ai"));
         AddItem(MenuExtensions, () => _ = OpenExtensionsAsync());
         AddItem(MenuThemes, () => _ = OpenSettingsAsync("#look"));
@@ -1674,6 +1672,14 @@ public partial class MainWindow : Window
             case (ModifierKeys.Control, Key.T):
                 e.Handled = true;
                 await CreateTabAsync(InternalPages.StartUrl);
+                break;
+            case (ModifierKeys.Control, Key.H):
+                e.Handled = true;
+                await OpenHistoryAsync();
+                break;
+            case (ModifierKeys.Control | ModifierKeys.Shift, Key.P):
+                e.Handled = true;
+                await FillSavedCredentialAsync();
                 break;
             case (ModifierKeys.Control, Key.W):
                 e.Handled = true;
