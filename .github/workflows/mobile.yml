@@ -59,7 +59,7 @@ jobs:
           cp "$apk" artifacts/android/3rad-android-preview.apk
 
       - name: Upload Android artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: 3rad-android-preview
           path: artifacts/android/3rad-android-preview.apk
@@ -98,7 +98,7 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "$app" artifacts/3rad-ios-simulator.zip
 
       - name: Upload iOS Simulator artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: 3rad-ios-simulator
           path: artifacts/3rad-ios-simulator.zip
@@ -138,7 +138,7 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "$app" artifacts/macos/3rad-macos-arm64-preview.zip
 
       - name: Upload Mac Catalyst artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: 3rad-macos-arm64-preview
           path: artifacts/macos/3rad-macos-arm64-preview.zip
