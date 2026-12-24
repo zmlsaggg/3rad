@@ -1,4 +1,6 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Web.WebView2.Core;
@@ -113,6 +115,46 @@ internal sealed class ExtensionManager(
         profileIds.Remove(id);
         DeleteFolder(GetFolder(id));
     });
+
+    public async Task<int> ImportUnpackedAsync(CoreWebView2Profile profile, IEnumerable<ImportedBrowserExtension> candidates)
+    {
+        var imported = 0;
+        var list = candidates.Take(256).ToArray();
+        await RunAsync(profile, async () =>
+        {
+            foreach (var candidate in list)
+            {
+                if (!Directory.Exists(candidate.SourceDirectory) || !HasManifest(candidate.SourceDirectory))
+                    continue;
+
+                var identity = candidate.Id + "\n" + candidate.Version + "\n" + Path.GetFullPath(candidate.SourceDirectory);
+                var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))).ToLowerInvariant()[..20];
+                var id = "imported-" + hash;
+                var destination = GetFolder(id);
+                if (HasManifest(destination))
+                    continue;
+
+                try
+                {
+                    await Task.Run(() => CopyFolderSafely(candidate.SourceDirectory, destination));
+                    var manifest = ReadManifest(destination);
+                    if (manifest["manifest_version"]?.GetValue<int>() is not (2 or 3) ||
+                        manifest["name"] is null || manifest["version"] is null)
+                        throw new InvalidDataException("Расширение не содержит совместимый манифест.");
+
+                    var added = await AddToProfileAsync(profile, id);
+                    await added.EnableAsync(false);
+                    imported++;
+                }
+                catch
+                {
+                    profileIds.Remove(id);
+                    DeleteFolder(destination);
+                }
+            }
+        });
+        return imported;
+    }
 
     /// <returns>The path of the extension's icon, or null.</returns>
     public string? FindIcon(string id)
@@ -257,6 +299,44 @@ internal sealed class ExtensionManager(
     {
         if (Directory.Exists(folder))
             Directory.Delete(folder, recursive: true);
+    }
+
+    private static void CopyFolderSafely(string source, string destination)
+    {
+        const int maxFiles = 10000;
+        const long maxBytes = 100L * 1024 * 1024;
+        var count = 0;
+        long totalBytes = 0;
+
+        void CopyDirectory(string from, string to)
+        {
+            if ((File.GetAttributes(from) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("Символические ссылки в пакете расширения не поддерживаются.");
+
+            Directory.CreateDirectory(to);
+            foreach (var entry in Directory.EnumerateFileSystemEntries(from))
+            {
+                var attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("Пакет расширения содержит символическую ссылку.");
+
+                var target = Path.Combine(to, Path.GetFileName(entry));
+                if ((attributes & FileAttributes.Directory) != 0)
+                {
+                    CopyDirectory(entry, target);
+                    continue;
+                }
+
+                var info = new FileInfo(entry);
+                count++;
+                totalBytes += info.Length;
+                if (count > maxFiles || totalBytes > maxBytes)
+                    throw new InvalidDataException("Пакет расширения превышает ограничения (10 000 файлов / 100 МБ).");
+                File.Copy(entry, target, overwrite: false);
+            }
+        }
+
+        CopyDirectory(Path.GetFullPath(source), Path.GetFullPath(destination));
     }
 
     private static void CopyFolder(string source, string destination)
