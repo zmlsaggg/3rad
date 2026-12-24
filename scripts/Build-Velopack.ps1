@@ -104,12 +104,13 @@ $packArgs = @(
 Invoke-Native $vpk $packArgs "Velopack packaging failed"
 
 # Keep a stable setup name for downloads and for one-time migration from old Inno builds.
-$generatedSetup = Join-Path $outputPath "Setup.exe"
-if (-not (Test-Path $generatedSetup)) {
-    throw "Velopack did not create Setup.exe."
+$generatedSetup = Get-ChildItem -LiteralPath $outputPath -Filter "*-win-Setup.exe" -File |
+    Select-Object -First 1 -ExpandProperty FullName
+if (-not $generatedSetup) {
+    throw "Velopack did not create a Windows Setup bundle in $outputPath."
 }
 $setupPath = Join-Path $outputPath "3rad-Setup.exe"
-Move-Item -LiteralPath $generatedSetup -Destination $setupPath -Force
+Copy-Item -LiteralPath $generatedSetup -Destination $setupPath -Force
 
 $hash = (Get-FileHash -LiteralPath $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
 [System.IO.File]::WriteAllText(
