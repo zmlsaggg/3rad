@@ -106,3 +106,43 @@ jobs:
           path: artifacts/3rad-ios-simulator.zip
           if-no-files-found: error
           retention-days: 14
+
+
+  mac-catalyst:
+    name: macOS (Mac Catalyst) app
+    runs-on: xcode-27
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 27.3
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.3'
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install Mac Catalyst workload
+        run: dotnet workload install maui-maccatalyst
+
+      - name: Publish unsigned Mac Catalyst app
+        run: dotnet publish ./mobile/3rad.Mobile/3rad.Mobile.csproj -f net10.0-maccatalyst -c Release -r maccatalyst-arm64 -p:EnableCodeSigning=false -p:CreatePackage=false
+
+      - name: Package Mac Catalyst app
+        shell: bash
+        run: |
+          mkdir -p artifacts/macos
+          app="$(find mobile/3rad.Mobile/bin/Release/net10.0-maccatalyst -type d -name '*.app' -print -quit)"
+          test -n "$app" || { echo "No Mac Catalyst .app bundle was produced"; exit 1; }
+          ditto -c -k --sequesterRsrc --keepParent "$app" artifacts/macos/3rad-macos-arm64-preview.zip
+
+      - name: Upload Mac Catalyst artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3rad-macos-arm64-preview
+          path: artifacts/macos/3rad-macos-arm64-preview.zip
+          if-no-files-found: error
+          retention-days: 14
