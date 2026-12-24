@@ -607,7 +607,7 @@ public partial class MainWindow : Window
         var idleSince = DateTime.UtcNow.AddSeconds(-_settings.MemorySaverIdleSeconds);
         foreach (var tab in _tabs.ToArray())
         {
-            if (tab == _activeTab || tab.LastActiveUtc > idleSince ||
+            if (tab == _activeTab || tab.LastActiveUtc > idleSince || IsMemorySaverExcluded(tab.Url) ||
                 tab.View?.CoreWebView2 is not { IsSuspended: false } core)
                 continue;
 
@@ -1437,6 +1437,9 @@ public partial class MainWindow : Window
             case "memorySaverIdleSeconds":
                 _settings.MemorySaverIdleSeconds = Math.Clamp(value.GetInt32(), 30, 600);
                 break;
+            case "memorySaverExclusions":
+                _settings.MemorySaverExclusions = ParseTrustedSites(value.GetString());
+                break;
         }
 
         SaveAndApplySettings();
@@ -1558,9 +1561,25 @@ public partial class MainWindow : Window
             askWhereToSaveDownloads = _settings.AskWhereToSaveDownloads,
             torBridges = _settings.TorBridges,
             memorySaverEnabled = _settings.MemorySaverEnabled,
-            memorySaverIdleSeconds = _settings.MemorySaverIdleSeconds
+            memorySaverIdleSeconds = _settings.MemorySaverIdleSeconds,
+            memorySaverExclusions = string.Join(Environment.NewLine, _settings.MemorySaverExclusions)
         }
     });
+
+    private bool IsMemorySaverExcluded(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return false;
+
+        var host = uri.Host.TrimEnd('.').ToLowerInvariant();
+        return _settings.MemorySaverExclusions.Any(entry =>
+        {
+            var wildcard = entry.StartsWith("*.", StringComparison.Ordinal);
+            var allowedHost = (wildcard ? entry[2..] : entry).TrimEnd('.').ToLowerInvariant();
+            return host.Equals(allowedHost, StringComparison.OrdinalIgnoreCase) ||
+                wildcard && host.EndsWith("." + allowedHost, StringComparison.OrdinalIgnoreCase);
+        });
+    }
 
     private static List<string> ParseTrustedSites(string? text)
     {

@@ -23,6 +23,7 @@ internal sealed class BrowserSettings
     public string TorBridges { get; set; } = "";
     public bool MemorySaverEnabled { get; set; } = true;
     public int MemorySaverIdleSeconds { get; set; } = 120;
+    public List<string> MemorySaverExclusions { get; set; } = [];
     public bool AiEnabled { get; set; }
     public List<string> HiddenAiServices { get; set; } = [];
     public string? LastAiService { get; set; }

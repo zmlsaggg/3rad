@@ -275,6 +275,9 @@
           <label class="row"><div><b>Спрашивать, куда сохранять файлы</b><span>Показывать диалог выбора имени и папки при каждой загрузке.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="askWhereToSaveDownloads"><i></i></div></label>
           <label class="row"><div><b>Усыплять неактивные вкладки</b><span>Страница и её история сохраняются</span></div><div class="switch"><input type="checkbox" role="switch" data-key="memorySaverEnabled"><i></i></div></label>
           <div class="row"><b>Усыплять через</b><div class="choices" id="idle" role="radiogroup" aria-label="Усыплять через"></div></div>
+          <div class="row"><div><b>Всегда оставлять активными</b><span>Один домен на строку. Можно использовать *.example.com — эти сайты не будут усыпляться.</span></div></div>
+          <textarea id="memory-saver-exclusions" class="wide-textarea" rows="3" spellcheck="false" placeholder="mail.google.com\n*.music.example"></textarea>
+          <div class="row"><button class="button" id="save-memory-saver-exclusions" type="button">Сохранить исключения</button></div>
         </div>
       </section>
 
@@ -454,6 +457,7 @@
       renderAi(settings.aiEnabled ? state.aiServices : []);
       document.querySelectorAll('[data-key]').forEach(input => { input.checked = settings[input.dataset.key]; });
       $('trusted-sites').value = settings.trustedScriptSites || '';
+      $('memory-saver-exclusions').value = settings.memorySaverExclusions || '';
       $('tor-bridges').value = settings.torBridges || '';
       $('tor-status').textContent = state.tor?.status || 'Tor не установлен';
       $('tor-install').disabled = !!state.tor?.installed;
@@ -477,6 +481,8 @@
       if (lastState) renderEngineList(lastState.engines, lastState.settings.searchEngine);
     });
     $('trusted-sites').addEventListener('change', () => set('trustedScriptSites', $('trusted-sites').value));
+    $('memory-saver-exclusions').addEventListener('change', () => set('memorySaverExclusions', $('memory-saver-exclusions').value));
+    $('save-memory-saver-exclusions').addEventListener('click', () => set('memorySaverExclusions', $('memory-saver-exclusions').value));
     $('save-trusted-sites').addEventListener('click', () => set('trustedScriptSites', $('trusted-sites').value));
     $('trust-current-site').addEventListener('click', () => post({ type: 'trustCurrentSite' }));
     $('tor-bridges').addEventListener('change', () => set('torBridges', $('tor-bridges').value));
