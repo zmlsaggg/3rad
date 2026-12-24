@@ -76,6 +76,11 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Prepare app and installer icons
+        if: matrix.language == 'csharp'
+        shell: pwsh
+        run: ./scripts/Prepare-Branding.ps1
+
       - name: Build Windows C# project
         if: matrix.language == 'csharp'
         run: |
