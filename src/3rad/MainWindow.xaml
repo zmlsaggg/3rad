@@ -140,6 +140,8 @@
                             Background="{DynamicResource ActionBrush}" Foreground="{DynamicResource OnActionBrush}" />
                     <Button x:Name="MenuNewTab" Tag="&#xE710;" Content="Новая вкладка" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuDownloads" Tag="&#xE896;" Content="Загрузки" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuHistory" Tag="&#xE81C;" Content="История" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuPasswords" Tag="&#xE8D7;" Content="Пароли для сайта" Style="{StaticResource MenuItemButton}" />
                     <Border Height="1" Margin="12,6" Background="{DynamicResource StrokeBrush}" />
                     <CheckBox x:Name="MenuTracking" Tag="&#xEA18;" Content="Защита от отслеживания" Style="{StaticResource MenuSwitch}" />
                     <CheckBox x:Name="MenuMemory" Tag="&#xE945;" Content="Экономия памяти" Style="{StaticResource MenuSwitch}" />

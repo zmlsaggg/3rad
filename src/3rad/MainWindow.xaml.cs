@@ -38,7 +38,8 @@ public partial class MainWindow : Window
     private readonly BrowserSettings _settings;
     private readonly List<BrowserTab> _tabs = new();
     private readonly ObservableCollection<BrowserDownloadItem> _downloadItems = new();
-    private DownloadsWindow? _downloadsWindow;
+    private readonly BrowserHistoryStore _historyStore;
+    private readonly PasswordVault _passwordVault;
     private readonly DispatcherTimer _memoryTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer _updateCheckTimer = new() { Interval = UpdateCheckInterval };
     private CoreWebView2Environment? _environment;
@@ -64,6 +65,8 @@ public partial class MainWindow : Window
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         _settings = BrowserSettings.Load(SettingsPath);
+        _historyStore = new BrowserHistoryStore(Path.Combine(_dataRoot, "history.db"));
+        _passwordVault = new PasswordVault(Path.Combine(_dataRoot, "passwords.json"));
         _extensions = new ExtensionManager(
             Path.Combine(AppContext.BaseDirectory, "extensions"), Path.Combine(_dataRoot, "Extensions"),
             _settings.Extensions, () => _settings.Save(SettingsPath));
@@ -90,7 +93,7 @@ public partial class MainWindow : Window
         ReloadButton.Click += (_, _) => _activeTab?.View?.CoreWebView2?.Reload();
         AddressBox.KeyDown += OnAddressKeyDown;
         ShieldButton.Click += (_, _) => ToggleTrackingProtection();
-        DownloadsButton.Click += (_, _) => OpenDownloads();
+        DownloadsButton.Click += async (_, _) => await OpenDownloadsAsync();
         UpdateButton.Click += async (_, _) => await InstallUpdateAsync();
         MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
         MaximizeButton.Click += (_, _) =>
@@ -301,15 +304,20 @@ public partial class MainWindow : Window
 
         core.WebMessageReceived += async (_, args) =>
         {
-            // Only the browser's own pages may talk to it.
+            // Only 3rad's own pages may talk to the native browser process.
             if (InternalPages.IsSettings(args.Source))
                 await HandleSettingsMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsExtensions(args.Source))
                 await HandleExtensionsMessageAsync(core, args.WebMessageAsJson);
+            else if (InternalPages.IsDownloads(args.Source))
+                await HandleDownloadsMessageAsync(core, args.WebMessageAsJson);
+            else if (InternalPages.IsHistory(args.Source))
+                await HandleHistoryMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsStart(args.Source))
                 await HandleImageGenerationMessageAsync(core, args.WebMessageAsJson);
         };
 
+        
         // SourceChanged and HistoryChanged also cover navigation inside a page (pushState, #anchors),
         // which never raises NavigationCompleted.
         core.SourceChanged += (_, _) =>
@@ -337,6 +345,12 @@ public partial class MainWindow : Window
         core.NavigationCompleted += (_, _) =>
         {
             UpdateTitle(tab, core);
+            // Store only real web addresses, never internal app pages or data URLs.
+            if (BrowserHistoryStore.IsWebUrl(core.Source) && !InternalPages.IsInternal(core.Source))
+            {
+                _historyStore.RecordVisit(core.Source, core.DocumentTitle);
+                SendHistoryState();
+            }
             // Pages restored from the back/forward cache keep the theme they were left with.
             SendTheme(core);
         };
@@ -601,20 +615,13 @@ public partial class MainWindow : Window
         return destination;
     }
 
-    private void OpenDownloads()
+    private Task OpenDownloadsAsync()
     {
         Directory.CreateDirectory(DownloadsPath);
-        if (_downloadsWindow is null || !_downloadsWindow.IsLoaded)
-        {
-            _downloadsWindow = new DownloadsWindow(_downloadItems, DownloadsPath) { Owner = this };
-            _downloadsWindow.Closed += (_, _) => _downloadsWindow = null;
-        }
-
-        if (_downloadsWindow.WindowState == WindowState.Minimized)
-            _downloadsWindow.WindowState = WindowState.Normal;
-        _downloadsWindow.Show();
-        _downloadsWindow.Activate();
+        return OpenInternalPageAsync(InternalPages.DownloadsUrl);
     }
+
+    private Task OpenHistoryAsync() => OpenInternalPageAsync(InternalPages.HistoryUrl);
 
     private void TrackDownload(CoreWebView2DownloadStartingEventArgs args)
     {
@@ -626,6 +633,7 @@ public partial class MainWindow : Window
         var item = new BrowserDownloadItem(operation, path);
         _downloadItems.Insert(0, item);
         SaveDownloadHistory();
+        SendDownloadsState();
 
         void RefreshDownload(object? sender, object eventArgs)
         {
@@ -633,6 +641,7 @@ public partial class MainWindow : Window
             {
                 item.Refresh();
                 SaveDownloadHistory();
+                SendDownloadsState();
             });
         }
 
@@ -675,6 +684,279 @@ public partial class MainWindow : Window
         {
             // Downloading must continue even if the history cannot be written.
         }
+    }
+
+    // ---- History and downloads pages ----
+
+    private string BuildDownloadsState() => JsonSerializer.Serialize(new
+    {
+        type = "state",
+        items = _downloadItems.Select((item, index) => new
+        {
+            index,
+            fileName = item.FileName,
+            typeLabel = item.TypeLabel,
+            state = item.State,
+            statusText = item.StatusText,
+            detailText = item.DetailText,
+            progress = item.Progress,
+            indeterminate = item.IsIndeterminate,
+            sourceUri = item.SourceUri,
+            startedAt = item.StartedAt.ToString("dd.MM.yyyy HH:mm"),
+            canOpen = item.CanOpen,
+            canReveal = item.CanReveal,
+            canCancel = item.CanCancel,
+            canResume = item.CanResume
+        })
+    }, JsonSerializerOptions.Web);
+
+    private void SendDownloadsState()
+    {
+        var json = BuildDownloadsState();
+        foreach (var tab in _tabs)
+        {
+            if (tab.View?.CoreWebView2 is { } core && InternalPages.IsDownloads(core.Source))
+                core.PostWebMessageAsJson(json);
+        }
+    }
+
+    private async Task HandleDownloadsMessageAsync(CoreWebView2 core, string json)
+    {
+        using var message = JsonDocument.Parse(json);
+        var root = message.RootElement;
+        var type = root.TryGetProperty("type", out var typeElement) ? typeElement.GetString() : null;
+
+        if (type == "ready")
+        {
+            core.PostWebMessageAsJson(BuildDownloadsState());
+            return;
+        }
+
+        if (type == "openFolder")
+        {
+            Directory.CreateDirectory(DownloadsPath);
+            Process.Start(new ProcessStartInfo { FileName = DownloadsPath, UseShellExecute = true });
+            return;
+        }
+
+        if (type == "clear")
+        {
+            // Clear only the browser's list. Files remain in the Windows Downloads folder.
+            _downloadItems.Clear();
+            SaveDownloadHistory();
+            SendDownloadsState();
+            return;
+        }
+
+        if (!root.TryGetProperty("index", out var indexElement) ||
+            !indexElement.TryGetInt32(out var index) ||
+            index < 0 || index >= _downloadItems.Count)
+            return;
+
+        var item = _downloadItems[index];
+        switch (type)
+        {
+            case "open" when item.CanOpen:
+                Process.Start(new ProcessStartInfo { FileName = item.FilePath, UseShellExecute = true });
+                break;
+            case "reveal":
+                if (File.Exists(item.FilePath))
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "explorer.exe",
+                        Arguments = $"/select,\"{item.FilePath}\"",
+                        UseShellExecute = true
+                    });
+                }
+                else if (Path.GetDirectoryName(item.FilePath) is { } folder && Directory.Exists(folder))
+                {
+                    Process.Start(new ProcessStartInfo { FileName = folder, UseShellExecute = true });
+                }
+                break;
+            case "cancel":
+                item.Cancel();
+                break;
+            case "resume":
+                item.Resume();
+                break;
+        }
+
+        item.Refresh();
+        SaveDownloadHistory();
+        SendDownloadsState();
+        await Task.CompletedTask;
+    }
+
+    private string BuildHistoryState(string? query = null) => JsonSerializer.Serialize(new
+    {
+        type = "state",
+        items = _historyStore.Search(query, limit: 500)
+    }, JsonSerializerOptions.Web);
+
+    private void SendHistoryState(string? query = null)
+    {
+        var json = BuildHistoryState(query);
+        foreach (var tab in _tabs)
+        {
+            if (tab.View?.CoreWebView2 is { } core && InternalPages.IsHistory(core.Source))
+                core.PostWebMessageAsJson(json);
+        }
+    }
+
+    private async Task HandleHistoryMessageAsync(CoreWebView2 core, string json)
+    {
+        using var message = JsonDocument.Parse(json);
+        var root = message.RootElement;
+        var type = root.TryGetProperty("type", out var typeElement) ? typeElement.GetString() : null;
+        switch (type)
+        {
+            case "ready":
+                core.PostWebMessageAsJson(BuildHistoryState());
+                break;
+            case "search":
+                var query = root.TryGetProperty("query", out var queryElement) ? queryElement.GetString() : null;
+                core.PostWebMessageAsJson(BuildHistoryState(query));
+                break;
+            case "clear":
+                _historyStore.Clear();
+                SendHistoryState();
+                break;
+            case "open":
+                var url = root.TryGetProperty("url", out var urlElement) ? urlElement.GetString() : null;
+                if (url is not null && BrowserHistoryStore.IsWebUrl(url) && _activeTab is { } tab)
+                    NavigateTab(tab, url);
+                break;
+        }
+
+        await Task.CompletedTask;
+    }
+
+    private async Task<string> ImportBrowserDataAsync(BrowserImportRequest request)
+    {
+        var imported = await BrowserDataImportService.ReadAsync(request);
+
+        if (imported.History.Count > 0)
+            await Task.Run(() => _historyStore.Import(imported.History));
+
+        if (imported.Passwords.Count > 0)
+            _passwordVault.Import(imported.Passwords);
+
+        var cookieManager = _activeTab?.View?.CoreWebView2.CookieManager;
+        var importedCookies = 0;
+        var failedCookies = 0;
+        if (imported.Cookies.Count > 0 && cookieManager is null)
+            failedCookies = imported.Cookies.Count;
+        else if (cookieManager is not null)
+        {
+            foreach (var sourceCookie in imported.Cookies)
+            {
+                try
+                {
+                    var cookie = cookieManager.CreateCookie(
+                        sourceCookie.Name, sourceCookie.Value, sourceCookie.Domain, sourceCookie.Path);
+                    cookie.IsSecure = sourceCookie.Secure;
+                    cookie.IsHttpOnly = sourceCookie.HttpOnly;
+                    cookie.Expires = sourceCookie.ExpiresUtc ?? DateTime.MinValue;
+                    cookie.SameSite = sourceCookie.SameSite switch
+                    {
+                        0 when sourceCookie.Secure => CoreWebView2CookieSameSiteKind.None,
+                        1 => CoreWebView2CookieSameSiteKind.Lax,
+                        2 => CoreWebView2CookieSameSiteKind.Strict,
+                        _ => CoreWebView2CookieSameSiteKind.Lax
+                    };
+                    cookieManager.AddOrUpdateCookie(cookie);
+                    importedCookies++;
+                }
+                catch
+                {
+                    failedCookies++;
+                }
+            }
+        }
+
+        SendHistoryState();
+        return $"Импорт завершён. История: {imported.History.Count:N0}; cookies: {importedCookies:N0}; пароли: {imported.Passwords.Count:N0}. " +
+               $"Защита App-Bound пропустила cookies: {imported.SkippedAppBoundCookies:N0}, пароли: {imported.SkippedAppBoundPasswords:N0}. " +
+               $"Не удалось расшифровать или добавить: cookies {imported.SkippedUndecryptableCookies + failedCookies:N0}, пароли {imported.SkippedUndecryptablePasswords:N0}. " +
+               "После импорта cookies обновите открытую страницу сайта, чтобы применить новую сессию.";
+    }
+
+    private async Task FillSavedCredentialAsync()
+    {
+        if (_activeTab?.View?.CoreWebView2 is not { } core ||
+            !Uri.TryCreate(core.Source, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            DialogWindow.Show(this, "Пароли для сайта", "Откройте сайт, для которого нужно заполнить сохранённые данные.", accept: "Понятно");
+            return;
+        }
+
+        var matches = _passwordVault.FindForHost(uri.Host);
+        if (matches.Count == 0)
+        {
+            DialogWindow.Show(this, "Пароли для сайта", $"Для {uri.Host} сохранённых учётных записей нет.", accept: "Понятно");
+            return;
+        }
+
+        var picker = new CredentialPickerWindow(matches) { Owner = this };
+        if (picker.ShowDialog() != true || picker.SelectedCredential is not { } credential)
+            return;
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            username = credential.Username,
+            password = credential.Password
+        });
+        var script = """
+            (() => {
+              const credential = __CREDENTIAL__;
+              const visible = element => !!(element && element.getClientRects().length);
+              const fields = [...document.querySelectorAll('input:not([disabled]):not([type="hidden"])')]
+                .filter(visible);
+              const password = fields.find(field => (field.type || '').toLowerCase() === 'password');
+              if (!password) return 'password-field-not-found';
+              const before = fields.filter(field =>
+                field !== password &&
+                ['text', 'email', 'tel'].includes((field.type || '').toLowerCase()) &&
+                !!(field.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING));
+              const username = before.find(field =>
+                /user|email|login|identifier/i.test([field.name, field.id, field.autocomplete].join(' '))) ||
+                before.at(-1);
+              const setValue = (field, value) => {
+                if (!field) return;
+                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+                if (setter) setter.call(field, value); else field.value = value;
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                field.dispatchEvent(new Event('change', { bubbles: true }));
+              };
+              if (username && !username.value) setValue(username, credential.username);
+              setValue(password, credential.password);
+              return 'filled';
+            })();
+            """.Replace("__CREDENTIAL__", payload, StringComparison.Ordinal);
+
+        try
+        {
+            var result = await core.ExecuteScriptAsync(script);
+            if (result.Contains("password-field-not-found", StringComparison.Ordinal))
+                DialogWindow.Show(this, "Пароли для сайта", "На странице не найдено поле пароля.", accept: "Понятно");
+        }
+        catch (Exception ex)
+        {
+            DialogWindow.Show(this, "Пароли для сайта", "Не удалось заполнить форму: " + ex.Message, accept: "Понятно");
+        }
+    }
+
+    private void OpenBrowserImport()
+    {
+        var dialog = new BrowserImportWindow(
+            BrowserDataImportService.DetectProfiles(),
+            ImportBrowserDataAsync)
+        {
+            Owner = this
+        };
+        dialog.ShowDialog();
     }
 
     // ---- Settings ----
@@ -729,6 +1011,17 @@ public partial class MainWindow : Window
                 break;
             case "extensions":
                 await OpenExtensionsAsync();
+                break;
+            case "importBrowserData":
+                // Show the modal import wizard after the WebView2 message callback has unwound.
+                await Dispatcher.Yield();
+                OpenBrowserImport();
+                break;
+            case "openDownloads":
+                await OpenDownloadsAsync();
+                break;
+            case "openHistory":
+                await OpenHistoryAsync();
                 break;
             case "hashFile":
                 await HashFileAsync(core);
@@ -1301,7 +1594,9 @@ public partial class MainWindow : Window
 
         AddItem(MenuUpdate, () => _ = InstallUpdateAsync());
         AddItem(MenuNewTab, () => _ = CreateTabAsync(InternalPages.StartUrl));
-        AddItem(MenuDownloads, OpenDownloads);
+        AddItem(MenuDownloads, () => _ = OpenDownloadsAsync());
+        AddItem(MenuHistory, () => _ = OpenHistoryAsync());
+        AddItem(MenuPasswords, () => _ = FillSavedCredentialAsync());
         AddItem(MenuAi, () => _ = _settings.AiEnabled ? OpenAiAsync(_settings.LastAiService) : OpenSettingsAsync("#ai"));
         AddItem(MenuExtensions, () => _ = OpenExtensionsAsync());
         AddItem(MenuThemes, () => _ = OpenSettingsAsync("#look"));
@@ -1380,6 +1675,14 @@ public partial class MainWindow : Window
             case (ModifierKeys.Control, Key.T):
                 e.Handled = true;
                 await CreateTabAsync(InternalPages.StartUrl);
+                break;
+            case (ModifierKeys.Control, Key.H):
+                e.Handled = true;
+                await OpenHistoryAsync();
+                break;
+            case (ModifierKeys.Control | ModifierKeys.Shift, Key.P):
+                e.Handled = true;
+                await FillSavedCredentialAsync();
                 break;
             case (ModifierKeys.Control, Key.W):
                 e.Handled = true;

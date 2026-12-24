@@ -26,6 +26,7 @@ internal sealed class BrowserDownloadItem : INotifyPropertyChanged
 
     public string FilePath { get; }
     public string FileName => Path.GetFileName(FilePath);
+    public string State => _state;
     public string SourceUri { get; }
     public DateTime StartedAt { get; }
     public string TypeLabel { get; }
@@ -127,7 +128,7 @@ internal sealed class BrowserDownloadItem : INotifyPropertyChanged
     {
         foreach (var name in new[]
         {
-            nameof(FileName), nameof(StatusText), nameof(DetailText), nameof(Progress),
+            nameof(FileName), nameof(State), nameof(StatusText), nameof(DetailText), nameof(Progress),
             nameof(IsIndeterminate), nameof(CanOpen), nameof(CanReveal), nameof(CanCancel), nameof(CanResume)
         })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));

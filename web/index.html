@@ -25,7 +25,7 @@
   </script>
   <style>
     main { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; padding:40px 24px 12vh; }
-    .brand-logo { display:block; width:min(360px,72vw); max-height:190px; height:auto; object-fit:contain; padding:14px 22px; border-radius:24px; background:#0b0c0e; filter:drop-shadow(0 18px 30px rgb(0 0 0 / .22)); user-select:none; }
+    .brand-logo { display:block; width:min(360px,72vw); max-height:190px; height:auto; object-fit:contain; padding:0; border:0; border-radius:0; background:transparent; filter:drop-shadow(0 12px 24px rgb(0 0 0 / .16)); user-select:none; }
     h1 { margin:20px 0 28px; font-size:clamp(56px,7vw,84px); font-weight:700; line-height:1; letter-spacing:-.055em; user-select:none; }
     .mode-switch { display:flex; align-items:center; gap:5px; margin:0 0 24px; padding:5px; border:1px solid var(--stroke); border-radius:28px; background:var(--surface); box-shadow:0 10px 28px -16px rgb(0 0 0 / .2); }
     .mode-switch button { min-width:116px; height:42px; padding:0 18px; border:0; border-radius:22px; color:var(--muted); background:transparent; font-size:15px; font-weight:600; transition:background .15s ease,color .15s ease,transform .15s ease; }
@@ -70,7 +70,7 @@
     .result-actions button:hover,.result-actions a:hover { background:color-mix(in srgb,var(--surface-strong) 86%,var(--text)); }
     @media (max-width:760px) {
       main { justify-content:flex-start; padding-top:36px; }
-      .brand-logo { width:min(310px,78vw); max-height:160px; padding:12px 18px; }
+      .brand-logo { width:min(310px,78vw); max-height:160px; padding:0; }
       .variants { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .studio-actions { align-items:stretch; flex-direction:column; }
       .primary-button { width:100%; }
@@ -419,37 +419,9 @@
       throw new Error('Изображение не удалось уменьшить до лимита 5 МБ.');
     }
 
-    async function getNextGeneratedNumber() {
-      return await new Promise((resolve, reject) => {
-        const callback = 'threeRadCounter_' + crypto.randomUUID().replace(/-/g, '');
-        const script = document.createElement('script');
-        const cleanup = () => {
-          clearTimeout(timer);
-          script.remove();
-          delete window[callback];
-        };
-        const timer = setTimeout(() => {
-          cleanup();
-          reject(new Error('Не удалось получить следующий номер изображения.'));
-        }, 15000);
-        window[callback] = result => {
-          cleanup();
-          const value = Number(result?.value);
-          if (!Number.isSafeInteger(value) || value < 1) {
-            reject(new Error('Счётчик вернул некорректный номер.'));
-            return;
-          }
-          resolve(value);
-        };
-        script.onerror = () => {
-          cleanup();
-          reject(new Error('Сервис нумерации временно недоступен.'));
-        };
-        script.async = true;
-        script.src = 'https://counterapi.com/api/zmlsaggg.github.io/view/3rad-generated-images?callback=' +
-          encodeURIComponent(callback) + '&_=' + Date.now();
-        document.head.append(script);
-      });
+    function createGeneratedId() {
+      const entropy = crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+      return Date.now().toString(36) + entropy;
     }
 
     async function uploadImageBlob(blob) {
@@ -470,6 +442,9 @@
           !/^https:\/\/img\.pixelvault\.dev\//i.test(image.url))
         throw new Error(result.error?.message || result.error?.code ||
           'PixelVault не смог принять изображение.');
+      // A successful API response is not enough: test the public CDN URL as an actual image.
+      // <img> loading does not require CORS, so this also detects DNS/CDN connection failures.
+      await waitForImage(image.url, 15000);
       const expiresIn = Number(image.expires_in || PIXELVAULT_RETENTION_SECONDS);
       return {
         id: image.id,
@@ -494,6 +469,7 @@
       const file = result.files?.[0];
       if (!response.ok || !result.success || !file?.id || !file?.expiryTime)
         throw new Error(result.error || 'Резервное хранилище не смогло сохранить изображение.');
+      await waitForImage('https://tempfile.org/' + encodeURIComponent(file.id) + '/preview', 15000);
       return { ...file, storage: 'tempfile' };
     }
 
@@ -511,6 +487,7 @@
       const file = result.file;
       if (!response.ok || !result.success || !file?.id || !file?.expiryTime)
         throw new Error(result.error || 'Не удалось сохранить изображение во временном хранилище.');
+      await waitForImage('https://tempfile.org/' + encodeURIComponent(file.id) + '/preview', 15000);
       return file;
     }
 
@@ -549,32 +526,18 @@
         }
       }
 
-      const makeShareUrl = number => {
-        const shareUrl = new URL('generated/' + (number || 'unlisted'), PUBLIC_SITE_BASE);
-        if (file.storage === 'pixelvault')
-          shareUrl.searchParams.set('u', file.url);
-        else
-          shareUrl.searchParams.set('f', file.id);
-        shareUrl.searchParams.set('e', String(file.expiryTime));
-        return shareUrl;
-      };
+      const id = createGeneratedId();
+      const shareUrl = new URL('generated/' + id, PUBLIC_SITE_BASE);
+      if (file.storage === 'pixelvault')
+        shareUrl.searchParams.set('u', file.url);
+      else
+        shareUrl.searchParams.set('f', file.id);
+      shareUrl.searchParams.set('e', String(file.expiryTime));
 
-      // Allocate a number only after the upload succeeded, avoiding most gaps in the sequence.
-      try {
-        const number = await getNextGeneratedNumber();
-        const shareUrl = makeShareUrl(number);
-        return {
-          number, url: shareUrl.href, fileUrl: file.url, expiryTime: file.expiryTime,
-          storage: file.storage, storageError
-        };
-      } catch (error) {
-        // Keep share actions on the 3rad domain even if the public counter is unavailable.
-        const fallbackUrl = makeShareUrl(null);
-        return {
-          number: null, url: fallbackUrl.href, fileUrl: file.url, expiryTime: file.expiryTime,
-          storage: file.storage, storageError, counterError: error.message
-        };
-      }
+      return {
+        id, url: shareUrl.href, fileUrl: file.url, expiryTime: file.expiryTime,
+        storage: file.storage, storageError
+      };
     }
 
     function updateShareAddress(url) {
@@ -659,21 +622,16 @@
           lastShareUrl = shared.url;
           updateShareAddress(shared.url);
           openImage.href = shared.url;
-          openImage.textContent = shared.number ? 'Открыть #' + shared.number : 'Открыть изображение';
+          openImage.textContent = 'Открыть изображение';
           openImage.hidden = false;
           copyImageLink.hidden = false;
           copyImageLink.disabled = false;
           const retention = shared.storage === 'pixelvault' ? '30 дней' : '48 часов';
           const storageLabel = shared.storage === 'pixelvault' ? 'PixelVault' : 'резервное хранилище';
-          if (shared.number) {
-            imageStatus.textContent = 'Готово · изображение #' + shared.number + ' сохранено на ' + retention;
-            shareNote.textContent = 'Ссылка на домене 3rad · ' + storageLabel + ' · срок хранения ' + retention + '.';
-          } else {
-            imageStatus.textContent = 'Изображение сохранено на ' + retention + ', но счётчик номеров временно недоступен.';
-            shareNote.textContent = 'Ссылка остаётся на домене 3rad, но номер пока не присвоен. ' + (shared.counterError || '');
-          }
+          imageStatus.textContent = 'Готово · ссылка создана · изображение сохранено на ' + retention;
+          shareNote.textContent = 'Ссылка на домене 3rad · ' + storageLabel + ' · срок хранения ' + retention + '.';
           if (shared.storageError)
-            shareNote.textContent += ' Основной хост недоступен: использовано резервное хранилище.';
+            shareNote.textContent += ' PixelVault не отдал публичный файл, поэтому использовано резервное хранилище.';
         } catch (shareError) {
           imageStatus.textContent = 'Изображение создано, но ссылка не сохранена: ' +
             (shareError?.message || 'временное хранилище недоступно.');

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Загрузки · 3rad</title>
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="stylesheet" href="base.css">
+  <!--3rad:host-->
+  <style>
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--text); background:var(--page); font:14px/1.5 "Segoe UI",system-ui,sans-serif; }
+    main { width:min(1120px,100%); margin:0 auto; padding:42px clamp(18px,4vw,48px) 80px; }
+    header { display:flex; align-items:flex-start; justify-content:space-between; gap:20px; margin-bottom:30px; }
+    h1 { margin:0; font-size:clamp(30px,4vw,42px); line-height:1.1; letter-spacing:-.045em; }
+    .subtitle { margin:8px 0 0; color:var(--muted); font-size:14px; }
+    button { font:inherit; cursor:pointer; }
+    .button { display:inline-flex; align-items:center; justify-content:center; min-height:42px; padding:0 16px; border:1px solid var(--stroke); border-radius:22px; color:var(--text); background:var(--surface); font-weight:600; }
+    .button:hover { background:var(--surface-strong); }
+    .button.primary { color:var(--on-action); border-color:var(--action); background:var(--action); }
+    .tools { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; margin-bottom:18px; }
+    #search { width:100%; min-width:0; height:48px; padding:0 17px; border:1px solid var(--stroke); border-radius:24px; color:var(--text); background:var(--surface); font:inherit; outline:0; }
+    #search:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+    .filters { display:flex; flex-wrap:wrap; gap:7px; margin:0 0 20px; }
+    .filter { min-height:36px; padding:0 14px; border:1px solid var(--stroke); border-radius:18px; color:var(--muted); background:transparent; font-weight:600; }
+    .filter[aria-pressed=true] { color:var(--on-action); border-color:var(--action); background:var(--action); }
+    #count { margin-left:auto; align-self:center; color:var(--muted); font-size:12px; }
+    #list { display:grid; gap:12px; }
+    .item { display:grid; grid-template-columns:58px minmax(0,1fr) auto; align-items:center; gap:16px; padding:18px; border:1px solid var(--stroke); border-radius:20px; background:var(--surface); box-shadow:0 12px 32px -28px #0008; }
+    .icon { display:grid; place-items:center; width:52px; height:52px; border:1px solid var(--stroke); border-radius:16px; color:var(--accent); background:var(--surface-strong); font-size:11px; font-weight:800; letter-spacing:.03em; overflow:hidden; }
+    .content { min-width:0; }
+    .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; font-weight:650; }
+    .meta,.source,.detail { margin-top:4px; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+    .source { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .progress-track { height:5px; margin-top:11px; border-radius:6px; background:var(--surface-strong); overflow:hidden; }
+    .progress { height:100%; width:0; background:var(--accent); transition:width .15s ease; }
+    .progress.indeterminate { width:32%; animation:travel 1.2s ease-in-out infinite alternate; }
+    @keyframes travel { from { transform:translateX(0) } to { transform:translateX(210%) } }
+    .actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:7px; }
+    .actions .button { min-height:36px; padding:0 12px; font-size:12px; }
+    .empty { padding:70px 20px; border:1px dashed var(--stroke); border-radius:22px; color:var(--muted); text-align:center; }
+    .empty b { display:block; margin-bottom:6px; color:var(--text); font-size:17px; }
+    footer { display:flex; justify-content:space-between; gap:16px; margin-top:24px; color:var(--muted); font-size:12px; }
+    [hidden] { display:none !important; }
+    @media(max-width:720px) {
+      main { padding-top:26px; }
+      header { flex-direction:column; }
+      .tools { grid-template-columns:1fr; }
+      .item { grid-template-columns:46px minmax(0,1fr); gap:12px; padding:14px; }
+      .icon { width:44px; height:44px; border-radius:13px; }
+      .actions { grid-column:1/-1; justify-content:flex-start; }
+      footer { flex-direction:column; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div><h1>Загрузки</h1><p class="subtitle">Все файлы, загруженные через 3rad. Файлы остаются в стандартной папке Windows.</p></div>
+      <button class="button" id="open-folder">Открыть папку</button>
+    </header>
+    <div class="tools">
+      <input id="search" type="search" placeholder="Поиск по имени файла или адресу" autocomplete="off">
+      <button class="button" id="clear-history">Очистить список</button>
+    </div>
+    <div class="filters" role="group" aria-label="Фильтр загрузок">
+      <button class="filter" data-filter="all" aria-pressed="true">Все</button>
+      <button class="filter" data-filter="InProgress" aria-pressed="false">Загружаются</button>
+      <button class="filter" data-filter="Completed" aria-pressed="false">Завершённые</button>
+      <button class="filter" data-filter="Interrupted" aria-pressed="false">Прерванные</button>
+      <span id="count"></span>
+    </div>
+    <section id="list" aria-live="polite"></section>
+    <div class="empty" id="empty" hidden><b>Загрузок пока нет</b>Когда сайт загрузит файл, он появится здесь.</div>
+    <footer><span>История хранит только загрузки из 3rad.</span><span>Очистка списка не удаляет файлы с диска.</span></footer>
+  </main>
+  <script>
+    const host = window.chrome?.webview;
+    const post = message => host?.postMessage(message);
+    const list = document.getElementById('list');
+    const empty = document.getElementById('empty');
+    const search = document.getElementById('search');
+    const count = document.getElementById('count');
+    let items = [];
+    let filter = 'all';
+
+    function button(label, type, index, enabled) {
+      const item = document.createElement('button');
+      item.className = 'button';
+      item.type = 'button';
+      item.textContent = label;
+      item.disabled = !enabled;
+      item.addEventListener('click', () => post({ type, index }));
+      return item;
+    }
+
+    function render() {
+      const query = search.value.trim().toLocaleLowerCase();
+      const filtered = items.map((item, index) => ({...item, index}))
+        .filter(item => filter === 'all' || item.state === filter)
+        .filter(item => !query || (item.fileName + ' ' + item.sourceUri).toLocaleLowerCase().includes(query));
+      list.replaceChildren(...filtered.map(item => {
+        const card = document.createElement('article');
+        card.className = 'item';
+        const icon = Object.assign(document.createElement('div'), {className:'icon', textContent:item.typeLabel || 'FILE'});
+        const content = document.createElement('div'); content.className = 'content';
+        const name = Object.assign(document.createElement('div'), {className:'name', textContent:item.fileName});
+        const meta = Object.assign(document.createElement('div'), {className:'meta', textContent:item.statusText + ' · ' + item.startedAt});
+        const source = Object.assign(document.createElement('div'), {className:'source', textContent:item.sourceUri});
+        const track = document.createElement('div'); track.className = 'progress-track';
+        const progress = document.createElement('div'); progress.className = 'progress' + (item.indeterminate ? ' indeterminate':'');
+        progress.style.width = item.indeterminate ? '32%' : Math.max(0,Math.min(100,item.progress)) + '%';
+        track.append(progress);
+        const detail = Object.assign(document.createElement('div'), {className:'detail', textContent:item.detailText});
+        content.append(name,meta,source,track,detail);
+        const actions = document.createElement('div'); actions.className='actions';
+        actions.append(button('Открыть','open',item.index,item.canOpen),button('Показать','reveal',item.index,item.canReveal));
+        if(item.canCancel) actions.append(button('Отменить','cancel',item.index,true));
+        if(item.canResume) actions.append(button('Продолжить','resume',item.index,true));
+        card.append(icon,content,actions);
+        return card;
+      }));
+      empty.hidden = filtered.length !== 0;
+      count.textContent = filtered.length + ' из ' + items.length;
+    }
+
+    search.addEventListener('input',render);
+    document.querySelectorAll('[data-filter]').forEach(button => button.addEventListener('click',()=>{
+      filter=button.dataset.filter;
+      document.querySelectorAll('[data-filter]').forEach(x=>x.setAttribute('aria-pressed',String(x===button)));
+      render();
+    }));
+    document.getElementById('open-folder').addEventListener('click',()=>post({type:'openFolder'}));
+    document.getElementById('clear-history').addEventListener('click',()=>{
+      if(confirm('Очистить список загрузок? Файлы останутся на диске.')) post({type:'clear'});
+    });
+    host?.addEventListener('message',({data})=>{
+      if(data?.type!=='state')return;
+      items=data.items||[];
+      render();
+    });
+    post({type:'ready'});
+  </script>
+</body>
+</html>
