@@ -1360,7 +1360,27 @@ public partial class MainWindow : Window
             await Task.Run(() => _historyStore.Import(imported.History));
 
         if (imported.Passwords.Count > 0)
-            _passwordVault.Import(imported.Passwords);
+        {
+            if (!await EnsurePasswordVaultUnlockedAsync("Подтвердите импорт паролей в 3rad"))
+                throw new OperationCanceledException("Импорт паролей отменён.");
+            try
+            {
+                _passwordVault.Import(imported.Passwords);
+            }
+            finally
+            {
+                _passwordVault.Lock();
+            }
+        }
+
+        var importedExtensions = 0;
+        if (imported.Extensions.Count > 0)
+        {
+            if (_activeTab?.View?.CoreWebView2 is { } extensionCore)
+                importedExtensions = await _extensions.ImportUnpackedAsync(extensionCore.Profile, imported.Extensions);
+            else
+                throw new InvalidOperationException("Сначала откройте обычную вкладку, чтобы добавить расширения в профиль.");
+        }
 
         var cookieManager = _activeTab?.View?.CoreWebView2.CookieManager;
         var importedCookies = 0;
@@ -1396,7 +1416,7 @@ public partial class MainWindow : Window
         }
 
         await SendHistoryStateAsync();
-        return $"Импорт завершён. История: {imported.History.Count:N0}; cookies: {importedCookies:N0}; пароли: {imported.Passwords.Count:N0}. " +
+        return $"Импорт завершён. История: {imported.History.Count:N0}; cookies: {importedCookies:N0}; пароли: {imported.Passwords.Count:N0}; расширения: {importedExtensions:N0}. " +
                $"Защита App-Bound пропустила cookies: {imported.SkippedAppBoundCookies:N0}, пароли: {imported.SkippedAppBoundPasswords:N0}. " +
                $"Не удалось расшифровать или добавить: cookies {imported.SkippedUndecryptableCookies + failedCookies:N0}, пароли {imported.SkippedUndecryptablePasswords:N0}. " +
                "После импорта cookies обновите открытую страницу сайта, чтобы применить новую сессию.";
