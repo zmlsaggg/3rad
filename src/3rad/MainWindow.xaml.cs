@@ -1472,7 +1472,7 @@ public partial class MainWindow : Window
     });
 
     private static List<string> ParseTrustedSites(string? text) =>
-        (text ?? "").Split(['\\r', '\\n', ',', ';'], StringSplitOptions.RemoveEmptyEntries)
+        (text ?? "").Split(new[] { '\r', '\n', ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
             .Select(value => value.Trim().TrimStart('.').ToLowerInvariant())
             .Where(value => value.Length > 0 && value.Length <= 253 &&
                 value.All(character => char.IsLetterOrDigit(character) || character is '.' or '-' or '*') &&

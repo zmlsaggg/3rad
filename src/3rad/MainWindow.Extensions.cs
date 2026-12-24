@@ -286,8 +286,6 @@ public partial class MainWindow
         status = _extensionStatus,
         checking = _extensionCheckBusy
     }, JsonSerializerOptions.Web);
-}
-
 
     private void RefreshPinnedExtensions()
     {
