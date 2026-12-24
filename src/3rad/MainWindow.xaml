@@ -6,7 +6,8 @@
         Width="1400" Height="900" MinWidth="900" MinHeight="600"
         WindowStyle="None" ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource WindowFallbackBackground}"
-        FontFamily="Segoe UI" Foreground="{DynamicResource AppForeground}">
+        FontFamily="Segoe UI" Foreground="{DynamicResource AppForeground}"
+        UseLayoutRounding="True">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="43" ResizeBorderThickness="6"
                             GlassFrameThickness="0" UseAeroCaptionButtons="False" />
@@ -83,9 +84,28 @@
                 <DockPanel LastChildFill="True">
                     <TextBlock Text="⌕" FontSize="20" Foreground="{DynamicResource MutedForeground}"
                                VerticalAlignment="Center" Margin="12,0,5,0" />
-                    <TextBox x:Name="AddressBox" BorderThickness="0" Background="Transparent"
-                             VerticalContentAlignment="Center" FontSize="14" Padding="2,0,10,0"
-                             ToolTip="Введите адрес или поисковый запрос" />
+                    <Grid>
+                        <TextBlock Text="Введите запрос или адрес" FontSize="14"
+                                   Foreground="{DynamicResource MutedForeground}"
+                                   VerticalAlignment="Center" Margin="4,0,10,0"
+                                   IsHitTestVisible="False">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=AddressBox}" Value="">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBox x:Name="AddressBox" BorderThickness="0" Background="Transparent"
+                                 Foreground="{DynamicResource AppForeground}"
+                                 CaretBrush="{DynamicResource AppForeground}"
+                                 VerticalContentAlignment="Center" FontSize="14" Padding="2,0,10,0"
+                                 ToolTip="Введите адрес или поисковый запрос" />
+                    </Grid>
                 </DockPanel>
             </Border>
 

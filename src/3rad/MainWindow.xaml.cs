@@ -28,20 +28,14 @@ public partial class MainWindow : Window
           <style>
             :root {
               color-scheme: __COLOR_SCHEME__;
-              --page: __PAGE__;
-              --glow: __GLOW__;
-              --surface: __SURFACE__;
-              --surface-strong: __SURFACE_STRONG__;
-              --text: __TEXT__;
-              --muted: __MUTED__;
-              --stroke: __STROKE__;
-              --accent: __ACCENT__;
-              --accent-soft: __ACCENT_SOFT__;
+              __THEME_VARIABLES__
               --shadow: 0 18px 54px rgba(27, 38, 51, .10);
             }
             * { box-sizing: border-box; }
             html, body { min-height: 100%; margin: 0; }
             body {
+              display: flex;
+              flex-direction: column;
               min-height: 100vh;
               color: var(--text);
               font-family: "Segoe UI", Arial, sans-serif;
@@ -52,18 +46,17 @@ public partial class MainWindow : Window
             }
             button, input { font: inherit; }
             button { cursor: pointer; }
-            .shell {
-              width: min(1120px, calc(100vw - 56px));
-              min-height: 100vh;
-              margin: 0 auto;
-              padding: 28px 0 34px;
-            }
             .topbar {
-              height: 48px;
               display: flex;
               align-items: center;
               justify-content: space-between;
-              margin-bottom: 5vh;
+              gap: 16px;
+              padding: 12px clamp(32px, 3vw, 48px);
+            }
+            .shell {
+              width: min(1120px, calc(100% - 64px));
+              margin: 0 auto;
+              padding: 28px 0 34px;
             }
             .identity {
               display: inline-flex;
@@ -79,7 +72,6 @@ public partial class MainWindow : Window
               width: 34px;
               height: 34px;
               object-fit: contain;
-              border-radius: 11px;
             }
             .identity .wordmark { line-height: 1; }
             .identity .search-tag {
@@ -88,18 +80,18 @@ public partial class MainWindow : Window
               border: 1px solid var(--stroke);
               border-radius: 8px;
               color: var(--muted);
-              font-size: 9px;
+              font-size: 11px;
               font-weight: 700;
-              letter-spacing: 1.1px;
+              letter-spacing: 1px;
             }
             .top-actions {
               display: flex;
               align-items: center;
-              gap: 10px;
+              gap: 16px;
             }
             .privacy-note {
               color: var(--muted);
-              font-size: 11px;
+              font-size: 13px;
             }
             .web-button {
               display: inline-flex;
@@ -112,6 +104,7 @@ public partial class MainWindow : Window
               border-radius: 12px;
               color: var(--text);
               background: var(--surface);
+              font-size: 14px;
               transition: background .16s ease, transform .16s ease, border-color .16s ease;
               backdrop-filter: blur(16px);
             }
@@ -123,7 +116,7 @@ public partial class MainWindow : Window
             .hero {
               width: min(740px, 100%);
               margin: 0 auto;
-              padding: 2vh 0 8vh;
+              padding: 5vh 0 8vh;
               text-align: center;
               transition: padding .2s ease;
             }
@@ -148,7 +141,7 @@ public partial class MainWindow : Window
             .tagline {
               margin: 13px 0 29px;
               color: var(--muted);
-              font-size: 14px;
+              font-size: 16px;
             }
             .search-form {
               height: 66px;
@@ -182,25 +175,31 @@ public partial class MainWindow : Window
               background: transparent;
               font-size: 16px;
             }
-            .search-input::placeholder { color: var(--muted); opacity: .9; }
+            .search-input::placeholder { color: var(--muted); opacity: 1; }
             .submit-button {
               width: 50px;
               height: 50px;
               flex: 0 0 auto;
               border: 0;
               border-radius: 16px;
-              color: white;
-              background: var(--accent);
+              color: var(--on-action);
+              background: var(--action);
               font-size: 22px;
-              box-shadow: 0 6px 16px var(--accent-soft);
-              transition: filter .14s ease, transform .14s ease;
+              transition: background .14s ease, transform .14s ease;
             }
-            .submit-button:hover { filter: brightness(1.08); transform: translateY(-1px); }
+            .submit-button:hover {
+              background: color-mix(in srgb, var(--action) 84%, var(--on-action));
+              transform: translateY(-1px);
+            }
+            .submit-button:focus-visible, .web-button:focus-visible {
+              outline: 2px solid var(--accent);
+              outline-offset: 2px;
+            }
             .submit-button:active { transform: scale(.97); }
             .hero-hint {
-              margin-top: 17px;
+              margin-top: 18px;
               color: var(--muted);
-              font-size: 12px;
+              font-size: 14px;
             }
             .hero-hint strong { color: var(--text); font-weight: 600; }
             .results {
@@ -226,7 +225,7 @@ public partial class MainWindow : Window
               border-radius: 15px;
               box-shadow: none;
             }
-            .result-search .search-input { font-size: 13px; }
+            .result-search .search-input { font-size: 14px; }
             .result-search .submit-button {
               width: 36px;
               height: 36px;
@@ -243,7 +242,7 @@ public partial class MainWindow : Window
             .results-head p {
               margin: 7px 0 0;
               color: var(--muted);
-              font-size: 12px;
+              font-size: 13px;
             }
             .result-columns {
               display: grid;
@@ -259,7 +258,7 @@ public partial class MainWindow : Window
               gap: 8px;
               margin: 0 0 12px;
               color: var(--muted);
-              font-size: 11px;
+              font-size: 12px;
               font-weight: 750;
               letter-spacing: .75px;
               text-transform: uppercase;
@@ -296,7 +295,7 @@ public partial class MainWindow : Window
             .source-line {
               margin-top: 13px;
               color: var(--muted);
-              font-size: 11px;
+              font-size: 13px;
             }
             .source-line a {
               color: var(--accent);
@@ -316,7 +315,7 @@ public partial class MainWindow : Window
             .result-source {
               margin: 0 0 5px;
               color: var(--muted);
-              font-size: 10px;
+              font-size: 12px;
               font-weight: 650;
               letter-spacing: .3px;
             }
@@ -330,12 +329,12 @@ public partial class MainWindow : Window
             .result-snippet {
               margin: 6px 0 0;
               color: var(--muted);
-              font-size: 12px;
+              font-size: 13px;
               line-height: 1.55;
             }
             .empty-card {
               color: var(--muted);
-              font-size: 13px;
+              font-size: 14px;
               line-height: 1.6;
             }
             .result-footer {
@@ -346,7 +345,7 @@ public partial class MainWindow : Window
               padding: 16px 0 0;
               border-top: 1px solid var(--stroke);
               color: var(--muted);
-              font-size: 10px;
+              font-size: 12px;
             }
             .result-footer a { color: var(--muted); text-decoration: none; }
             .result-footer a:hover { color: var(--accent); text-decoration: underline; }
@@ -359,7 +358,7 @@ public partial class MainWindow : Window
               border-radius: 15px;
               color: var(--muted);
               background: var(--surface);
-              font-size: 13px;
+              font-size: 14px;
             }
             .spinner {
               width: 15px;
@@ -371,13 +370,13 @@ public partial class MainWindow : Window
             }
             @keyframes spin { to { transform: rotate(360deg); } }
             @media (max-width: 720px) {
-              .shell { width: calc(100vw - 32px); padding-top: 17px; }
-              .topbar { margin-bottom: 7vh; }
+              .shell { width: calc(100% - 32px); }
+              .topbar { padding: 10px 16px; }
               .privacy-note { display: none; }
               .result-columns { grid-template-columns: 1fr; gap: 0; }
               .results-head { align-items: flex-start; }
               .results-head h2 { font-size: 18px; }
-              .web-button { min-height: 35px; padding: 0 10px; font-size: 11px; }
+              .web-button { min-height: 35px; padding: 0 10px; font-size: 13px; }
               .hero-mark img { width: 70px; height: 70px; }
             }
             @media (prefers-reduced-motion: reduce) {
@@ -386,22 +385,22 @@ public partial class MainWindow : Window
           </style>
         </head>
         <body>
-          <div class="shell">
-            <header class="topbar">
-              <div class="identity">
-                <img src="__LOGO_DATA_URI__" alt="" onerror="this.style.display='none'">
-                <span class="wordmark">3rad</span>
-                <span class="search-tag">SEARCH</span>
-              </div>
-              <div class="top-actions">
-                <span class="privacy-note">Поиск выполняется с вашего устройства</span>
-                <button class="web-button" id="web-search-top" type="button">Весь интернет <span>↗</span></button>
-              </div>
-            </header>
+          <header class="topbar">
+            <div class="identity">
+              <img src="__LOGO_DATA_URI__" alt="" onerror="this.style.display='none'">
+              <span class="wordmark">3rad</span>
+              <span class="search-tag">SEARCH</span>
+            </div>
+            <div class="top-actions">
+              <span class="privacy-note">Поиск выполняется с вашего устройства</span>
+              <button class="web-button" id="web-search-top" type="button">Весь интернет <span>↗</span></button>
+            </div>
+          </header>
 
+          <main class="shell">
             <section class="hero" id="hero">
               <div class="hero-mark">
-                <img src="__LOGO_DATA_URI__" alt="3rad" onerror="this.style.display='none'">
+                <img src="__LOGO_DATA_URI__" alt="" onerror="this.style.display='none'">
               </div>
               <h1>3rad</h1>
               <p class="tagline">Поиск без лишнего. В вашем браузере.</p>
@@ -433,7 +432,7 @@ public partial class MainWindow : Window
               </div>
               <footer class="result-footer" id="result-footer"></footer>
             </section>
-          </div>
+          </main>
 
           <script>
             (() => {
@@ -480,6 +479,12 @@ public partial class MainWindow : Window
                 loading.append(spinner, label);
                 primary.append(loading);
                 send('search', query);
+              }
+
+              function applyTheme(theme) {
+                const root = document.documentElement;
+                root.style.colorScheme = theme.colorScheme;
+                Object.entries(theme.variables).forEach(([name, value]) => root.style.setProperty(name, value));
               }
 
               function openWebSearch() {
@@ -633,12 +638,16 @@ public partial class MainWindow : Window
               document.getElementById('web-search-results').addEventListener('click', openWebSearch);
 
               if (host) {
-                host.addEventListener('message', event => renderResponse(event.data));
+                host.addEventListener('message', event => {
+                  if (event.data && event.data.type === 'theme') applyTheme(event.data);
+                  else renderResponse(event.data);
+                });
               }
 
               if (initialQuery) {
                 requestSearch(initialQuery);
               } else {
+                send('home', '');
                 input.focus();
               }
             })();
@@ -928,7 +937,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (IsBlankDocument(args.Uri))
+            if (IsStartPageNavigation(args.Uri))
             {
                 tab.Url = NewTabUrl;
                 if (_activeTab == tab)
@@ -947,6 +956,9 @@ public partial class MainWindow : Window
 
         core.NavigationCompleted += (_, args) =>
         {
+            // Reload and Back/Forward replay the HTML built for an earlier theme.
+            SendPageTheme(tab);
+
             if (_activeTab != tab)
                 return;
 
@@ -1040,20 +1052,29 @@ public partial class MainWindow : Window
 
     private string BuildNewTabHtml(string initialQuery = "")
     {
-        var dark = ThemeService.IsDark(_settings.ThemeId);
+        var palette = PagePalette.FromTheme(ThemeCatalog.Get(_settings.ThemeId));
         return NewTabHtml
             .Replace("__LOGO_DATA_URI__", GetBrandLogoDataUri())
             .Replace("__INITIAL_QUERY__", JsonSerializer.Serialize(initialQuery))
-            .Replace("__COLOR_SCHEME__", dark ? "dark" : "light")
-            .Replace("__PAGE__", dark ? "#171b21" : "#eef1f5")
-            .Replace("__GLOW__", dark ? "#29313c" : "#ffffff")
-            .Replace("__SURFACE__", dark ? "rgba(36, 43, 53, .88)" : "rgba(255, 255, 255, .86)")
-            .Replace("__SURFACE_STRONG__", dark ? "rgba(47, 56, 68, .96)" : "rgba(255, 255, 255, .96)")
-            .Replace("__TEXT__", dark ? "#edf1f6" : "#303844")
-            .Replace("__MUTED__", dark ? "#a2adba" : "#778392")
-            .Replace("__STROKE__", dark ? "rgba(255,255,255,.12)" : "rgba(42, 57, 75, .12)")
-            .Replace("__ACCENT__", dark ? "#7893ae" : "#7189a3")
-            .Replace("__ACCENT_SOFT__", dark ? "rgba(120,147,174,.22)" : "rgba(113,137,163,.16)");
+            .Replace("__COLOR_SCHEME__", palette.ColorScheme)
+            .Replace("__THEME_VARIABLES__", palette.ToCss());
+    }
+
+    // Restyles an open start page in place, keeping the typed query and loaded results.
+    private void SendPageTheme(BrowserTab tab)
+    {
+        if (tab.Url != NewTabUrl ||
+            tab.View?.CoreWebView2 is not { } core ||
+            !IsBlankDocument(core.Source))
+            return;
+
+        var palette = PagePalette.FromTheme(ThemeCatalog.Get(_settings.ThemeId));
+        core.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        {
+            type = "theme",
+            colorScheme = palette.ColorScheme,
+            variables = palette.Variables
+        }));
     }
 
     private string GetBrandLogoDataUri()
@@ -1084,6 +1105,12 @@ public partial class MainWindow : Window
     private static bool IsBlankDocument(string? source) =>
         string.IsNullOrWhiteSpace(source) ||
         source.Equals("about:blank", StringComparison.OrdinalIgnoreCase);
+
+    // For NavigateToString content WebView2 reports a data: URI in NavigationStarting (also on
+    // reload and history navigation), while CoreWebView2.Source stays about:blank.
+    private static bool IsStartPageNavigation(string? uri) =>
+        IsBlankDocument(uri) ||
+        uri!.StartsWith("data:text/html;", StringComparison.OrdinalIgnoreCase);
 
     private static string GetAddressText(BrowserTab? tab) =>
         tab is null
@@ -1119,6 +1146,12 @@ public partial class MainWindow : Window
             var query = root.TryGetProperty("query", out var queryNode)
                 ? queryNode.GetString()?.Trim()
                 : null;
+
+            if (type == "home")
+            {
+                ResetToStartPage(tab);
+                return;
+            }
 
             if (string.IsNullOrWhiteSpace(query) || query.Length > 256)
                 return;
@@ -1185,6 +1218,25 @@ public partial class MainWindow : Window
         catch (JsonException)
         {
             // Ignore malformed page messages; web content is not trusted.
+        }
+    }
+
+    // The start page opened without a query, e.g. via Back or Reload after a search.
+    private void ResetToStartPage(BrowserTab tab)
+    {
+        if (tab.CurrentSearchQuery is null)
+            return;
+
+        tab.SearchCancellation?.Cancel();
+        tab.SearchRequestId = null;
+        tab.CurrentSearchQuery = null;
+        tab.Title = "Новая вкладка";
+        UpdateHeader(tab);
+
+        if (_activeTab == tab)
+        {
+            AddressBox.Text = GetAddressText(tab);
+            Title = "3rad — " + tab.Title;
         }
     }
 
@@ -1362,6 +1414,9 @@ public partial class MainWindow : Window
         ApplyWindowBackdrop();
         UpdateSelectedTabHeaders();
         UpdateProtectionButton();
+
+        foreach (var tab in _tabs)
+            SendPageTheme(tab);
     }
 
     private void OpenThemeStore()

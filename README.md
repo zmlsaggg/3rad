@@ -49,7 +49,7 @@ The native shell uses a compact custom title bar with tabs and window controls i
 
 ## Start page and 3rad Search
 
-New tabs open a locally rendered 3rad page using the browser's bundled logo. Search queries from this page or the address bar are handled in the native C# layer with asynchronous HTTP requests directly from the user's device; there is no 3rad search server, API key, or separate search process.
+New tabs open a locally rendered 3rad page using the browser's bundled logo. The page takes its colors from the active browser theme, light or dark, and restyles open tabs in place when the theme changes; small text and links are adjusted to at least 4.5:1 contrast. Search queries from this page or the address bar are handled in the native C# layer with asynchronous HTTP requests directly from the user's device; there is no 3rad search server, API key, or separate search process.
 
 The in-page results combine DuckDuckGo Instant Answers (when available) and Russian Wikipedia article matches. The full web index is not exposed by the free DuckDuckGo Instant Answer API, so the **Весь интернет** button opens the selected full-search provider (DuckDuckGo or Brave Search) instead of pretending that the limited instant-answer response is a complete web SERP. The interface displays source attribution and links for returned material.
 
