@@ -15,6 +15,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shell;
 using System.Windows.Threading;
+using Velopack;
 
 namespace ThreeRad;
 
@@ -26,7 +27,7 @@ public partial class MainWindow : Window
     private readonly UpdateService _updateService = new();
     private readonly ImageGenerationService _imageGeneration = new();
     private readonly Dictionary<string, (CoreWebView2 Core, CancellationTokenSource Source)> _imageRequests = new();
-    private UpdateManifest? _availableUpdate;
+    private UpdateInfo? _availableUpdate;
     private string _updateStatus = "Обновления проверяются автоматически";
     private bool _updateBusy;
 
@@ -44,6 +45,7 @@ public partial class MainWindow : Window
     private bool _pageAskedToClose;
     private bool _closeConfirmed;
     private bool _extensionsStarted;
+    private string? _pendingStartupNavigation;
 
     private string SettingsPath => Path.Combine(_dataRoot, "settings.json");
     private string ProfilePath => Path.Combine(_dataRoot, "Profile");
@@ -136,8 +138,10 @@ public partial class MainWindow : Window
                 userDataFolder: ProfilePath,
                 options: options);
 
-            await CreateTabAsync(InternalPages.StartUrl);
-            _ = CheckForUpdatesAsync(force: false);
+            var initialUrl = _pendingStartupNavigation ?? InternalPages.StartUrl;
+            _pendingStartupNavigation = null;
+            await CreateTabAsync(initialUrl);
+            _ = CheckForUpdatesAsync(force: true);
             _updateCheckTimer.Start();
         }
         catch (Exception ex)
@@ -249,7 +253,13 @@ public partial class MainWindow : Window
                 return;
 
             ConfigureWebView(tab, view.CoreWebView2);
-            if (tab.AttachToOpener is { } attach)
+            if (tab.PendingNavigation is { } pendingNavigation)
+            {
+                tab.PendingNavigation = null;
+                tab.Url = pendingNavigation;
+                view.CoreWebView2.Navigate(pendingNavigation);
+            }
+            else if (tab.AttachToOpener is { } attach)
             {
                 tab.AttachToOpener = null;
                 attach(view.CoreWebView2);
@@ -488,12 +498,36 @@ public partial class MainWindow : Window
 
         e.Handled = true;
         var value = AddressBox.Text.Trim();
-        if (value.Length == 0 || _activeTab?.View is not { CoreWebView2: { } core } view)
+        if (value.Length == 0)
             return;
 
-        _activeTab.AddressOverride = null;
-        core.Navigate(ResolveAddress(value));
-        view.Focus();
+        var destination = ResolveAddress(value);
+        if (_activeTab is not { } tab)
+        {
+            // The window can receive input while WebView2 is still being initialized.
+            _pendingStartupNavigation = destination;
+            return;
+        }
+
+        NavigateTab(tab, destination);
+    }
+
+    private void NavigateTab(BrowserTab tab, string destination)
+    {
+        tab.AddressOverride = null;
+        tab.Url = destination;
+
+        if (tab.View?.CoreWebView2 is { } core)
+        {
+            tab.PendingNavigation = null;
+            core.Navigate(destination);
+            tab.View.Focus();
+        }
+        else
+        {
+            // WebView2 initialization is asynchronous; use the last address entered by the user.
+            tab.PendingNavigation = destination;
+        }
     }
 
     private string ResolveAddress(string value)
@@ -503,19 +537,32 @@ public partial class MainWindow : Window
 
         if (Uri.TryCreate(value, UriKind.Absolute, out var absolute) &&
             (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps))
-            return absolute.AbsoluteUri;
+            return _settings.HttpsOnlyEnabled && absolute.Scheme == Uri.UriSchemeHttp
+                ? GetSecureUrl(absolute.AbsoluteUri) ?? absolute.AbsoluteUri
+                : absolute.AbsoluteUri;
 
-        if (!value.Contains(' ') && value.Contains('.') &&
-            Uri.TryCreate("https://" + value, UriKind.Absolute, out var probableUrl))
+        // A hostname with a path or port is still an address, not a search query.
+        var looksLikeAddress = !value.Any(char.IsWhiteSpace) &&
+            (value.Contains('.') || value.Contains(':') ||
+             value.StartsWith("localhost", StringComparison.OrdinalIgnoreCase));
+        if (looksLikeAddress &&
+            Uri.TryCreate("https://" + value, UriKind.Absolute, out var probableUrl) &&
+            Uri.CheckHostName(probableUrl.Host) != UriHostNameType.Unknown)
             return probableUrl.AbsoluteUri;
 
         return SearchEngines.BuildUrl(_settings.SearchEngine, Theme, value);
     }
 
-    private static string? GetSecureUrl(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttp
-            ? new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri.AbsoluteUri
-            : null;
+    private static string? GetSecureUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp)
+            return null;
+
+        var builder = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps };
+        if (uri.IsDefaultPort)
+            builder.Port = -1;
+        return builder.Uri.AbsoluteUri;
+    }
 
     private static void NavigateBack(CoreWebView2? core)
     {
@@ -922,7 +969,7 @@ public partial class MainWindow : Window
             installed = _extensions.Installed.Count,
             enabled = _extensions.Installed.Count(extension => extension.Enabled)
         },
-        update = new { version = _availableUpdate?.Version, busy = _updateBusy, status = _updateStatus },
+        update = new { version = _availableUpdate?.TargetFullRelease.Version.ToString(), busy = _updateBusy, status = _updateStatus },
         settings = new
         {
             searchEngine = _settings.SearchEngine,
@@ -1129,40 +1176,29 @@ public partial class MainWindow : Window
         SendSettingsState();
     }
 
-    private void SetAvailableUpdate(UpdateManifest? manifest)
+    private void SetAvailableUpdate(UpdateInfo? update)
     {
-        _availableUpdate = manifest;
+        _availableUpdate = update;
+        var version = update?.TargetFullRelease.Version.ToString();
         SetUpdateStatus(
-            manifest is null ? "Установлена последняя версия" : $"Доступна версия {manifest.Version}",
+            update is null ? "Установлена последняя версия" : $"Доступна версия {version}",
             busy: false);
     }
 
     private async Task CheckForUpdatesAsync(bool force)
     {
-        if (_updateBusy)
+        // Development builds and legacy Inno installations are not Velopack-managed yet.
+        if (_updateBusy || !_updateService.IsInstalled)
             return;
 
-        if (!force && DateTime.UtcNow - _settings.LastUpdateCheckUtc < UpdateCheckInterval)
-        {
-            if (Version.TryParse(_settings.AvailableUpdateVersion, out var cachedVersion) &&
-                !string.IsNullOrWhiteSpace(_settings.AvailableUpdateSha256) &&
-                cachedVersion > UpdateService.CurrentVersion)
-            {
-                SetAvailableUpdate(new UpdateManifest(
-                    cachedVersion.ToString(), _settings.AvailableUpdateSha256, "v" + cachedVersion));
-            }
+        if (!force && DateTime.UtcNow - _lastUpdateCheckUtc < UpdateCheckInterval)
             return;
-        }
 
+        _lastUpdateCheckUtc = DateTime.UtcNow;
         SetUpdateStatus("Проверяем обновления…", busy: true);
         try
         {
-            var manifest = await _updateService.CheckForUpdateAsync();
-            var update = manifest.ParsedVersion > UpdateService.CurrentVersion ? manifest : null;
-            _settings.LastUpdateCheckUtc = DateTime.UtcNow;
-            _settings.AvailableUpdateVersion = update?.Version;
-            _settings.AvailableUpdateSha256 = update?.Sha256;
-            _settings.Save(SettingsPath);
+            var update = await _updateService.CheckForUpdateAsync();
             SetAvailableUpdate(update);
         }
         catch (Exception ex)
@@ -1173,40 +1209,26 @@ public partial class MainWindow : Window
 
     private async Task InstallUpdateAsync()
     {
-        if (_updateBusy || _availableUpdate is not { } manifest)
+        if (_updateBusy || _availableUpdate is not { } update)
             return;
 
-        SetUpdateStatus($"Загружаем версию {manifest.Version}…", busy: true);
+        var version = update.TargetFullRelease.Version.ToString();
+        SetUpdateStatus($"Скачиваем обновление {version}…", busy: true);
         try
         {
-            var installerPath = Path.Combine(_dataRoot, "Updates", $"3rad-Setup-{manifest.Version}.exe");
-            await _updateService.DownloadAndVerifyInstallerAsync(manifest, installerPath);
+            await _updateService.DownloadUpdateAsync(update, percent =>
+                Dispatcher.BeginInvoke(new Action(() =>
+                    SetUpdateStatus($"Скачиваем обновление {version}: {percent} %", busy: true))));
 
-            if (DialogWindow.Show(this, "Обновление готово",
-                    "Файл проверен по SHA-256. Браузер закроется, а Windows попросит подтвердить установку.",
-                    accept: "Установить", cancel: "Позже"))
-            {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = installerPath,
-                    UseShellExecute = true,
-                    Verb = "runas"
-                });
-                Close();
-                return;
-            }
-        }
-        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
-        {
-            // The user declined the UAC prompt; the update stays available.
+            // Velopack's helper replaces app files and relaunches 3rad without an installer wizard.
+            _updateService.ApplyUpdateAndRestart(update);
         }
         catch (Exception ex)
         {
             DialogWindow.Show(this, "Обновление не установлено",
                 "Текущая версия 3rad не изменена.\n\n" + ex.Message, accept: "Понятно");
+            SetAvailableUpdate(update);
         }
-
-        SetAvailableUpdate(manifest);
     }
 
     // ---- Menu ----
@@ -1241,7 +1263,7 @@ public partial class MainWindow : Window
     private void OpenMenu()
     {
         MenuUpdate.Visibility = _availableUpdate is null ? Visibility.Collapsed : Visibility.Visible;
-        MenuUpdate.Content = _updateBusy ? _updateStatus : "Обновить до " + _availableUpdate?.Version;
+        MenuUpdate.Content = _updateBusy ? _updateStatus : "Обновить до " + _availableUpdate?.TargetFullRelease.Version;
         MenuUpdate.IsEnabled = !_updateBusy;
         MenuTracking.IsChecked = _settings.TrackingProtectionEnabled;
         MenuMemory.IsChecked = _settings.MemorySaverEnabled;

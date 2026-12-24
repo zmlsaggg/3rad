@@ -57,11 +57,13 @@ After a successful generation, 3rad publishes a link such as `https://zmlsaggg.g
 
 ## Build
 
-End users need only Windows 10/11 and the single `3rad-Setup.exe` file from GitHub Releases. No ZIP extraction or manual runtime installation is required.
+End users need only Windows 10/11 and the single `3rad-Setup.exe` file from GitHub Releases. No ZIP extraction or manual .NET runtime installation is required.
 
 The **Загрузки** toolbar button opens the in-browser download library. It lists files downloaded by 3rad (not unrelated files from the Windows Downloads folder), tracks progress and status, and can open a file or reveal it in Explorer. Its recent-download history is stored separately in the 3rad profile; the files themselves stay in the standard Windows Downloads folder.
 
-The Inno Setup installer bundles the browser, SponsorBlock, uBlock Origin Lite, the .NET 10 Desktop Runtime installer, and the WebView2 Evergreen bootstrapper. Before copying or launching the WebView2 bootstrapper, Setup checks Microsoft's Runtime registration in both HKLM and HKCU and in both 32-bit and 64-bit registry views; an existing Runtime is reused, so repeat installs do not download or reinstall it. Setup locates an existing 3rad installation from its uninstall/App Paths registration and checks existing `3rad.exe` locations under Program Files (including `D:\\Program Files`). When found, the previous directory is selected automatically and the destination page is skipped, so the application files are updated in place. The same AppId and uninstall registration are retained. A running browser is offered for graceful closure before files are replaced. The browser profile is stored separately in `%LocalAppData%\\3rad`; the installer and uninstaller do not remove that profile.
+Velopack installs 3rad per-user under `%LocalAppData%\zmlsaggg.3rad`. The app ships with the .NET 10 runtime, and Velopack bootstraps the WebView2 Evergreen Runtime when it is missing. The browser profile remains in the separate `%LocalAppData%\3rad` folder, so app updates do not replace cookies, history, settings, extensions or downloads.
+
+A pre-Velopack build can use its existing in-app updater once to migrate to the new setup; this one-time transition may show the old installer's UAC prompt. After confirming the new per-user copy works, the old Program Files installation can be uninstalled. Updates from the Velopack build are applied without an installer wizard or UAC.
 
 For local development:
 
@@ -69,12 +71,10 @@ For local development:
 pwsh ./scripts/Download-Extensions.ps1
 pwsh ./scripts/Prepare-Branding.ps1
 dotnet restore ./src/3rad/3rad.csproj
-dotnet publish ./src/3rad/3rad.csproj -c Release -r win-x64 --self-contained false -o ./artifacts/3rad
-choco install innosetup --no-progress -y
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=0.1.0" ./setup/3rad.iss
+pwsh ./scripts/Build-Velopack.ps1 -Version 0.1.0
 ```
 
-GitHub Actions publishes `3rad-Setup.exe` and its SHA-256 checksum to every successful main-branch release. Pull requests run the build but do not publish releases.
+GitHub Actions publishes `3rad-Setup.exe`, `Update.exe`, `releases.win.json`, and the full/delta NuGet packages to each successful main-branch release. The small `3rad-update.json` and setup checksum are kept temporarily so already-installed pre-Velopack builds can migrate. Pull requests run the complete packaging build without publishing releases.
 
 For automatic Release publishing, enable **Settings → Actions → General → Workflow permissions → Read and write permissions** in the repository. If organization policy prevents this, create a token with repository Contents read/write access and add it as the Actions secret `RELEASE_TOKEN`.
 
@@ -101,11 +101,11 @@ Settings and extensions can send messages that change the browser; the start pag
 
 ## In-app updates
 
-3rad checks the latest GitHub Release in the background at startup and every six hours while it stays open, never more often than once per six-hour interval. The check downloads a small `3rad-update.json` asset through GitHub's documented `releases/latest/download` URL; it does not call the GitHub REST API and needs no API token or 3rad backend. When a newer version is available, an update arrow appears in the toolbar and the browser menu offers the update action.
+3rad checks the GitHub Releases feed through Velopack at startup and every six hours while it stays open. When a newer version is available, the update arrow appears in the toolbar and the browser menu offers the update action. Choosing it downloads the best available delta chain in the background and displays progress in the existing browser UI. Velopack verifies package checksums, applies the update through its helper process and restarts 3rad; there is no separate installer wizard.
 
-The installer itself is downloaded only after the user chooses to update; the one question comes when it is ready to install. 3rad verifies its SHA-256 against the release manifest before launching it, and pins the download URL to that exact release tag. The existing Inno Setup installer then updates the application in the current install directory. Browser data remains in `%LocalAppData%\3rad` and is not included in the update payload.
+Delta packages are generated between releases. Velopack can combine several deltas or fall back to a full package when that is faster or the user's local base package is missing. The first release after the old Inno pipeline is a full package because the previous releases contain no Velopack feed; subsequent releases can provide delta updates. The feed and packages remain hosted on GitHub Releases, so no 3rad update server or API key is required.
 
-Because the current installer targets `Program Files`, Windows may request UAC approval. The update opens the normal installer UI; on its final page, keep **Запустить 3rad** checked to reopen the browser. The updater does not disable SmartScreen, remove Mark-of-the-Web, or guarantee that Windows reputation warnings will never appear. Downloading updates inside the app is not a substitute for code signing or publisher reputation.
+The per-user installer and updater do not need UAC. This does not disable SmartScreen or Windows reputation warnings, and is not a substitute for code signing.
 
 ## Appearance and themes
 

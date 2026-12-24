@@ -33,17 +33,22 @@ internal sealed class ExtensionManager(
     /// <summary>Puts the bundled extensions into a new profile and repairs entries the profile has lost.</summary>
     public Task StartAsync(CoreWebView2Profile profile) => RunAsync(profile, async () =>
     {
-        Directory.CreateDirectory(installRoot);
-        FinishInterruptedInstalls();
-        foreach (var (id, name) in BuiltInFolders)
+        // First-run extension setup can copy thousands of small files. Do it off the WPF
+        // dispatcher so the first top-level Navigate() is not held up by disk I/O.
+        await Task.Run(() =>
         {
-            var bundled = Path.Combine(bundledRoot, name);
-            if (!HasManifest(GetFolder(id)) && HasManifest(bundled))
+            Directory.CreateDirectory(installRoot);
+            FinishInterruptedInstalls();
+            foreach (var (id, _) in BuiltInFolders)
             {
-                DeleteFolder(GetFolder(id));
-                CopyFolder(bundled, GetFolder(id));
+                var bundled = Path.Combine(bundledRoot, BuiltInFolders[id]);
+                if (!HasManifest(GetFolder(id)) && HasManifest(bundled))
+                {
+                    DeleteFolder(GetFolder(id));
+                    CopyFolder(bundled, GetFolder(id));
+                }
             }
-        }
+        });
 
         var present = (await profile.GetBrowserExtensionsAsync()).Select(extension => extension.Id).ToHashSet();
         foreach (var id in BuiltInFolders.Keys.Union(profileIds.Keys).ToArray())
