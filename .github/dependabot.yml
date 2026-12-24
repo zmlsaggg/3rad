@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /src/3rad
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 8
+
+  - package-ecosystem: nuget
+    directory: /mobile/3rad.Mobile
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 8
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 8
