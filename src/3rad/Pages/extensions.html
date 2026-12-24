@@ -281,6 +281,9 @@
         onchange: () => post({ type: 'enable', id: item.id, value: input.checked })
       });
       return make('div', { className: 'actions' },
+        button(item.pinned ? 'Открепить' : 'Закрепить', () =>
+          post({ type: 'pin', id: item.id, value: !item.pinned }),
+          { disabled: busy || !item.enabled, title: 'Показать значок рядом с кнопкой загрузок' }),
         item.hasPopup && button('Открыть', () => post({ type: 'popup', id: item.id }),
           { disabled: busy || !item.enabled, title: 'Окно расширения откроется во вкладке' }),
         item.hasOptions && button('Настройки', () => post({ type: 'options', id: item.id }), { disabled: busy || !item.enabled }),

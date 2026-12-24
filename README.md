@@ -10,7 +10,9 @@ A lightweight Chromium-based desktop browser for Windows, built with WPF and Mic
 
 - **SponsorBlock** — skips community-submitted sponsor segments on YouTube.
 - **uBlock Origin Lite** — declarative ad and tracker filtering.
-- **WebView2 Tracking Prevention** — browser-level tracker protection (Strict by default).
+- **WebView2 Tracking Prevention** — selectable Off / Basic / Balanced / Strict levels.
+- **NoScript-style controls** — optional JavaScript blocking with strict or third-party-script-only mode and a per-user trusted-site list; disabled by default.
+- **Do Not Track** — optional `DNT: 1` request header.
 
 The two extensions are downloaded from the Chrome Web Store update service during CI builds. Their versions and switches are on the extensions page. Their source and licenses remain with their respective upstream projects.
 
@@ -23,7 +25,19 @@ Browser menu → **Расширения** (or `3rad://extensions`) is a catalog 
 - `Services/ExtensionManager.cs` installs, updates, switches and removes extensions. Built-in ones can be switched off but not removed.
 - Updates are looked for at most once a day while the browser runs, and on request with **Проверить обновления**. This is also how the filter lists of uBlock Origin Lite stay current.
 
-WebView2 has no toolbar buttons for extensions, so an extension's popup opens in a tab. Popups that act on the current page see their own tab instead of the site. Themes and extensions that need interfaces missing from WebView2 are not supported.
+Pin enabled extensions from the Installed page: their icons appear next to Downloads and open their popup/options from the toolbar. WebView2 has no native popup anchored to a WPF toolbar button, so these extension views open in a browser tab. Popups that act on the current page see their own tab instead of the site. Themes and extensions that need interfaces missing from WebView2 are not supported.
+
+## Tor and onion services
+
+3rad can run the official Windows Tor Expert Bundle as a local client and route only `.onion` destinations through a SOCKS5 proxy. Regular web traffic is not sent through Tor. The Expert Bundle is downloaded from the Tor Project distribution server on demand; the local bridge list supports obfs4, Snowflake, WebTunnel and meek_lite pluggable transports. Obtain bridges from <https://bridges.torproject.org/> or the Tor Project's published channels.
+
+This is onion routing, not Tor Browser: WebView2 does not inherit Tor Browser's anti-fingerprinting, first-party isolation, or other privacy hardening. Do not treat ordinary clearnet tabs as anonymous because Tor is installed. Onion addresses use HTTP by default because v3 onion services provide their own end-to-end authentication and do not require HTTPS.
+
+The search-engine catalog includes general, privacy, regional, specialist, and Tor indexes. Onion search engines require the local Tor connection to be running.
+
+## Extra browser controls
+
+Settings include a searchable multi-category search engine catalog, DNT, tracking-protection levels, optional NoScript-style JavaScript restrictions (off by default), trusted script sites, session restore, and a per-download Save As prompt.
 
 ## Memory strategy
 
