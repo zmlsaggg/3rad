@@ -1,3 +1,7 @@
+using System;
+using System.Linq;
+using System.Windows;
+using ThreeRad.Services;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 using ThreeRad.Themes;
@@ -13,7 +17,7 @@ public partial class MainWindow
         using var message = System.Text.Json.JsonDocument.Parse(json);
         if (!message.RootElement.TryGetProperty("type", out var type) || type.GetString() != "importTheme")
             return;
-        await Dispatcher.Yield();
+        await System.Windows.Threading.Dispatcher.Yield();
         await ImportBrowserThemeAsync();
     }
 
