@@ -37,6 +37,12 @@ internal static class InternalPages
     public static bool IsSettings(string? url) =>
         url is not null && url.StartsWith(SettingsUrl, StringComparison.OrdinalIgnoreCase);
 
+    public static bool IsStartPage(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        uri.Scheme == Uri.UriSchemeHttps &&
+        uri.Host == "0.0.0.1" &&
+        uri.AbsolutePath == "/";
+
     /// <summary>What the address field shows for a page.</summary>
     public static string GetAddress(string url) =>
         IsSettings(url) ? SettingsAddress : IsInternal(url) ? string.Empty : url;
@@ -68,7 +74,11 @@ internal static class InternalPages
     private static string BuildHostHead(PagePalette palette, string searchTemplate)
     {
         var variables = string.Join(" ", palette.CssVariables.Select(item => $"{item.Key}: {item.Value};"));
-        var host = JsonSerializer.Serialize(new { searchUrl = searchTemplate });
+        var host = JsonSerializer.Serialize(new
+        {
+            searchUrl = searchTemplate,
+            nativeImageGeneration = true
+        });
         return $"<style>:root {{ color-scheme: {palette.ColorScheme}; {variables} }}</style>" +
                $"<script>window.threeRad = {host};</script>";
     }

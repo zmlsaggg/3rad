@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private const double MinAiPanelWidth = 340;
 
     private readonly UpdateService _updateService = new();
+    private readonly ImageGenerationService _imageGeneration = new();
     private UpdateManifest? _availableUpdate;
     private string _updateStatus = "Обновления проверяются автоматически";
     private bool _updateBusy;
@@ -275,9 +276,11 @@ public partial class MainWindow : Window
 
         core.WebMessageReceived += async (_, args) =>
         {
-            // Only the settings page may talk to the browser.
+            // Only the built-in settings and start pages may call native browser features.
             if (InternalPages.IsSettings(args.Source))
                 await HandleSettingsMessageAsync(core, args.WebMessageAsJson);
+            else if (InternalPages.IsStartPage(args.Source))
+                await HandleImageGenerationMessageAsync(core, args.WebMessageAsJson);
         };
 
         // SourceChanged and HistoryChanged also cover navigation inside a page (pushState, #anchors),
@@ -584,6 +587,58 @@ public partial class MainWindow : Window
                 else
                     await InstallUpdateAsync();
                 break;
+        }
+    }
+
+    private async Task HandleImageGenerationMessageAsync(CoreWebView2 core, string json)
+    {
+        using var message = JsonDocument.Parse(json);
+        var root = message.RootElement;
+        if (!root.TryGetProperty("type", out var type) || type.GetString() != "generateImage")
+            return;
+
+        var requestId = root.TryGetProperty("requestId", out var requestIdElement)
+            ? requestIdElement.GetString()
+            : null;
+        var variant = root.TryGetProperty("variant", out var variantElement)
+            ? variantElement.GetString()
+            : null;
+        var prompt = root.TryGetProperty("prompt", out var promptElement)
+            ? promptElement.GetString()
+            : null;
+
+        if (string.IsNullOrWhiteSpace(requestId) || requestId.Length > 64 ||
+            string.IsNullOrWhiteSpace(variant) || string.IsNullOrWhiteSpace(prompt))
+            return;
+
+        bool CanReply() =>
+            _tabs.Any(tab => tab.View?.CoreWebView2 == core) &&
+            InternalPages.IsStartPage(core.Source);
+
+        try
+        {
+            var generated = await _imageGeneration.GenerateAsync(variant, prompt);
+            if (!CanReply())
+                return;
+
+            core.PostWebMessageAsJson(JsonSerializer.Serialize(new
+            {
+                type = "imageResult",
+                requestId,
+                dataUrl = generated.ToDataUrl()
+            }));
+        }
+        catch (Exception ex)
+        {
+            if (!CanReply())
+                return;
+
+            core.PostWebMessageAsJson(JsonSerializer.Serialize(new
+            {
+                type = "imageError",
+                requestId,
+                message = ex.Message
+            }));
         }
     }
 

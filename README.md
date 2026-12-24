@@ -30,6 +30,21 @@ Settings → ИИ turns on a side panel with Claude, ChatGPT, Gemini, Grok, Deep
 
 Pages that open a sign-in window get a real tab connected to the page that opened it, and the tab closes itself when sign-in ends.
 
+## Image generation
+
+The start page has an **Изображения** mode alongside Search. It exposes four provider choices as Variant 1–4, without third-party brand names in the interface. Generation runs in the cloud: it does not use WebGPU or download local model weights.
+
+- **Variant 1** uses the anonymous Pollinations Classic image route. It needs no sign-in or key, but is shared and rate-limited (currently about one image per 45 seconds per IP), fits output within a 768×768 area, and may add a watermark.
+- **Variant 2** calls the public FLUX.1 Schnell Hugging Face Space. No developer token is embedded; the public Space may queue requests, rate-limit, or become unavailable.
+- **Variant 3** uses a FLUX.1 Schnell model through Puter.js.
+- **Variant 4** uses GPT Image through Puter.js.
+
+Variants 3 and 4 ask the user to sign in when needed. Puter uses a user-pays model, so generations can consume that user's own service limits or credits; 3rad does not store a developer API key or run an image-generation backend.
+
+In the Windows app, Variants 1 and 2 are requested by the native C# service over HTTPS and returned to the built-in page through the WebView2 message bridge. This avoids relying on cross-origin response headers in WebView2. On the public GitHub Pages site, the same interface calls the public browser integrations directly. Puter.js uses the browser profile, so its sign-in session is kept by WebView2.
+
+The no-key and public-demo variants are best-effort services, not uptime-guaranteed production endpoints. A failed variant can be changed in the same selector without changing the prompt.
+
 ## Build
 
 End users need only Windows 10/11 and the single `3rad-Setup.exe` file from GitHub Releases. No ZIP extraction or manual runtime installation is required.
