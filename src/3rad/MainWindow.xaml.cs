@@ -37,7 +37,9 @@ public partial class MainWindow : Window
     private readonly string _dataRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "3rad");
     private readonly TorService _torService;
-    private readonly HashSet<string> _torPendingNavigations = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<CoreWebView2, string> _torPendingNavigations = new();
+    private readonly HashSet<CoreWebView2> _torStartingViews = new();
+    private readonly HashSet<(CoreWebView2 Core, string Url)> _torAllowedNavigations = new();
     private string? _lastExternalUrl;
     private readonly BrowserSettings _settings;
     private readonly List<BrowserTab> _tabs = new();
@@ -353,13 +355,20 @@ public partial class MainWindow : Window
             }
 
             core.Settings.IsScriptEnabled = IsScriptEnabledFor(args.Uri);
-            if (!TorService.IsOnionUrl(args.Uri))
+            if (_torAllowedNavigations.Remove((core, args.Uri)))
                 return;
 
-            args.Cancel = true;
-            if (!_torPendingNavigations.Add(args.Uri))
+            if (!TorService.IsOnionUrl(args.Uri))
+            {
+                // A user-entered clearnet URL replaces any onion navigation still waiting for Tor.
+                _torPendingNavigations.Remove(core);
                 return;
-            _ = StartTorNavigationAsync(core, args.Uri);
+            }
+
+            args.Cancel = true;
+            _torPendingNavigations[core] = args.Uri;
+            if (_torStartingViews.Add(core))
+                _ = StartTorNavigationAsync(core);
         };
 
         core.WebMessageReceived += async (_, args) =>
@@ -1514,7 +1523,7 @@ public partial class MainWindow : Window
         return !IsTrustedScriptSite(resourceUri.Host);
     }
 
-    private async Task StartTorNavigationAsync(CoreWebView2 core, string url)
+    private async Task StartTorNavigationAsync(CoreWebView2 core)
     {
         try
         {
@@ -1524,11 +1533,19 @@ public partial class MainWindow : Window
                 SendSettingsState();
             });
             await _torService.StartAsync(_settings.TorBridges, progress);
-            if (_tabs.Any(tab => tab.View?.CoreWebView2 == core))
+
+            // Navigate only to the most recently requested onion URL. A later clearnet
+            // navigation removes the pending entry and is never overwritten by this task.
+            if (_tabs.Any(tab => tab.View?.CoreWebView2 == core) &&
+                _torPendingNavigations.Remove(core, out var url))
+            {
+                _torAllowedNavigations.Add((core, url));
                 core.Navigate(url);
+            }
         }
         catch (Exception ex)
         {
+            _torPendingNavigations.Remove(core);
             await Dispatcher.InvokeAsync(() => DialogWindow.Show(
                 this, "Не удалось подключиться к Tor",
                 ex.Message + Environment.NewLine + "Проверьте мосты в Настройки → Tor.",
@@ -1536,7 +1553,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            _torPendingNavigations.Remove(url);
+            _torStartingViews.Remove(core);
             _torNavigationStatus = "";
             SendSettingsState();
         }
