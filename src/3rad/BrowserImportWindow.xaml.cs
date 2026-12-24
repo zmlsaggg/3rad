@@ -4,12 +4,12 @@ using System.Windows;
 
 namespace ThreeRad;
 
-internal partial class BrowserImportWindow : Window
+public partial class BrowserImportWindow : Window
 {
     private readonly Func<BrowserImportRequest, Task<string>> _import;
     private string? _passwordCsvPath;
 
-    public BrowserImportWindow(
+    internal BrowserImportWindow(
         IReadOnlyList<BrowserProfileInfo> sources,
         Func<BrowserImportRequest, Task<string>> import)
     {
