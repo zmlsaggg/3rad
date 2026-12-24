@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private UpdateInfo? _availableUpdate;
     private string _updateStatus = "Обновления проверяются автоматически";
     private bool _updateBusy;
+    private DateTime _lastUpdateCheckUtc;
 
     private readonly string _dataRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "3rad");
@@ -517,11 +518,11 @@ public partial class MainWindow : Window
         tab.AddressOverride = null;
         tab.Url = destination;
 
-        if (tab.View?.CoreWebView2 is { } core)
+        if (tab.View is { CoreWebView2: { } core } view)
         {
             tab.PendingNavigation = null;
             core.Navigate(destination);
-            tab.View.Focus();
+            view.Focus();
         }
         else
         {
