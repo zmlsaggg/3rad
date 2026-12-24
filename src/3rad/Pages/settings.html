@@ -142,6 +142,22 @@
     .preview div + div { width: 62%; height: 9px; margin: 20px auto 0; border-radius: 5px; }
     .preview div + div + div { width: 24%; margin-top: 8px; }
 
+    .wide-input,.wide-textarea {
+      display:block; width:100%; min-width:0; border:1px solid var(--stroke); border-radius:14px;
+      padding:12px 14px; color:var(--text); background:var(--surface); font:inherit;
+    }
+    .wide-input:focus,.wide-textarea:focus { outline:0; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+    .wide-textarea { resize:vertical; line-height:1.55; font:13px/1.55 Consolas,monospace; }
+    .engine-groups { display:grid; gap:18px; padding:12px 22px 18px; }
+    .engine-group h3 { margin:0 0 9px; color:var(--muted); font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
+    .engine-options { display:flex; flex-wrap:wrap; gap:7px; }
+    .engine-option { position:relative; }
+    .engine-option input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+    .engine-option span { display:grid; place-items:center; min-height:36px; padding:0 13px; border:1px solid var(--stroke); border-radius:18px; color:var(--text); font-size:13px; font-weight:600; }
+    .engine-option input:checked + span { color:var(--on-action); border-color:var(--action); background:var(--action); }
+    .engine-option input:focus-visible + span { outline:2px solid var(--accent); outline-offset:3px; }
+    .actions { display:flex; flex-wrap:wrap; gap:7px; }
+    .note { color:var(--muted); font-size:12px; line-height:1.5; }
     pre {
       margin: 0 0 18px;
       padding: 14px 16px;
@@ -179,6 +195,7 @@
       <a href="#look" title="Оформление" aria-label="Оформление"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.6 0 2-1 2-1.8 0-1.4-1.2-1.6-1.2-2.8 0-.9.7-1.6 1.7-1.6H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3Z"/><path d="M7.5 11.5h.01M10.5 7.5h.01M15 8h.01"/></svg><span>Оформление</span></a>
       <a href="#ai" title="ИИ" aria-label="ИИ"><svg viewBox="0 0 24 24"><path d="M12 4v3M7 7h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3Z"/><path d="M9 12v1.5M15 12v1.5"/></svg><span>ИИ</span></a>
       <a href="#privacy" title="Приватность" aria-label="Приватность"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.8 7 9.5 4.1-1.7 7-5.2 7-9.5V6l-7-3Z"/></svg><span>Приватность</span></a>
+      <a href="#tor" title="Tor" aria-label="Tor"><svg viewBox="0 0 24 24"><path d="M12 3c-4.9 0-8.8 4-8.8 9s3.9 9 8.8 9 8.8-4 8.8-9-3.9-9-8.8-9Z"/><path d="M12 6v12M6.5 9.2h11M6.5 14.8h11"/></svg><span>Tor</span></a>
       <a href="#memory" title="Память" aria-label="Память"><svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0"/><path d="m12 15 4-5"/></svg><span>Память</span></a>
       <a href="#files" title="Проверка файлов" aria-label="Проверка файлов"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="m9 14 2 2 4-4"/></svg><span>Проверка файлов</span></a>
       <a href="#import" title="Импорт данных" aria-label="Импорт данных"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M4 17v3h16v-3"/></svg><span>Импорт данных</span></a>
@@ -190,7 +207,11 @@
 
       <section id="search">
         <h2>Поисковая система</h2>
-        <div class="card matte"><div class="row"><div class="choices" id="engines" role="radiogroup" aria-label="Поисковая система"></div></div></div>
+        <div class="card matte">
+          <div class="row"><div><b>Найти поисковик</b><span>Обычные, приватные, региональные, специализированные и Tor-поисковики.</span></div></div>
+          <div class="row"><input id="engine-filter" class="wide-input" type="search" placeholder="Поиск по названию…" autocomplete="off"></div>
+          <div id="engines" class="engine-groups" role="radiogroup" aria-label="Поисковая система"></div>
+        </div>
       </section>
 
       <section id="look">
@@ -210,17 +231,38 @@
       </section>
 
       <section id="privacy">
-        <h2>Приватность</h2>
+        <h2>Приватность и защита</h2>
         <div class="card matte">
-          <label class="row"><div><b>Защита от отслеживания</b><span>Блокирует известные трекеры на всех сайтах</span></div><div class="switch"><input type="checkbox" role="switch" data-key="trackingProtectionEnabled"><i></i></div></label>
-          <label class="row"><div><b>Только HTTPS</b><span>Сайты без шифрования не откроются</span></div><div class="switch"><input type="checkbox" role="switch" data-key="httpsOnlyEnabled"><i></i></div></label>
+          <div class="row"><div><b>Защита от отслеживания</b><span>Использует встроенный механизм Chromium и фильтры блокировщиков.</span></div></div>
+          <div class="row"><b>Уровень защиты</b><div class="choices" id="tracking-level" role="radiogroup" aria-label="Уровень защиты"></div></div>
+          <label class="row"><div><b>Do Not Track</b><span>Отправлять сайтам заголовок DNT: 1. Сайты не обязаны его соблюдать.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="doNotTrackEnabled"><i></i></div></label>
+          <label class="row"><div><b>Только HTTPS</b><span>Повышает HTTP до HTTPS, кроме onion-сервисов.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="httpsOnlyEnabled"><i></i></div></label>
+          <div class="row"><div><b>NoScript · блокировка JavaScript</b><span>По умолчанию выключено. В строгом режиме скрипты запрещены, пока сайт не добавлен в доверенные.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="noScriptEnabled"><i></i></div></div>
+          <div class="row"><b>Режим NoScript</b><div class="choices" id="no-script-mode" role="radiogroup" aria-label="Режим NoScript"></div></div>
+          <div class="row"><div><b>Доверенные сайты для скриптов</b><span>Один домен на строку. Можно использовать *.example.com.</span></div><button class="button" id="trust-current-site" type="button">Добавить текущий сайт</button></div>
+          <textarea id="trusted-sites" class="wide-textarea" rows="4" spellcheck="false" placeholder="example.com&#10;*.trusted.example"></textarea>
+          <div class="row"><button class="button" id="save-trusted-sites" type="button">Сохранить список</button></div>
           <div class="row"><div><b>Расширения</b><span id="extensions"></span></div><button class="button" id="open-extensions" type="button">Открыть</button></div>
+        </div>
+      </section>
+
+      <section id="tor">
+        <h2>Tor и onion-сайты</h2>
+        <div class="card matte">
+          <div class="row"><div><b>Локальный Tor</b><span id="tor-status">Tor не запущен</span></div><button class="button" id="tor-install" type="button">Установить Tor</button></div>
+          <div class="row"><div><b>Подключение</b><span>Только адреса .onion автоматически направляются в локальный SOCKS5. Обычный трафик идёт напрямую.</span></div><div class="actions"><button class="button" id="tor-start" type="button">Подключить</button><button class="button" id="tor-stop" type="button">Отключить</button></div></div>
+          <div class="row"><div><b>Мосты Tor</b><span>Вставьте строки мостов с сайта Tor Project или из Telegram — с префиксом Bridge или без него. Поддерживаются obfs4, Snowflake и WebTunnel.</span></div></div>
+          <textarea id="tor-bridges" class="wide-textarea" rows="5" spellcheck="false" placeholder="Bridge obfs4 ..."></textarea>
+          <div class="row"><button class="button" id="tor-reconnect" type="button">Сохранить мосты и переподключиться</button><a href="https://bridges.torproject.org/" target="_blank" rel="noopener noreferrer">Получить мосты Tor Project ↗</a></div>
+          <p class="note">Это интеграция Tor SOCKS5 для onion-маршрутизации, а не Tor Browser. Она не включает защиту от снятия браузерного отпечатка и не делает обычные сайты анонимными.</p>
         </div>
       </section>
 
       <section id="memory">
         <h2>Память</h2>
         <div class="card matte">
+          <label class="row"><div><b>Восстанавливать вкладки после запуска</b><span>Открыть страницы, которые были открыты при последнем закрытии 3rad.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="restoreTabsOnStartup"><i></i></div></label>
+          <label class="row"><div><b>Спрашивать, куда сохранять файлы</b><span>Показывать диалог выбора имени и папки при каждой загрузке.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="askWhereToSaveDownloads"><i></i></div></label>
           <label class="row"><div><b>Усыплять неактивные вкладки</b><span>Страница и её история сохраняются</span></div><div class="switch"><input type="checkbox" role="switch" data-key="memorySaverEnabled"><i></i></div></label>
           <div class="row"><b>Усыплять через</b><div class="choices" id="idle" role="radiogroup" aria-label="Усыплять через"></div></div>
         </div>
@@ -279,6 +321,39 @@
         item.append(input, text);
         return item;
       }));
+    }
+
+    function renderEngineList(engines, selected) {
+      const query = $('engine-filter').value.trim().toLocaleLowerCase();
+      const filtered = engines.filter(engine => !query ||
+        (engine.name + ' ' + engine.category + ' ' + engine.id).toLocaleLowerCase().includes(query));
+      const categories = [...new Set(filtered.map(engine => engine.category))];
+      $('engines').replaceChildren(...categories.map(category => {
+        const heading = document.createElement('h3');
+        heading.textContent = category;
+        const options = Object.assign(document.createElement('div'), { className: 'engine-options' });
+        for (const engine of filtered.filter(item => item.category === category)) {
+          const label = Object.assign(document.createElement('label'), { className: 'engine-option' });
+          const input = Object.assign(document.createElement('input'), {
+            type: 'radio', name: 'search-engine', value: engine.id, checked: engine.id === selected
+          });
+          input.addEventListener('change', () => set('searchEngine', engine.id));
+          const text = document.createElement('span');
+          text.textContent = engine.name;
+          label.append(input, text);
+          options.append(label);
+        }
+        const group = document.createElement('div');
+        group.className = 'engine-group';
+        group.append(heading, options);
+        return group;
+      }));
+      if (filtered.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'note';
+        empty.textContent = 'По этому запросу поисковики не найдены.';
+        $('engines').append(empty);
+      }
     }
 
     function renderThemes(themes, selected) {
@@ -343,11 +418,24 @@
       const index = group ? [...group.querySelectorAll('input, button')].indexOf(focused) : -1;
 
       const { settings, update } = state;
-      renderChoices($('engines'), 'engine', state.engines.map(e => [e.id, e.name]), settings.searchEngine, 'searchEngine');
+      renderEngineList(state.engines, settings.searchEngine);
+      renderChoices($('tracking-level'), 'tracking-level', [
+        ['off', 'Выкл.'], ['basic', 'Базовая'], ['balanced', 'Сбалансированная'], ['strict', 'Строгая']
+      ], settings.trackingProtectionLevel, 'trackingProtectionLevel');
+      renderChoices($('no-script-mode'), 'no-script-mode', [
+        ['balanced', 'Сбалансированный'], ['strict', 'Строгий']
+      ], settings.noScriptMode, 'noScriptMode');
       renderChoices($('idle'), 'idle', intervals, settings.memorySaverIdleSeconds, 'memorySaverIdleSeconds', !settings.memorySaverEnabled);
       renderThemes(state.themes, settings.themeId);
       renderAi(settings.aiEnabled ? state.aiServices : []);
       document.querySelectorAll('[data-key]').forEach(input => { input.checked = settings[input.dataset.key]; });
+      $('trusted-sites').value = settings.trustedScriptSites || '';
+      $('tor-bridges').value = settings.torBridges || '';
+      $('tor-status').textContent = state.tor?.status || 'Tor не установлен';
+      $('tor-install').disabled = !!state.tor?.installed;
+      $('tor-start').disabled = !!state.tor?.running;
+      $('tor-stop').disabled = !state.tor?.running;
+      $('tor-reconnect').disabled = !state.tor?.installed;
       $('extensions').textContent = `Установлено: ${state.extensions.installed} · включено: ${state.extensions.enabled}`;
       $('version').textContent = '3rad ' + state.version;
       $('update-status').textContent = update.status;
@@ -360,6 +448,21 @@
 
     document.querySelectorAll('[data-key]').forEach(input =>
       input.addEventListener('change', () => set(input.dataset.key, input.checked)));
+    $('engine-filter').addEventListener('input', () => {
+      // Engine list is refreshed from the last native state without changing the saved selection.
+      if (lastState) renderEngineList(lastState.engines, lastState.settings.searchEngine);
+    });
+    $('trusted-sites').addEventListener('change', () => set('trustedScriptSites', $('trusted-sites').value));
+    $('save-trusted-sites').addEventListener('click', () => set('trustedScriptSites', $('trusted-sites').value));
+    $('trust-current-site').addEventListener('click', () => post({ type: 'trustCurrentSite' }));
+    $('tor-bridges').addEventListener('change', () => set('torBridges', $('tor-bridges').value));
+    $('tor-install').addEventListener('click', () => post({ type: 'torInstall' }));
+    $('tor-start').addEventListener('click', () => post({ type: 'torStart' }));
+    $('tor-stop').addEventListener('click', () => post({ type: 'torStop' }));
+    $('tor-reconnect').addEventListener('click', () => {
+      set('torBridges', $('tor-bridges').value);
+      post({ type: 'torReconnect' });
+    });
     $('open-extensions').addEventListener('click', () => post({ type: 'extensions' }));
     $('import-browser-data').addEventListener('click', () => post({ type: 'importBrowserData' }));
     $('open-downloads').addEventListener('click', () => post({ type: 'openDownloads' }));
@@ -368,8 +471,10 @@
     $('update').addEventListener('click', () => post({ type: 'update' }));
 
     let opened = false;
+    let lastState = null;
     host?.addEventListener('message', ({ data }) => {
       if (data.type === 'state') {
+        lastState = data;
         renderState(data);
         // The first state changes the page height, so repeat the scroll to the linked section.
         if (!opened && location.hash) $(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' });

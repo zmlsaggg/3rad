@@ -79,6 +79,8 @@
                     <Button x:Name="AiButton" Content="&#xE99A;" ToolTip="ИИ" Visibility="Collapsed"
                             Style="{StaticResource ToolbarButton}" />
                     <Button x:Name="ShieldButton" Content="&#xEA18;" Style="{StaticResource ToolbarButton}" />
+                    <StackPanel x:Name="PinnedExtensionsPanel" Orientation="Horizontal" VerticalAlignment="Center"
+                                Margin="2,0" />
                     <Button x:Name="DownloadsButton" Content="&#xE896;" ToolTip="Загрузки"
                             Style="{StaticResource ToolbarButton}" />
                     <Button x:Name="MenuButton" Content="&#xE712;" ToolTip="Меню"

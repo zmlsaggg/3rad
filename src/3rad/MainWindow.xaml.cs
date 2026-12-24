@@ -13,6 +13,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using System.Windows.Threading;
 using Velopack;
@@ -35,6 +36,11 @@ public partial class MainWindow : Window
 
     private readonly string _dataRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "3rad");
+    private readonly TorService _torService;
+    private readonly Dictionary<CoreWebView2, string> _torPendingNavigations = new();
+    private readonly HashSet<CoreWebView2> _torStartingViews = new();
+    private readonly HashSet<(CoreWebView2 Core, string Url)> _torAllowedNavigations = new();
+    private string? _lastExternalUrl;
     private readonly BrowserSettings _settings;
     private readonly List<BrowserTab> _tabs = new();
     private readonly ObservableCollection<BrowserDownloadItem> _downloadItems = new();
@@ -55,6 +61,7 @@ public partial class MainWindow : Window
     private string DownloadsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
     private string DownloadsHistoryPath => Path.Combine(_dataRoot, "downloads.json");
+    private string SessionPath => Path.Combine(_dataRoot, "session.json");
 
     private BrowserTheme Theme => ThemeCatalog.Get(_settings.ThemeId);
 
@@ -65,6 +72,7 @@ public partial class MainWindow : Window
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         _settings = BrowserSettings.Load(SettingsPath);
+        _torService = new TorService(_dataRoot);
         _historyStore = new BrowserHistoryStore(Path.Combine(_dataRoot, "history.db"));
         _passwordVault = new PasswordVault(Path.Combine(_dataRoot, "passwords.json"));
         _extensions = new ExtensionManager(
@@ -79,6 +87,7 @@ public partial class MainWindow : Window
         {
             _memoryTimer.Stop();
             _updateCheckTimer.Stop();
+            _torService.Dispose();
         };
         PreviewKeyDown += OnPreviewKeyDown;
 
@@ -128,14 +137,17 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(_dataRoot);
             Directory.CreateDirectory(DownloadsPath);
             LoadDownloadHistory();
+            TorService.WritePacFile(_dataRoot);
+            var pacUrl = new Uri(TorService.PacFilePath(_dataRoot)).AbsoluteUri;
 
             var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
             {
                 AreBrowserExtensionsEnabled = true,
                 EnableTrackingPrevention = true,
                 Language = "ru-RU",
-                // Keep legacy TLS 1.0/1.1 connections disabled while allowing TLS 1.2 and 1.3.
-                AdditionalBrowserArguments = "--ssl-version-min=tls1.2"
+                // Only .onion requests use the local SOCKS5 proxy; regular browsing stays direct.
+                // Keep legacy TLS 1.0/1.1 disabled while allowing TLS 1.2 and 1.3.
+                AdditionalBrowserArguments = $"--ssl-version-min=tls1.2 --proxy-pac-url=\"{pacUrl}\""
             };
 
             _environment = await CoreWebView2Environment.CreateAsync(
@@ -143,9 +155,19 @@ public partial class MainWindow : Window
                 userDataFolder: ProfilePath,
                 options: options);
 
-            var initialUrl = _pendingStartupNavigation ?? InternalPages.StartUrl;
-            _pendingStartupNavigation = null;
-            await CreateTabAsync(initialUrl);
+            if (_pendingStartupNavigation is { } pendingNavigation)
+            {
+                _pendingStartupNavigation = null;
+                await CreateTabAsync(pendingNavigation);
+            }
+            else
+            {
+                var startupTabs = _settings.RestoreTabsOnStartup ? LoadSession() : [];
+                if (startupTabs.Count == 0)
+                    startupTabs.Add(InternalPages.StartUrl);
+                foreach (var startupTab in startupTabs)
+                    await CreateTabAsync(startupTab);
+            }
             _ = CheckForUpdatesAsync(force: true);
             _updateCheckTimer.Start();
         }
@@ -216,6 +238,8 @@ public partial class MainWindow : Window
         if (_activeTab is not null)
             _activeTab.LastActiveUtc = DateTime.UtcNow;
         _activeTab = tab;
+        if (BrowserHistoryStore.IsWebUrl(tab.Url) && !InternalPages.IsInternal(tab.Url))
+            _lastExternalUrl = tab.Url;
 
         // Keep initialized HwndHost controls in the same visual parent.
         // Re-parenting WebView2 controls between tabs can invalidate their native HWND.
@@ -296,11 +320,60 @@ public partial class MainWindow : Window
         core.Profile.PreferredTrackingPreventionLevel = TrackingLevel;
         core.Settings.IsStatusBarEnabled = false;
 
+        core.Settings.IsScriptEnabled = IsScriptEnabledFor(core.Source);
+        // Keep the private start/settings scheme explicitly filtered; the wildcard also covers
+        // normal web requests so DNT and NoScript policies are applied consistently.
         foreach (var filter in InternalPages.Filters)
             core.AddWebResourceRequestedFilter(filter, CoreWebView2WebResourceContext.All);
+        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += (_, args) =>
-            args.Response = InternalPages.CreateResponse(
-                _environment!, args.Request.Uri, new PagePalette(Theme), SearchTemplate, _extensions.FindIcon);
+        {
+            var requestUrl = args.Request.Uri;
+            if (InternalPages.IsInternal(requestUrl))
+            {
+                args.Response = InternalPages.CreateResponse(
+                    _environment!, requestUrl, new PagePalette(Theme), SearchTemplate, _extensions.FindIcon);
+                return;
+            }
+
+            if (_settings.DoNotTrackEnabled)
+            {
+                try { args.Request.Headers.SetHeader("DNT", "1"); }
+                catch { /* Some Chromium-internal requests do not permit changing headers. */ }
+            }
+
+            if (args.ResourceContext == CoreWebView2WebResourceContext.Script &&
+                ShouldBlockNoScriptScript(core.Source, requestUrl))
+            {
+                args.Response = _environment!.CreateWebResourceResponse(
+                    Stream.Null, 403, "Blocked by 3rad NoScript", "Content-Type: text/plain; charset=utf-8");
+            }
+        };
+
+        core.NavigationStarting += (_, args) =>
+        {
+            if (InternalPages.IsInternal(args.Uri))
+            {
+                core.Settings.IsScriptEnabled = true;
+                return;
+            }
+
+            core.Settings.IsScriptEnabled = IsScriptEnabledFor(args.Uri);
+            if (_torAllowedNavigations.Remove((core, args.Uri)))
+                return;
+
+            if (!TorService.IsOnionUrl(args.Uri))
+            {
+                // A user-entered clearnet URL replaces any onion navigation still waiting for Tor.
+                _torPendingNavigations.Remove(core);
+                return;
+            }
+
+            args.Cancel = true;
+            _torPendingNavigations[core] = args.Uri;
+            if (_torStartingViews.Add(core))
+                _ = StartTorNavigationAsync(core);
+        };
 
         core.WebMessageReceived += async (_, args) =>
         {
@@ -326,8 +399,12 @@ public partial class MainWindow : Window
             tab.Url = core.Source;
             if (!string.Equals(previousUrl, tab.Url, StringComparison.OrdinalIgnoreCase))
                 tab.AddressOverride = null;
+            if (BrowserHistoryStore.IsWebUrl(tab.Url) || InternalPages.IsInternal(tab.Url))
+                SaveSession();
             if (!InternalPages.IsStart(core.Source))
                 CancelImageRequestsFor(core);
+            if (BrowserHistoryStore.IsWebUrl(core.Source) && !InternalPages.IsInternal(core.Source))
+                _lastExternalUrl = core.Source;
 
             // Chromium leaves an extension's page for its own new tab page once the extension is gone or
             // switched off. WebView2 has no such page.
@@ -345,6 +422,9 @@ public partial class MainWindow : Window
         core.NavigationCompleted += (_, _) =>
         {
             UpdateTitle(tab, core);
+            core.Settings.IsScriptEnabled = IsScriptEnabledFor(core.Source);
+            if (BrowserHistoryStore.IsWebUrl(core.Source) || InternalPages.IsInternal(core.Source))
+                SaveSession();
             // Store only real web addresses, never internal app pages or data URLs.
             if (BrowserHistoryStore.IsWebUrl(core.Source) && !InternalPages.IsInternal(core.Source))
             {
@@ -420,7 +500,12 @@ public partial class MainWindow : Window
         TabBar.Children.Remove(tab.Header);
         if (tab.View is not null)
         {
-            CancelImageRequestsFor(tab.View.CoreWebView2);
+            if (tab.View.CoreWebView2 is { } core)
+            {
+                CancelImageRequestsFor(core);
+                _torPendingNavigations.Remove(core);
+                _torAllowedNavigations.RemoveWhere(item => ReferenceEquals(item.Core, core));
+            }
             BrowserHost.Children.Remove(tab.View);
             tab.View.Dispose();
         }
@@ -438,6 +523,8 @@ public partial class MainWindow : Window
                 ? opener
                 : _tabs[Math.Min(index, _tabs.Count - 1)]);
         }
+
+        SaveSession();
     }
 
     private void SwitchTab(int delta)
@@ -561,8 +648,9 @@ public partial class MainWindow : Window
         var looksLikeAddress = !value.Any(char.IsWhiteSpace) &&
             (value.Contains('.') || value.Contains(':') ||
              value.StartsWith("localhost", StringComparison.OrdinalIgnoreCase));
+        var defaultScheme = value.Contains(".onion", StringComparison.OrdinalIgnoreCase) ? "http://" : "https://";
         if (looksLikeAddress &&
-            Uri.TryCreate("https://" + value, UriKind.Absolute, out var probableUrl) &&
+            Uri.TryCreate(defaultScheme + value, UriKind.Absolute, out var probableUrl) &&
             Uri.CheckHostName(probableUrl.Host) != UriHostNameType.Unknown)
             return probableUrl.AbsoluteUri;
 
@@ -571,7 +659,8 @@ public partial class MainWindow : Window
 
     private static string? GetSecureUrl(string url)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp)
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp ||
+            uri.Host.EndsWith(".onion", StringComparison.OrdinalIgnoreCase))
             return null;
 
         var builder = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps };
@@ -645,6 +734,25 @@ public partial class MainWindow : Window
     private void TrackDownload(CoreWebView2DownloadStartingEventArgs args)
     {
         var path = GetDownloadPath(args.ResultFilePath);
+        if (_settings.AskWhereToSaveDownloads)
+        {
+            var dialog = new SaveFileDialog
+            {
+                Title = "Сохранить загрузку",
+                FileName = Path.GetFileName(args.ResultFilePath),
+                InitialDirectory = DownloadsPath,
+                AddExtension = true,
+                OverwritePrompt = true
+            };
+            if (dialog.ShowDialog(this) != true)
+            {
+                args.Cancel = true;
+                args.Handled = true;
+                return;
+            }
+            path = dialog.FileName;
+        }
+
         args.ResultFilePath = path;
         args.Handled = true;
 
@@ -980,9 +1088,17 @@ public partial class MainWindow : Window
 
     // ---- Settings ----
 
-    private CoreWebView2TrackingPreventionLevel TrackingLevel => _settings.TrackingProtectionEnabled
-        ? CoreWebView2TrackingPreventionLevel.Strict
-        : CoreWebView2TrackingPreventionLevel.None;
+    private CoreWebView2TrackingPreventionLevel TrackingLevel =>
+        _settings.TrackingProtectionLevel switch
+        {
+            "off" => CoreWebView2TrackingPreventionLevel.None,
+            "basic" => CoreWebView2TrackingPreventionLevel.Basic,
+            "balanced" => CoreWebView2TrackingPreventionLevel.Balanced,
+            "strict" => CoreWebView2TrackingPreventionLevel.Strict,
+            _ => _settings.TrackingProtectionEnabled
+                ? CoreWebView2TrackingPreventionLevel.Strict
+                : CoreWebView2TrackingPreventionLevel.None
+        };
 
     private string SearchTemplate => SearchEngines.GetTemplate(_settings.SearchEngine, Theme);
 
@@ -1044,6 +1160,23 @@ public partial class MainWindow : Window
                 break;
             case "hashFile":
                 await HashFileAsync(core);
+                break;
+            case "trustCurrentSite":
+                TrustCurrentSite();
+                break;
+            case "torInstall":
+                await InstallTorFromSettingsAsync();
+                break;
+            case "torStart":
+                await StartTorFromSettingsAsync();
+                break;
+            case "torReconnect":
+                _torService.Stop();
+                await StartTorFromSettingsAsync();
+                break;
+            case "torStop":
+                _torService.Stop();
+                SendSettingsState();
                 break;
             case "update":
                 if (_availableUpdate is null)
@@ -1177,6 +1310,7 @@ public partial class MainWindow : Window
 
     private void ChangeSetting(string? key, JsonElement value)
     {
+        var scriptPolicyChanged = key is "noScriptEnabled" or "noScriptMode" or "trustedScriptSites";
         switch (key)
         {
             case "searchEngine":
@@ -1193,9 +1327,41 @@ public partial class MainWindow : Window
                 break;
             case "trackingProtectionEnabled":
                 _settings.TrackingProtectionEnabled = value.GetBoolean();
+                _settings.TrackingProtectionLevel = _settings.TrackingProtectionEnabled ? "strict" : "off";
+                break;
+            case "trackingProtectionLevel":
+                _settings.TrackingProtectionLevel = value.GetString() switch
+                {
+                    "off" => "off",
+                    "basic" => "basic",
+                    "balanced" => "balanced",
+                    _ => "strict"
+                };
+                _settings.TrackingProtectionEnabled = _settings.TrackingProtectionLevel != "off";
                 break;
             case "httpsOnlyEnabled":
                 _settings.HttpsOnlyEnabled = value.GetBoolean();
+                break;
+            case "doNotTrackEnabled":
+                _settings.DoNotTrackEnabled = value.GetBoolean();
+                break;
+            case "noScriptEnabled":
+                _settings.NoScriptEnabled = value.GetBoolean();
+                break;
+            case "noScriptMode":
+                _settings.NoScriptMode = value.GetString() == "balanced" ? "balanced" : "strict";
+                break;
+            case "trustedScriptSites":
+                _settings.TrustedScriptSites = ParseTrustedSites(value.GetString());
+                break;
+            case "restoreTabsOnStartup":
+                _settings.RestoreTabsOnStartup = value.GetBoolean();
+                break;
+            case "askWhereToSaveDownloads":
+                _settings.AskWhereToSaveDownloads = value.GetBoolean();
+                break;
+            case "torBridges":
+                _settings.TorBridges = value.GetString() ?? "";
                 break;
             case "memorySaverEnabled":
                 _settings.MemorySaverEnabled = value.GetBoolean();
@@ -1206,6 +1372,12 @@ public partial class MainWindow : Window
         }
 
         SaveAndApplySettings();
+        if (scriptPolicyChanged)
+        {
+            foreach (var tab in _tabs)
+                if (tab.View?.CoreWebView2 is { } core && !InternalPages.IsInternal(core.Source))
+                    core.Reload();
+        }
     }
 
     private void SaveAndApplySettings()
@@ -1223,11 +1395,13 @@ public partial class MainWindow : Window
                 continue;
 
             core.Profile.PreferredTrackingPreventionLevel = TrackingLevel;
+            core.Settings.IsScriptEnabled = IsScriptEnabledFor(core.Source);
             SendTheme(core);
             if (_settings.HttpsOnlyEnabled && GetSecureUrl(core.Source) is { } secureUrl)
                 core.Navigate(secureUrl);
         }
 
+        RefreshPinnedExtensions();
         SendSettingsState();
     }
 
@@ -1260,7 +1434,7 @@ public partial class MainWindow : Window
     {
         type = "state",
         version = UpdateService.CurrentVersion.ToString(),
-        engines = SearchEngines.All.Select(engine => new { id = engine.Id, name = engine.Name }),
+        engines = SearchEngines.All.Select(engine => new { id = engine.Id, name = engine.Name, category = engine.Category }),
         themes = ThemeCatalog.All.Select(theme => new
         {
             id = theme.Id,
@@ -1284,6 +1458,12 @@ public partial class MainWindow : Window
             enabled = _extensions.Installed.Count(extension => extension.Enabled)
         },
         update = new { version = _availableUpdate?.TargetFullRelease.Version.ToString(), busy = _updateBusy, status = _updateStatus },
+        tor = new
+        {
+            installed = _torService.IsInstalled,
+            running = _torService.IsRunning,
+            status = string.IsNullOrWhiteSpace(_torNavigationStatus) ? _torService.Status : _torNavigationStatus
+        },
         settings = new
         {
             searchEngine = _settings.SearchEngine,
@@ -1291,11 +1471,195 @@ public partial class MainWindow : Window
             animationsEnabled = _settings.AnimationsEnabled,
             aiEnabled = _settings.AiEnabled,
             trackingProtectionEnabled = _settings.TrackingProtectionEnabled,
+            trackingProtectionLevel = TrackingLevel switch
+            {
+                CoreWebView2TrackingPreventionLevel.None => "off",
+                CoreWebView2TrackingPreventionLevel.Basic => "basic",
+                CoreWebView2TrackingPreventionLevel.Balanced => "balanced",
+                _ => "strict"
+            },
             httpsOnlyEnabled = _settings.HttpsOnlyEnabled,
+            doNotTrackEnabled = _settings.DoNotTrackEnabled,
+            noScriptEnabled = _settings.NoScriptEnabled,
+            noScriptMode = _settings.NoScriptMode,
+            trustedScriptSites = string.Join(Environment.NewLine, _settings.TrustedScriptSites),
+            restoreTabsOnStartup = _settings.RestoreTabsOnStartup,
+            askWhereToSaveDownloads = _settings.AskWhereToSaveDownloads,
+            torBridges = _settings.TorBridges,
             memorySaverEnabled = _settings.MemorySaverEnabled,
             memorySaverIdleSeconds = _settings.MemorySaverIdleSeconds
         }
     });
+
+    private static List<string> ParseTrustedSites(string? text) =>
+        (text ?? "").Split(new[] { '\r', '\n', ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(value => value.Trim().TrimStart('.').ToLowerInvariant())
+            .Where(value => value.Length > 0 && value.Length <= 253 &&
+                value.All(character => char.IsLetterOrDigit(character) || character is '.' or '-' or '*') &&
+                value.Contains('.') && !value.Contains("..", StringComparison.Ordinal))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(200)
+            .ToList();
+
+    private bool IsTrustedScriptSite(string host)
+    {
+        var normalized = host.TrimEnd('.').ToLowerInvariant();
+        return _settings.TrustedScriptSites.Any(entry =>
+        {
+            var allowed = entry.Trim().ToLowerInvariant();
+            if (allowed.StartsWith("*.", StringComparison.Ordinal))
+                allowed = allowed[2..];
+            return normalized.Equals(allowed, StringComparison.OrdinalIgnoreCase) ||
+                   normalized.EndsWith("." + allowed, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    private bool IsScriptEnabledFor(string? url)
+    {
+        if (InternalPages.IsInternal(url) || !_settings.NoScriptEnabled ||
+            !string.Equals(_settings.NoScriptMode, "strict", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) && IsTrustedScriptSite(uri.Host);
+    }
+
+    private bool ShouldBlockNoScriptScript(string pageUrl, string resourceUrl)
+    {
+        if (!_settings.NoScriptEnabled || InternalPages.IsInternal(pageUrl) ||
+            !Uri.TryCreate(pageUrl, UriKind.Absolute, out var pageUri) ||
+            !Uri.TryCreate(resourceUrl, UriKind.Absolute, out var resourceUri))
+            return false;
+
+        if (pageUri.Host.Equals(resourceUri.Host, StringComparison.OrdinalIgnoreCase))
+            return false;
+        return !IsTrustedScriptSite(resourceUri.Host);
+    }
+
+    private async Task StartTorNavigationAsync(CoreWebView2 core)
+    {
+        try
+        {
+            var progress = new Progress<string>(message =>
+            {
+                _torNavigationStatus = message;
+                SendSettingsState();
+            });
+            await _torService.StartAsync(_settings.TorBridges, progress);
+
+            // Navigate only to the most recently requested onion URL. A later clearnet
+            // navigation removes the pending entry and is never overwritten by this task.
+            if (_tabs.Any(tab => tab.View?.CoreWebView2 == core) &&
+                _torPendingNavigations.Remove(core, out var url))
+            {
+                _torAllowedNavigations.Add((core, url));
+                core.Navigate(url);
+            }
+        }
+        catch (Exception ex)
+        {
+            _torPendingNavigations.Remove(core);
+            await Dispatcher.InvokeAsync(() => DialogWindow.Show(
+                this, "Не удалось подключиться к Tor",
+                ex.Message + Environment.NewLine + "Проверьте мосты в Настройки → Tor.",
+                accept: "Понятно"));
+        }
+        finally
+        {
+            _torStartingViews.Remove(core);
+            _torNavigationStatus = "";
+            SendSettingsState();
+        }
+    }
+
+    private string _torNavigationStatus = "";
+
+    private async Task InstallTorFromSettingsAsync()
+    {
+        try
+        {
+            var progress = new Progress<string>(message =>
+            {
+                _torNavigationStatus = message;
+                SendSettingsState();
+            });
+            await _torService.InstallAsync(progress);
+            _torNavigationStatus = "Tor установлен";
+        }
+        catch (Exception ex) { _torNavigationStatus = "Ошибка установки Tor: " + ex.Message; }
+        SendSettingsState();
+    }
+
+    private async Task StartTorFromSettingsAsync()
+    {
+        try
+        {
+            var progress = new Progress<string>(message =>
+            {
+                _torNavigationStatus = message;
+                SendSettingsState();
+            });
+            await _torService.StartAsync(_settings.TorBridges, progress);
+            _torNavigationStatus = _torService.Status;
+        }
+        catch (Exception ex) { _torNavigationStatus = "Ошибка Tor: " + ex.Message; }
+        SendSettingsState();
+    }
+
+    private void TrustCurrentSite()
+    {
+        // The Settings page itself is internal; use the last real site tab if the current tab is 3rad://.
+        var target = _activeTab is { } active && BrowserHistoryStore.IsWebUrl(active.Url) &&
+                     !InternalPages.IsInternal(active.Url)
+            ? active
+            : _tabs.LastOrDefault(tab => tab.Url.Equals(_lastExternalUrl, StringComparison.OrdinalIgnoreCase));
+        if (target?.View?.CoreWebView2 is not { } core ||
+            !Uri.TryCreate(core.Source, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return;
+
+        if (!IsTrustedScriptSite(uri.Host))
+        {
+            _settings.TrustedScriptSites.Add(uri.Host.ToLowerInvariant());
+            _settings.TrustedScriptSites = ParseTrustedSites(string.Join(Environment.NewLine, _settings.TrustedScriptSites));
+            _settings.Save(SettingsPath);
+            core.Settings.IsScriptEnabled = true;
+            core.Reload();
+        }
+        SendSettingsState();
+    }
+
+    private List<string> LoadSession()
+    {
+        try
+        {
+            if (!File.Exists(SessionPath)) return [];
+            var saved = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(SessionPath)) ?? [];
+            return saved.Where(url => InternalPages.IsInternal(url) || BrowserHistoryStore.IsWebUrl(url))
+                .Where(url => !url.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(40)
+                .ToList();
+        }
+        catch { return []; }
+    }
+
+    private void SaveSession()
+    {
+        try
+        {
+            var urls = _tabs
+                .Select(tab => tab.Url)
+                .Where(url => InternalPages.IsInternal(url) || BrowserHistoryStore.IsWebUrl(url))
+                .Where(url => !url.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (_activeTab is { } active && urls.Remove(active.Url))
+                urls.Add(active.Url);
+            urls = urls.TakeLast(40).ToList();
+            File.WriteAllText(SessionPath, JsonSerializer.Serialize(urls));
+        }
+        catch { /* A session file must never prevent browsing or shutdown. */ }
+    }
 
     private async Task HashFileAsync(CoreWebView2 core)
     {
@@ -1325,15 +1689,18 @@ public partial class MainWindow : Window
 
     private void ToggleTrackingProtection()
     {
-        _settings.TrackingProtectionEnabled = !_settings.TrackingProtectionEnabled;
+        _settings.TrackingProtectionLevel = TrackingLevel == CoreWebView2TrackingPreventionLevel.None
+            ? "strict" : "off";
+        _settings.TrackingProtectionEnabled = _settings.TrackingProtectionLevel != "off";
         SaveAndApplySettings();
     }
 
     private void UpdateProtectionButton()
     {
-        ShieldButton.Opacity = _settings.TrackingProtectionEnabled ? 1 : 0.4;
-        ShieldButton.ToolTip = _settings.TrackingProtectionEnabled
-            ? "Защита от отслеживания включена"
+        var enabled = TrackingLevel != CoreWebView2TrackingPreventionLevel.None;
+        ShieldButton.Opacity = enabled ? 1 : 0.4;
+        ShieldButton.ToolTip = enabled
+            ? $"Защита от отслеживания: {_settings.TrackingProtectionLevel}"
             : "Защита от отслеживания выключена";
     }
 
@@ -1657,7 +2024,9 @@ public partial class MainWindow : Window
             request.Source.Cancel();
 
         RememberAiPanelWidth();
+        SaveSession();
         _settings.Save(SettingsPath);
+        _torService.Stop();
         if (_closeConfirmed)
             return;
 

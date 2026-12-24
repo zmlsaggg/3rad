@@ -1,6 +1,10 @@
 using System.Text.Json;
+using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
 using ThreeRad.Services;
 
@@ -64,6 +68,21 @@ public partial class MainWindow
         var installed = _extensions.Installed.FirstOrDefault(extension => extension.Id == id);
         switch (type)
         {
+            case "pin":
+                var pinned = root.GetProperty("value").GetBoolean();
+                if (pinned)
+                {
+                    if (!_settings.PinnedExtensions.Contains(id, StringComparer.OrdinalIgnoreCase))
+                        _settings.PinnedExtensions.Add(id);
+                }
+                else
+                {
+                    _settings.PinnedExtensions.RemoveAll(item => item.Equals(id, StringComparison.OrdinalIgnoreCase));
+                }
+                _settings.Save(SettingsPath);
+                RefreshPinnedExtensions();
+                SendExtensionsState();
+                break;
             case "details":
                 await SendStoreDetailsAsync(core, id);
                 break;
@@ -239,6 +258,7 @@ public partial class MainWindow
 
     private void SendExtensionsState()
     {
+        RefreshPinnedExtensions();
         foreach (var tab in _tabs)
         {
             if (tab.View?.CoreWebView2 is { } core && InternalPages.IsExtensions(core.Source))
@@ -258,6 +278,7 @@ public partial class MainWindow
             extension.Version,
             extension.Enabled,
             extension.BuiltIn,
+            pinned = _settings.PinnedExtensions.Contains(extension.Id, StringComparer.OrdinalIgnoreCase),
             hasOptions = extension.OptionsUrl is not null,
             hasPopup = extension.PopupUrl is not null
         }),
@@ -265,4 +286,58 @@ public partial class MainWindow
         status = _extensionStatus,
         checking = _extensionCheckBusy
     }, JsonSerializerOptions.Web);
+
+    private void RefreshPinnedExtensions()
+    {
+        PinnedExtensionsPanel.Children.Clear();
+        foreach (var id in _settings.PinnedExtensions.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var extension = _extensions.Installed.FirstOrDefault(item =>
+                item.Id.Equals(id, StringComparison.OrdinalIgnoreCase) && item.Enabled);
+            if (extension is null) continue;
+
+            object content;
+            if (_extensions.FindIcon(id) is { } iconPath)
+            {
+                try
+                {
+                    var icon = new BitmapImage();
+                    icon.BeginInit();
+                    icon.CacheOption = BitmapCacheOption.OnLoad;
+                    icon.DecodePixelWidth = 24;
+                    icon.UriSource = new Uri(iconPath, UriKind.Absolute);
+                    icon.EndInit();
+                    icon.Freeze();
+                    content = new Image { Source = icon, Width = 20, Height = 20, Stretch = Stretch.Uniform };
+                }
+                catch
+                {
+                    content = new TextBlock { Text = extension.Name.Length > 0 ? extension.Name[..1].ToUpperInvariant() : "E",
+                        FontWeight = FontWeights.SemiBold, VerticalAlignment = System.Windows.VerticalAlignment.Center };
+                }
+            }
+            else
+            {
+                content = new TextBlock { Text = extension.Name.Length > 0 ? extension.Name[..1].ToUpperInvariant() : "E",
+                    FontWeight = FontWeights.SemiBold, VerticalAlignment = System.Windows.VerticalAlignment.Center };
+            }
+
+            var button = new Button
+            {
+                Style = (Style)FindResource("ToolbarButton"),
+                Content = content,
+                Width = 34,
+                Height = 34,
+                Padding = new Thickness(5),
+                Margin = new Thickness(1, 0, 1, 0),
+                ToolTip = extension.Name
+            };
+            button.Click += async (_, _) =>
+            {
+                var target = extension.PopupUrl ?? extension.OptionsUrl ?? InternalPages.ExtensionsUrl;
+                await CreateTabAsync(target);
+            };
+            PinnedExtensionsPanel.Children.Add(button);
+        }
+    }
 }
