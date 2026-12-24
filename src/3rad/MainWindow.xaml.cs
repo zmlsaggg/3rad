@@ -65,6 +65,9 @@ public partial class MainWindow : Window
     private bool _restartForUpdate;
     private bool _closeConfirmed;
     private bool _extensionsStarted;
+    private bool _nativeProfilePrivacyInitialized;
+    private bool _nativeHistoryCleanupComplete;
+    private CoreWebView2Profile? _webViewProfile;
     private string? _pendingStartupNavigation;
 
     private string SettingsPath => Path.Combine(_dataRoot, "settings.json");
@@ -347,6 +350,7 @@ public partial class MainWindow : Window
                 return;
 
             ConfigureWebView(tab, view.CoreWebView2);
+            await InitializeNativeProfilePrivacyAsync(view.CoreWebView2);
             if (tab.PendingNavigation is { } pendingNavigation)
             {
                 tab.PendingNavigation = null;
@@ -376,6 +380,33 @@ public partial class MainWindow : Window
         // The user may have signed in to an AI service in another tab.
         if (InternalPages.IsSettings(tab.Url))
             await RefreshAiAccountsAsync(tab.View.CoreWebView2);
+    }
+
+    private async Task InitializeNativeProfilePrivacyAsync(CoreWebView2 core)
+    {
+        var profile = core.Profile;
+        _webViewProfile = profile;
+
+        // 3rad has its own encrypted password vault and encrypted visit history.
+        // Do not let the embedded Chromium profile independently retain form details or credentials.
+        profile.IsGeneralAutofillEnabled = false;
+        profile.IsPasswordAutosaveEnabled = false;
+
+        if (_nativeProfilePrivacyInitialized)
+            return;
+        _nativeProfilePrivacyInitialized = true;
+
+        // Chromium also keeps an internal History database beside 3rad's encrypted history.
+        // Clear only that duplicate; keep cookies, site storage and AI sign-in sessions intact.
+        try
+        {
+            await profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.BrowsingHistory);
+        }
+        catch
+        {
+            // Native history cleanup must not prevent the browser from opening.
+            _nativeProfilePrivacyInitialized = false;
+        }
     }
 
     private void ConfigureWebView(BrowserTab tab, CoreWebView2 core)
@@ -2767,7 +2798,7 @@ public partial class MainWindow : Window
 
     // The WebView2 control closes its whole window when a page calls window.close(). The event that
     // names the page comes right after, so the window waits for it before it closes.
-    private void OnClosing(object? sender, CancelEventArgs e)
+    private async void OnClosing(object? sender, CancelEventArgs e)
     {
         if (!_restartForUpdate && !_closeConfirmed && _settings.ConfirmCloseMultipleTabs && _tabs.Count > 1)
         {
@@ -2792,7 +2823,28 @@ public partial class MainWindow : Window
             _torService.Stop();
         }
         if (_closeConfirmed)
+        {
+            if (!_nativeHistoryCleanupComplete && _webViewProfile is { } profile)
+            {
+                e.Cancel = true;
+                _nativeHistoryCleanupComplete = true;
+                try
+                {
+                    // Do not remove cookies or site storage: existing website and AI sessions remain.
+                    await profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.BrowsingHistory);
+                }
+                catch
+                {
+                    _nativeHistoryCleanupComplete = false;
+                }
+
+                if (_nativeHistoryCleanupComplete)
+                    Close();
+                return;
+            }
+
             return;
+        }
 
         e.Cancel = true;
         Dispatcher.BeginInvoke(() =>
