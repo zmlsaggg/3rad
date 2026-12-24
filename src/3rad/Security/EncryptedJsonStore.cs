@@ -276,9 +276,12 @@ internal static class EncryptedJsonStore
         // Best effort only: SSD wear leveling and snapshots prevent guaranteed forensic erasure.
         try
         {
-            var length = new FileInfo(path).Length;
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None))
+            if (!File.Exists(path))
+                return;
+            try
             {
+                var length = new FileInfo(path).Length;
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None);
                 var zeros = new byte[8192];
                 while (length > 0)
                 {
@@ -288,10 +291,14 @@ internal static class EncryptedJsonStore
                 }
                 stream.Flush(flushToDisk: true);
             }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+
+            try { File.Delete(path); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
-        finally
-        {
-            File.Delete(path);
-        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 }
