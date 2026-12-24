@@ -1695,6 +1695,10 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 await CreateTabAsync(InternalPages.StartUrl);
                 break;
+            case (ModifierKeys.Control, Key.J):
+                e.Handled = true;
+                await OpenDownloadsAsync();
+                break;
             case (ModifierKeys.Control, Key.H):
                 e.Handled = true;
                 await OpenHistoryAsync();
