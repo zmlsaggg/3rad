@@ -69,11 +69,11 @@ internal static class MobileNotificationService
 
             var builder = new NotificationCompat.Builder(context, ChannelId)!;
             var icon = context.ApplicationInfo?.Icon ?? Android.Resource.Drawable.IcDialogInfo;
-            builder.SetSmallIcon(icon)
-                .SetContentTitle(title)
-                .SetContentText(body)
-                .SetAutoCancel(true)
-                .SetShowWhen(true);
+            builder.SetSmallIcon(icon);
+            builder.SetContentTitle(title);
+            builder.SetContentText(body);
+            builder.SetAutoCancel(true);
+            builder.SetShowWhen(true);
             manager.Notify(Random.Shared.Next(1000, 999999), builder.Build());
             return true;
         }
