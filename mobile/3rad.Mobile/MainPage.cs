@@ -504,22 +504,24 @@ public sealed class MainPage : ContentPage
 
         var usernameJson = JsonSerializer.Serialize(selected.Username);
         var passwordJson = JsonSerializer.Serialize(selected.Password);
-        var script = $"""
-            (() => {{
+        var script = """
+            (() => {
               const user = document.querySelector('input[autocomplete="username"], input[type="email"], input[type="text"]');
               const pass = document.querySelector('input[type="password"]');
               if (!pass) return 'no-password-field';
-              if (user) {{
-                user.value = {usernameJson};
-                user.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                user.dispatchEvent(new Event('change', {{ bubbles: true }}));
-              }}
-              pass.value = {passwordJson};
-              pass.dispatchEvent(new Event('input', {{ bubbles: true }}));
-              pass.dispatchEvent(new Event('change', {{ bubbles: true }}));
+              if (user) {
+                user.value = __THREERAD_USERNAME__;
+                user.dispatchEvent(new Event('input', { bubbles: true }));
+                user.dispatchEvent(new Event('change', { bubbles: true }));
+              }
+              pass.value = __THREERAD_PASSWORD__;
+              pass.dispatchEvent(new Event('input', { bubbles: true }));
+              pass.dispatchEvent(new Event('change', { bubbles: true }));
               return 'filled';
-            }})();
-            """;
+            })();
+            """
+            .Replace("__THREERAD_USERNAME__", usernameJson, StringComparison.Ordinal)
+            .Replace("__THREERAD_PASSWORD__", passwordJson, StringComparison.Ordinal);
         try
         {
             var result = await activeTab.Browser.EvaluateJavaScriptAsync(script);
