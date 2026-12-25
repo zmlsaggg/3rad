@@ -59,7 +59,7 @@ internal static class MobileNotificationService
             if (manager is null)
                 return false;
 
-            if (Build.VERSION.SdkInt >= BuildVersionCodes.O)
+            if (OperatingSystem.IsAndroidVersionAtLeast(26))
             {
                 var channel = new NotificationChannel(ChannelId, ChannelName, NotificationImportance.Default)
                 {
