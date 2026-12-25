@@ -1217,7 +1217,9 @@ public sealed class MainPage : ContentPage
     {
         foreach (var tab in _tabs)
         {
-            if (tab.Browser?.Handler?.PlatformView is not Android.Webkit.WebView native)
+            var browser = tab.Browser;
+            if (browser is null ||
+                browser.Handler?.PlatformView is not Android.Webkit.WebView native)
                 continue;
 
             var shouldPause = appInBackground ||
@@ -1235,7 +1237,7 @@ public sealed class MainPage : ContentPage
             // Do not suspend a tab while it is actively playing audio or video.
             // If script evaluation is unavailable, keep the page running rather than
             // risk interrupting media or losing work.
-            var mediaState = await GetMediaPlaybackStateAsync(tab.Browser);
+            var mediaState = await GetMediaPlaybackStateAsync(browser);
             if (mediaState is null || mediaState.Value)
             {
                 if (tab.IsPaused)
