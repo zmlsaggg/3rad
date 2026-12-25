@@ -68,6 +68,8 @@ internal static class MobileNotificationService
             }
 
             var builder = new NotificationCompat.Builder(context, ChannelId);
+            if (builder is null)
+                return false;
             var icon = context.ApplicationInfo?.Icon ?? Android.Resource.Drawable.IcDialogInfo;
             builder.SetSmallIcon(icon)
                 .SetContentTitle(title)
