@@ -22,7 +22,7 @@ public sealed class MainActivity : MauiAppCompatActivity
 {
     private const int DriveAuthorizationRequestCode = 0x3A7;
     private TaskCompletionSource<string>? _authorizationCompletion;
-    private AuthorizationClient? _authorizationClient;
+    private IAuthorizationClient? _authorizationClient;
 
     public static MainActivity? Current { get; private set; }
 
