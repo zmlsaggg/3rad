@@ -28,6 +28,7 @@
     <Resource Include="Pages\downloads.html" />
     <Resource Include="Pages\history.html" />
     <Resource Include="Pages\store.html" />
+    <Resource Include="Pages\bookmarks.html" />
     <Resource Include="Pages\controls.css" />
     <Resource Include="..\..\web\index.html" Link="Pages\index.html" />
     <Resource Include="..\..\web\base.css" Link="Pages\base.css" />
