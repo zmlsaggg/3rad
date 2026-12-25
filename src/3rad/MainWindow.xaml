@@ -17,8 +17,9 @@
 
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="44" />
-            <RowDefinition Height="50" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -61,7 +62,7 @@
             </DockPanel>
         </Border>
 
-        <Border Grid.Row="1" Background="{DynamicResource ToolbarBackground}" Padding="8,7,8,6"
+        <Border x:Name="ToolbarBorder" Grid.Row="1" Background="{DynamicResource ToolbarBackground}" Padding="8,7,8,6"
                 BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="0,0,0,1">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
@@ -85,6 +86,8 @@
                             Style="{StaticResource ToolbarButton}" />
                     <Button x:Name="StoreButton" Content="&#xE719;" ToolTip="Магазин приложений, игр и тем"
                             Style="{StaticResource ToolbarButton}" />
+                    <Button x:Name="SyncButton" Content="&#xE753;" ToolTip="Синхронизация устройств"
+                            Style="{StaticResource ToolbarButton}" />
                     <Button x:Name="MenuButton" Content="&#xE712;" ToolTip="Меню"
                             Style="{StaticResource ToolbarButton}" />
                 </StackPanel>
@@ -97,7 +100,7 @@
                                    Margin="14,0,6,0" />
                         <Grid>
                             <TextBlock Text="Введите запрос или адрес" FontSize="14" VerticalAlignment="Center"
-                                       Margin="4,0,16,0" IsHitTestVisible="False"
+                                       Margin="4,0,82,0" IsHitTestVisible="False"
                                        Foreground="{DynamicResource MutedForeground}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
@@ -112,14 +115,32 @@
                             </TextBlock>
                             <TextBox x:Name="AddressBox" BorderThickness="0" Background="Transparent"
                                      Foreground="{DynamicResource AppForeground}" CaretBrush="{DynamicResource AppForeground}"
-                                     VerticalContentAlignment="Center" FontSize="14" Padding="2,0,16,0" />
+                                     VerticalContentAlignment="Center" FontSize="14" Padding="2,0,82,0" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                        Margin="0,0,5,0">
+                                <Button x:Name="CredentialAutofillButton" Content="&#xE8D7;" ToolTip="Заполнить сохранённый пароль"
+                                        Visibility="Collapsed" Width="34" Height="34" Padding="0"
+                                        Style="{StaticResource ToolbarButton}" />
+                                <Button x:Name="BookmarkCurrentButton" Content="&#xE734;" ToolTip="Добавить в закладки"
+                                        Width="34" Height="34" Padding="0"
+                                        Style="{StaticResource ToolbarButton}" />
+                            </StackPanel>
                         </Grid>
                     </DockPanel>
                 </Border>
             </DockPanel>
         </Border>
 
-        <Grid Grid.Row="2">
+        <Border x:Name="BookmarksBarContainer" Grid.Row="2" Visibility="Collapsed"
+                Background="{DynamicResource ToolbarBackground}"
+                BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="0,0,0,1"
+                Padding="8,3">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="BookmarksBar" Orientation="Horizontal" />
+            </ScrollViewer>
+        </Border>
+
+        <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition MinWidth="400" />
                 <ColumnDefinition Width="Auto" />
@@ -145,9 +166,10 @@
                     <Button x:Name="MenuNewTab" Tag="&#xE710;" Content="Новая вкладка" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuDownloads" Tag="&#xE896;" Content="Загрузки" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuHistory" Tag="&#xE81C;" Content="История" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuPasswords" Tag="&#xE8D7;" Content="Заполнить пароль" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuManagePasswords" Tag="&#xE72E;" Content="Менеджер паролей" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuSync" Tag="&#xE8D4;" Content="Синхронизация устройств" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuBookmarks" Tag="&#xE734;" Content="Закладки" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuSync" Tag="&#xE753;" Content="Синхронизация устройств" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuPrivateWindow" Tag="&#xE8F1;" Content="Новое окно инкогнито" Style="{StaticResource MenuItemButton}" />
                     <Border Height="1" Margin="12,6" Background="{DynamicResource StrokeBrush}" />
                     <CheckBox x:Name="MenuTracking" Tag="&#xEA18;" Content="Защита от отслеживания" Style="{StaticResource MenuSwitch}" />
                     <CheckBox x:Name="MenuMemory" Tag="&#xE945;" Content="Экономия памяти" Style="{StaticResource MenuSwitch}" />
@@ -159,7 +181,15 @@
                 </StackPanel>
             </ContentControl>
         </local:SoftMenu>
-            <Popup x:Name="AddressSuggestionsPopup"
+        <Popup x:Name="ZoomToastPopup" PlacementTarget="{Binding ElementName=BrowserHost}"
+               Placement="Center" AllowsTransparency="True" StaysOpen="True">
+            <Border CornerRadius="18" Padding="24,14"
+                    Background="#D9232630" BorderBrush="#55FFFFFF" BorderThickness="1">
+                <TextBlock x:Name="ZoomToastText" Text="1.0x" FontSize="30" FontWeight="SemiBold"
+                           Foreground="White" HorizontalAlignment="Center" />
+            </Border>
+        </Popup>
+        <Popup x:Name="AddressSuggestionsPopup"
                PlacementTarget="{Binding ElementName=AddressBox}"
                Placement="Bottom" VerticalOffset="7" HorizontalOffset="0"
                StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
