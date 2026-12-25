@@ -26,6 +26,8 @@ internal sealed class MobileSettingsPage : ContentPage
     public event EventHandler? HistoryCleared;
     public event Func<Task>? BookmarksRequested;
     public event Func<Task>? DownloadsRequested;
+    public event Func<Task>? SiteSettingsRequested;
+    public event Func<Task>? ClearBrowsingDataRequested;
     public event Func<Task>? DataTransferRequested;
     public event Func<string, Task>? SyncRequested;
 
@@ -116,7 +118,8 @@ internal sealed class MobileSettingsPage : ContentPage
                     Toggle("Только HTTPS", "Автоматически повышать обычные HTTP-ссылки до HTTPS.", _httpsOnly)
 #if ANDROID
                     ,
-                    Toggle("Блокировать сторонние cookie", "Ограничивает сторонние cookie в Android WebView.", _thirdPartyCookies)
+                    Toggle("Блокировать сторонние cookie", "Ограничивает сторонние cookie в Android WebView.", _thirdPartyCookies),
+                    ActionButton("Настройки сайтов и разрешения", RequestSiteSettingsAsync, "#453b8d")
 #endif
                 ),
                 Section("Пароли и закладки"),
@@ -156,8 +159,12 @@ internal sealed class MobileSettingsPage : ContentPage
                 Section("Уведомления и данные"),
                 Card(
                     Toggle("Разрешить системные уведомления", "Управляется также настройками Android.", _notifications),
-                    ActionButton("Проверить уведомления", TestNotificationsAsync, "#303849"),
-                    ActionButton("Очистить историю", ClearHistoryAsync, "#493039")),
+                    ActionButton("Проверить уведомления", TestNotificationsAsync, "#303849")
+#if ANDROID
+                    ,
+                    ActionButton("Очистить данные браузера", RequestClearBrowsingDataAsync, "#493039")
+#endif
+                    ),
                 Section("Ограничения мобильной версии"),
                 Card(
                     new Label
@@ -230,6 +237,18 @@ internal sealed class MobileSettingsPage : ContentPage
             _settings.TrustedScriptSites = ParseTrustedSites(e.NewTextValue);
             _settings.Save();
         };
+    }
+
+    private async Task RequestClearBrowsingDataAsync()
+    {
+        if (ClearBrowsingDataRequested is { } handler)
+            await handler();
+    }
+
+    private async Task RequestSiteSettingsAsync()
+    {
+        if (SiteSettingsRequested is { } handler)
+            await handler();
     }
 
     private async Task RequestBookmarksAsync()

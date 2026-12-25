@@ -1,4 +1,6 @@
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Android.Runtime;
 using Android.Webkit;
 using Java.Interop;
@@ -9,7 +11,8 @@ namespace ThreeRad.Mobile;
 
 internal static class MobilePasswordCapture
 {
-    private static readonly ConditionalWeakTable<Android.Webkit.WebView, MobilePasswordJsBridge> Bridges = new();
+    private sealed record BridgeState(MobilePasswordJsBridge Bridge, string NewTabToken);
+    private static readonly ConditionalWeakTable<Android.Webkit.WebView, BridgeState> Bridges = new();
 
     private const string CaptureScript = """
         (() => {
@@ -45,6 +48,46 @@ internal static class MobilePasswordCapture
           else observe();
           document.addEventListener('focusin', scan, true);
           document.addEventListener('input', scan, true);
+
+          // WebView does not implement MAUI's target=_blank window creation. Route
+          // trusted link clicks into a real 3rad tab through the native bridge.
+          const safeWebUrl = raw => {
+            try {
+              const parsed = new URL(raw, location.href);
+              return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
+            } catch (_) { return null; }
+          };
+          let lastTrustedGesture = 0;
+          const markGesture = event => {
+            if (event.isTrusted) lastTrustedGesture = performance.now();
+          };
+          document.addEventListener('pointerdown', markGesture, true);
+          document.addEventListener('keydown', markGesture, true);
+          document.addEventListener('click', event => {
+            if (!event.isTrusted) return;
+            const anchor = event.target instanceof Element
+              ? event.target.closest('a[target="_blank"], a[target="_external"]')
+              : null;
+            if (!anchor) return;
+            const url = safeWebUrl(anchor.href);
+            if (!url || !window.ThreeRad?.openNewTab) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            try { window.ThreeRad.openNewTab(url, newTabToken); } catch (_) {}
+          }, true);
+          const newTabToken = __3RAD_NEW_TAB_TOKEN__;
+          window.open = function(rawUrl, target, ...rest) {
+            if (rawUrl && performance.now() - lastTrustedGesture < 2000) {
+              const url = safeWebUrl(rawUrl);
+              if (url && window.ThreeRad?.openNewTab) {
+                try { window.ThreeRad.openNewTab(url, newTabToken); } catch (_) {}
+                return null;
+              }
+            }
+            // Untrusted and automatic popups remain blocked.
+            return null;
+          };
+
           document.addEventListener('submit', event => {
             const form = event.target;
             if (!(form instanceof HTMLFormElement) || !window.ThreeRad) return;
@@ -67,7 +110,8 @@ internal static class MobilePasswordCapture
     public static void Attach(
         MauiWebView webView,
         Func<string, string, string, Task> onCredential,
-        Action<bool> onPasswordFormDetected)
+        Action<bool> onPasswordFormDetected,
+        Func<string, Task>? onNewTab = null)
     {
         void AttachNative()
         {
@@ -77,8 +121,9 @@ internal static class MobilePasswordCapture
                 return;
             try
             {
-                var bridge = new MobilePasswordJsBridge(onCredential, onPasswordFormDetected);
-                Bridges.Add(native, bridge);
+                var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+                var bridge = new MobilePasswordJsBridge(onCredential, onPasswordFormDetected, onNewTab, token);
+                Bridges.Add(native, new BridgeState(bridge, token));
                 native.AddJavascriptInterface(bridge, "ThreeRad");
             }
             catch
@@ -91,14 +136,26 @@ internal static class MobilePasswordCapture
         AttachNative();
     }
 
-    public static Task<string> InjectAsync(MauiWebView webView) =>
-        webView.EvaluateJavaScriptAsync(CaptureScript);
+    public static Task<string> InjectAsync(MauiWebView webView)
+    {
+        if (webView.Handler?.PlatformView is not Android.Webkit.WebView native ||
+            !Bridges.TryGetValue(native, out var state))
+            return Task.FromResult(string.Empty);
+
+        var script = CaptureScript.Replace(
+            "__3RAD_NEW_TAB_TOKEN__",
+            JsonSerializer.Serialize(state.NewTabToken),
+            StringComparison.Ordinal);
+        return webView.EvaluateJavaScriptAsync(script);
+    }
 
 }
 
 public sealed class MobilePasswordJsBridge(
     Func<string, string, string, Task> onCredential,
-    Action<bool> onPasswordFormDetected) : Java.Lang.Object
+    Action<bool> onPasswordFormDetected,
+    Func<string, Task>? onNewTab = null,
+    string newTabToken = "") : Java.Lang.Object
 {
     [JavascriptInterface]
     [Export("onPasswordFormDetected")]
@@ -108,6 +165,23 @@ public sealed class MobilePasswordJsBridge(
         {
             try { onPasswordFormDetected(hasPassword); }
             catch { }
+        });
+    }
+
+    [JavascriptInterface]
+    [Export("openNewTab")]
+    public void OpenNewTab(string? url, string? token)
+    {
+        if (string.IsNullOrWhiteSpace(url) || url.Length > 8192 || onNewTab is null ||
+            string.IsNullOrEmpty(token) ||
+            !CryptographicOperations.FixedTimeEquals(
+                System.Text.Encoding.UTF8.GetBytes(newTabToken),
+                System.Text.Encoding.UTF8.GetBytes(token)))
+            return;
+        MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            try { await onNewTab(url); }
+            catch { /* A website must never be able to crash the browser UI through this bridge. */ }
         });
     }
 

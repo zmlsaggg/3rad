@@ -79,6 +79,18 @@ internal sealed class MobilePasswordVault
         finally { _gate.Release(); }
     }
 
+    public async Task ClearAllAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (File.Exists(_path))
+                File.Delete(_path);
+            SecureStorage.Default.Remove(KeyName);
+        }
+        finally { _gate.Release(); }
+    }
+
     public async Task<IReadOnlyList<MobilePasswordEntry>> FindForHostAsync(string host)
     {
         var normalized = NormalizeHost(host);

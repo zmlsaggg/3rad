@@ -73,15 +73,25 @@ internal sealed class MobileHistoryStore
         finally { _gate.Release(); }
     }
 
-    public async Task ClearAsync()
+    public Task ClearAsync() => ClearAsync(null);
+
+    public async Task ClearAsync(DateTimeOffset? since)
     {
         await _gate.WaitAsync();
         try
         {
-            if (File.Exists(_path))
-                File.Delete(_path);
-            if (File.Exists(_legacyPath))
-                File.Delete(_legacyPath);
+            if (since is null)
+            {
+                if (File.Exists(_path))
+                    File.Delete(_path);
+                if (File.Exists(_legacyPath))
+                    File.Delete(_legacyPath);
+                return;
+            }
+
+            var entries = await ReadCoreAsync();
+            entries.RemoveAll(entry => entry.VisitedAt >= since.Value);
+            await WriteCoreAsync(entries);
         }
         finally { _gate.Release(); }
     }

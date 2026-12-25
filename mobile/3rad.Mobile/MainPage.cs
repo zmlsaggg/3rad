@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Storage;
@@ -22,6 +23,7 @@ public sealed class MainPage : ContentPage
     private readonly List<MobileBrowserTab> _tabs = [];
     private readonly MobileHistoryStore _historyStore = new();
     private readonly MobileSessionStore _sessionStore = new();
+    private readonly MobileSitePermissionStore _sitePermissionStore = new();
     private readonly MobilePasswordVault _passwordVault = new();
     private readonly MobileBookmarkStore _bookmarkStore = new();
     private MobileBrowserSettings _settings = MobileBrowserSettings.Load();
@@ -204,6 +206,7 @@ public sealed class MainPage : ContentPage
         };
 #if ANDROID
         MainActivity.BrowserAppActiveChanged += OnApplicationActivityChanged;
+        MobileSitePermissionPrompt.RequestAsync = RequestSitePermissionAsync;
 #endif
     }
 
@@ -1024,6 +1027,18 @@ public sealed class MainPage : ContentPage
     {
         var page = new MobileSettingsPage(_settings, _historyStore, _passwordVault);
         page.SettingsChanged += (_, _) => ApplySettingsToTabs();
+#if ANDROID
+        page.ClearBrowsingDataRequested += async () =>
+        {
+            await Navigation.PopModalAsync();
+            await OpenClearBrowsingDataAsync();
+        };
+        page.SiteSettingsRequested += async () =>
+        {
+            await Navigation.PopModalAsync();
+            await OpenSiteSettingsAsync();
+        };
+#endif
         page.BookmarksRequested += async () =>
         {
             await Navigation.PopModalAsync();
@@ -1042,6 +1057,222 @@ public sealed class MainPage : ContentPage
         page.SyncRequested += async password => await SyncDevicesAsync(password);
         await Navigation.PushModalAsync(CreateStyledNavigationPage(page));
     }
+
+    private async Task OpenClearBrowsingDataAsync()
+    {
+        var page = new MobileClearBrowsingDataPage(ClearBrowsingDataAsync);
+        await Navigation.PushModalAsync(CreateStyledNavigationPage(page));
+    }
+
+    private async Task ClearBrowsingDataAsync(MobileClearBrowsingDataOptions options)
+    {
+        if (options.ClearHistory)
+            await _historyStore.ClearAsync(options.HistorySinceUtc);
+
+        if (options.ClearPasswords)
+            await _passwordVault.ClearAllAsync();
+
+        if (options.ClearTabSession)
+        {
+            await _sessionStore.ClearAsync();
+            // The currently open tabs stay alive, but this process will not write the
+            // session back after the user explicitly removed it.
+            _sessionRestoreBlocked = true;
+        }
+
+        if (options.ClearSitePermissions)
+        {
+            await _sitePermissionStore.ClearAsync();
+#if ANDROID
+            Android.Webkit.GeolocationPermissions.Instance.ClearAll();
+#endif
+        }
+
+#if ANDROID
+        if (options.ClearCookies)
+        {
+            var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Android.Webkit.CookieManager.Instance?.RemoveAllCookies(new CookieRemovalCallback(completed));
+            Android.Webkit.CookieManager.Instance?.Flush();
+            if (Android.Webkit.CookieManager.Instance is not null)
+                await completed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        }
+
+        foreach (var tab in _tabs)
+        {
+            if (tab.Browser?.Handler?.PlatformView is not Android.Webkit.WebView native)
+                continue;
+            if (options.ClearHistory)
+                native.ClearHistory();
+            if (options.ClearCache)
+                native.ClearCache(true);
+            if (options.ClearSiteData)
+                native.ClearFormData();
+        }
+
+        if (options.ClearSiteData)
+            Android.Webkit.WebStorage.Instance?.DeleteAllData();
+
+        if (options.ClearDownloadHistory || options.DeleteDownloadedFiles)
+            MobileDownloadService.ClearList(options.DeleteDownloadedFiles);
+
+        if (options.ClearCookies || options.ClearCache || options.ClearSiteData)
+        {
+            foreach (var tab in _tabs)
+                if (tab.Browser is not null)
+                    tab.Browser.Reload();
+        }
+#else
+        if (options.ClearCookies || options.ClearCache || options.ClearSiteData ||
+            options.ClearDownloadHistory || options.DeleteDownloadedFiles)
+            throw new PlatformNotSupportedException("Очистка данных системного WebView доступна в Android-сборке.");
+#endif
+    }
+
+#if ANDROID
+    private sealed class CookieRemovalCallback(TaskCompletionSource<bool> completion)
+        : Java.Lang.Object, Android.Webkit.IValueCallback
+    {
+        public void OnReceiveValue(Java.Lang.Object? value) => completion.TrySetResult(true);
+    }
+#endif
+
+#if ANDROID
+    private async Task OpenSiteSettingsAsync()
+    {
+        var page = new MobileSiteSettingsPage(_settings, _sitePermissionStore);
+        page.SettingsChanged += (_, _) => ApplySettingsToTabs();
+        page.SitePermissionChanged += ReloadSitePermissionOriginAsync;
+        await Navigation.PushModalAsync(CreateStyledNavigationPage(page));
+    }
+
+    private async Task ReloadSitePermissionOriginAsync(string origin)
+    {
+        try
+        {
+            if (origin == "*")
+                Android.Webkit.GeolocationPermissions.Instance.ClearAll();
+            else
+                Android.Webkit.GeolocationPermissions.Instance.Clear(origin);
+        }
+        catch { }
+
+        foreach (var tab in _tabs)
+        {
+            if (tab.Browser is null)
+                continue;
+            var tabOrigin = MobileSitePermissionStore.NormalizeOrigin(tab.Url);
+            if (origin == "*" || string.Equals(origin, tabOrigin, StringComparison.OrdinalIgnoreCase))
+                tab.Browser.Reload();
+        }
+        await Task.CompletedTask;
+    }
+
+    private async Task OpenNewTabFromPageAsync(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+            !string.IsNullOrEmpty(uri.UserInfo) ||
+            uri.Host.EndsWith(".onion", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        await CreateTabAsync(uri.AbsoluteUri);
+    }
+
+    private async Task<MobileSitePermissionGrant> RequestSitePermissionAsync(
+        string origin, MobileSitePermissionType type)
+    {
+        var normalized = MobileSitePermissionStore.NormalizeOrigin(origin);
+        if (normalized is null)
+            return new MobileSitePermissionGrant(false, false);
+
+        MobileSitePermissionDecision decision;
+        try { decision = await _sitePermissionStore.GetDecisionAsync(normalized, type); }
+        catch { return new MobileSitePermissionGrant(false, false); }
+
+        var retain = decision != MobileSitePermissionDecision.Ask;
+        if (decision == MobileSitePermissionDecision.Ask)
+        {
+            var defaultValue = type switch
+            {
+                MobileSitePermissionType.Camera => _settings.DefaultCameraPermission,
+                MobileSitePermissionType.Microphone => _settings.DefaultMicrophonePermission,
+                MobileSitePermissionType.Location => _settings.DefaultLocationPermission,
+                _ => "block"
+            };
+            decision = defaultValue switch
+            {
+                "allow" => MobileSitePermissionDecision.Allow,
+                "block" => MobileSitePermissionDecision.Block,
+                _ => MobileSitePermissionDecision.Ask
+            };
+
+            if (decision == MobileSitePermissionDecision.Ask)
+            {
+                var feature = type switch
+                {
+                    MobileSitePermissionType.Camera => "камеру",
+                    MobileSitePermissionType.Microphone => "микрофон",
+                    MobileSitePermissionType.Location => "местоположение",
+                    _ => "устройство"
+                };
+                var choice = await DisplayActionSheetAsync(
+                    $"{new Uri(normalized).Host} запрашивает доступ к функции «{feature}»",
+                    "Отмена",
+                    null,
+                    "Разрешить один раз",
+                    "Всегда разрешать",
+                    "Блокировать");
+                if (choice == "Разрешить один раз")
+                {
+                    decision = MobileSitePermissionDecision.Allow;
+                    retain = false;
+                }
+                else if (choice == "Всегда разрешать")
+                {
+                    decision = MobileSitePermissionDecision.Allow;
+                    retain = true;
+                    await _sitePermissionStore.SetDecisionAsync(normalized, type, decision);
+                }
+                else if (choice == "Блокировать")
+                {
+                    decision = MobileSitePermissionDecision.Block;
+                    retain = true;
+                    await _sitePermissionStore.SetDecisionAsync(normalized, type, decision);
+                }
+                else
+                {
+                    return new MobileSitePermissionGrant(false, false);
+                }
+            }
+        }
+
+        if (decision != MobileSitePermissionDecision.Allow)
+            return new MobileSitePermissionGrant(false, retain);
+
+        var systemGranted = type switch
+        {
+            MobileSitePermissionType.Camera => await EnsureAndroidPermissionAsync<Permissions.Camera>(),
+            MobileSitePermissionType.Microphone => await EnsureAndroidPermissionAsync<Permissions.Microphone>(),
+            MobileSitePermissionType.Location => await EnsureAndroidPermissionAsync<Permissions.LocationWhenInUse>(),
+            _ => false
+        };
+        return new MobileSitePermissionGrant(systemGranted, retain);
+    }
+
+    private static async Task<bool> EnsureAndroidPermissionAsync<TPermission>()
+        where TPermission : Permissions.BasePlatformPermission, new()
+    {
+        try
+        {
+            var status = await Permissions.CheckStatusAsync<TPermission>();
+            if (status != PermissionStatus.Granted)
+                status = await Permissions.RequestAsync<TPermission>();
+            return status == PermissionStatus.Granted;
+        }
+        catch { return false; }
+    }
+#endif
 
     private async Task OpenBookmarksAsync()
     {
@@ -1190,7 +1421,8 @@ public sealed class MainPage : ContentPage
         MobilePasswordCapture.Attach(
             browser,
             (host, username, password) => OfferSaveCredentialAsync(tab, host, username, password),
-            hasPassword => _ = UpdateAutofillButtonAsync(tab, hasPassword));
+            hasPassword => _ = UpdateAutofillButtonAsync(tab, hasPassword),
+            OpenNewTabFromPageAsync);
 #endif
         var navigationStarted = false;
         void StartNavigation()
@@ -1271,8 +1503,14 @@ public sealed class MainPage : ContentPage
         try
         {
             var result = await browser.EvaluateJavaScriptAsync(
-                "(()=>{const m=[...document.querySelectorAll('audio,video')];" +
-                "return m.some(x=>!x.paused&&!x.ended&&x.readyState>2)?'playing':'idle';})()");
+                "(()=>{const scan=d=>{" +
+                "if([...d.querySelectorAll('audio,video')].some(x=>!x.paused&&!x.ended&&x.readyState>2))return true;" +
+                "for(const f of d.querySelectorAll('iframe')){" +
+                "const u=(f.src||'').toLowerCase();" +
+                "if(/youtube(-nocookie)?\\.com|youtu\\.be|vimeo\\.com|player\\.twitch\\.tv|twitch\\.tv|soundcloud\\.com|spotify\\.com|dailymotion\\.com|rutube\\.ru|vk\\.com\\/video|ok\\.ru\\/video|kick\\.com|streamable\\.com/.test(u))return true;" +
+                "try{if(f.contentDocument&&scan(f.contentDocument))return true;}catch(_){}" +
+                "}" +
+                "return false;};return scan(document)?'playing':'idle';})()");
             if (result?.Contains("playing", StringComparison.OrdinalIgnoreCase) == true)
                 return true;
             if (result?.Contains("idle", StringComparison.OrdinalIgnoreCase) == true)
