@@ -84,6 +84,14 @@ internal sealed class MobileBookmarkStore
             return _items.ToArray();
     }
 
+    public MobileBookmarkEntry? FindForUrl(string url)
+    {
+        EnsureInitialized();
+        lock (_gate)
+            return _items.FirstOrDefault(item => !item.IsDeleted &&
+                item.Url.Equals(url, StringComparison.OrdinalIgnoreCase));
+    }
+
     public bool Contains(string url)
     {
         EnsureInitialized();
