@@ -54,7 +54,7 @@ jobs:
           retention-days: 14
 
   android:
-    name: Build Android APK
+    name: Android APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
