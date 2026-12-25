@@ -46,6 +46,7 @@ public sealed class MainPage : ContentPage
         var newTab = CreateToolbarButton("+", "Новая вкладка");
         var history = CreateToolbarButton("◷", "История");
         var settings = CreateToolbarButton("⚙", "Настройки");
+        var sync = CreateToolbarButton("☁", "Синхронизация");
         var store = CreateToolbarButton("▦", "Магазин приложений и игр");
 
         // Mirror the desktop browser hierarchy while adapting its controls to touch:
@@ -74,6 +75,7 @@ public sealed class MainPage : ContentPage
         addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _address.BackgroundColor = Color.FromArgb("#252832");
         _address.HeightRequest = 44;
         _address.Margin = 0;
@@ -82,7 +84,8 @@ public sealed class MainPage : ContentPage
         addressRow.Add(newTab, 1, 0);
         addressRow.Add(history, 2, 0);
         addressRow.Add(settings, 3, 0);
-        addressRow.Add(store, 4, 0);
+        addressRow.Add(sync, 4, 0);
+        addressRow.Add(store, 5, 0);
 
         _tabsStrip = new HorizontalStackLayout { Spacing = 6, Padding = new Thickness(8, 5) };
         var tabsScroller = new ScrollView
@@ -114,6 +117,7 @@ public sealed class MainPage : ContentPage
         root.Add(tabsScroller, 0, 2);
         root.Add(_browserHost, 0, 3);
         root.Add(_status, 0, 4);
+        root.Scale = Math.Clamp(_settings.UiScale, 0.85, 1.25);
         Content = root;
 
         _backButton.Clicked += (_, _) =>
@@ -136,6 +140,12 @@ public sealed class MainPage : ContentPage
         };
         history.Clicked += async (_, _) => await OpenHistoryAsync();
         settings.Clicked += async (_, _) => await OpenSettingsAsync();
+        sync.Clicked += async (_, _) =>
+        {
+            var masterPassword = await MobileSyncPasswordPage.ShowAsync(this);
+            if (!string.IsNullOrEmpty(masterPassword))
+                await SyncDevicesAsync(masterPassword);
+        };
         store.Clicked += async (_, _) => await OpenStoreAsync();
 
         Appearing += async (_, _) =>
@@ -642,6 +652,8 @@ public sealed class MainPage : ContentPage
     private void ApplySettingsToTabs()
     {
         _settings = MobileBrowserSettings.Load();
+        if (Content is View root)
+            root.Scale = Math.Clamp(_settings.UiScale, 0.85, 1.25);
         foreach (var tab in _tabs)
         {
             if (tab.Browser is null || (_settings.MemorySaverEnabled && tab != _activeTab))
