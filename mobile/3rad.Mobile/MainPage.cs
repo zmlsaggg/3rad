@@ -686,7 +686,7 @@ public sealed class MainPage : ContentPage
     {
         Text = icon + "\n" + label,
         FontSize = 11,
-        FontAttributes = FontAttributes.SemiBold,
+        FontAttributes = FontAttributes.Bold,
         WidthRequest = 74,
         HeightRequest = 54,
         Padding = new Thickness(4, 3),
@@ -714,7 +714,6 @@ public sealed class MainPage : ContentPage
         var saved = _bookmarkStore.FindForUrl(tab.Url) is not null;
         _bookmarkButton.Text = saved ? "★" : "☆";
         _bookmarkButton.TextColor = saved ? Color.FromArgb("#d5c7ff") : Colors.White;
-        _bookmarkButton.ToolTip = saved ? "Удалить закладку" : "Добавить закладку";
     }
 
     private void ToggleCurrentBookmark()
