@@ -144,7 +144,7 @@ internal sealed class MobileProtectionPage : ContentPage
         _summary.Text =
             $"Заблокировано с запуска: {status.TotalBlocked:N0}\n" +
             $"Загружено поддерживаемых доменных правил: {status.TotalRules:N0}\n" +
-            $"Последнее успешное обновление: {(status.LastUpdateUtc is { } updated ? updated.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "ещё не выполнялось")}";
+            $"Последнее обновление: {(status.LastUpdateUtc is { } updated ? updated.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "ещё не выполнялось")}";
 
         _listStatuses.Children.Clear();
         _listStatuses.Children.Add(Section("СОСТОЯНИЕ СПИСКОВ"));
@@ -168,6 +168,26 @@ internal sealed class MobileProtectionPage : ContentPage
                     new Label { Text = detail + errorText, FontSize = 10.5, TextColor = string.IsNullOrWhiteSpace(list.LastError) ? Color.FromArgb("#929baa") : Color.FromArgb("#ff9d9d") }
                 }
             });
+        }
+
+        if (status.TopSources.Count > 0)
+        {
+            _listStatuses.Children.Add(new Label
+            {
+                Text = "БЛОКИРОВКИ ПО ИСТОЧНИКУ",
+                FontSize = 10,
+                FontAttributes = FontAttributes.Bold,
+                CharacterSpacing = 1.2,
+                TextColor = Color.FromArgb("#c8b7ff"),
+                Margin = new Thickness(0, 7, 0, 0)
+            });
+            foreach (var source in status.TopSources)
+                _listStatuses.Children.Add(new Label
+                {
+                    Text = $"{source.Source} · {source.Count:N0}",
+                    FontSize = 11,
+                    TextColor = Color.FromArgb("#aab2c0")
+                });
         }
 
         if (status.TopSites.Count > 0)
