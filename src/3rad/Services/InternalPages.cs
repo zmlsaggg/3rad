@@ -33,11 +33,13 @@ internal static class InternalPages
     public const string DownloadsUrl = Origin + "downloads";
     public const string HistoryUrl = Origin + "history";
     public const string StoreUrl = Origin + "store";
+    public const string BookmarksUrl = Origin + "bookmarks";
     private const string SettingsAddress = "3rad://settings";
     private const string ExtensionsAddress = "3rad://extensions";
     private const string DownloadsAddress = "3rad://downloads";
     private const string HistoryAddress = "3rad://history";
     private const string StoreAddress = "3rad://store";
+    private const string BookmarksAddress = "3rad://bookmarks";
     public static readonly string[] Filters = [StartUrl + "*", Origin + "*"];
 
     private static readonly Dictionary<string, string> Pages = new()
@@ -47,7 +49,8 @@ internal static class InternalPages
         [ExtensionsUrl] = "Pages/extensions.html",
         [DownloadsUrl] = "Pages/downloads.html",
         [HistoryUrl] = "Pages/history.html",
-        [StoreUrl] = "Pages/store.html"
+        [StoreUrl] = "Pages/store.html",
+        [BookmarksUrl] = "Pages/bookmarks.html"
     };
 
     private static readonly Dictionary<string, (string Resource, string ContentType)> Files = new()
@@ -69,7 +72,7 @@ internal static class InternalPages
     public static bool IsInternal(string? url) =>
         IsStart(url) || IsStartAsset(url) ||
         IsSettings(url) || IsExtensions(url) || IsDownloads(url) ||
-        IsHistory(url) || IsStore(url) || IsInternalAsset(url);
+        IsHistory(url) || IsStore(url) || IsBookmarks(url) || IsInternalAsset(url);
 
     private static bool IsStartAsset(string? value)
     {
@@ -88,6 +91,7 @@ internal static class InternalPages
     public static bool IsDownloads(string? url) => IsExactInternalPage(url, "downloads");
     public static bool IsHistory(string? url) => IsExactInternalPage(url, "history");
     public static bool IsStore(string? url) => IsExactInternalPage(url, "store");
+    public static bool IsBookmarks(string? url) => IsExactInternalPage(url, "bookmarks");
 
     private static bool IsExactInternalPage(string? value, string page) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
@@ -124,6 +128,7 @@ internal static class InternalPages
         : IsDownloads(url) ? DownloadsAddress
         : IsHistory(url) ? HistoryAddress
         : IsStore(url) ? StoreAddress
+        : IsBookmarks(url) ? BookmarksAddress
         : IsInternal(url) ? string.Empty : url;
 
     /// <returns>The page that <see cref="GetAddress"/> shows as the given address, or null.</returns>
@@ -133,6 +138,7 @@ internal static class InternalPages
         : address.Equals(DownloadsAddress, StringComparison.OrdinalIgnoreCase) ? DownloadsUrl
         : address.Equals(HistoryAddress, StringComparison.OrdinalIgnoreCase) ? HistoryUrl
         : address.Equals(StoreAddress, StringComparison.OrdinalIgnoreCase) ? StoreUrl
+        : address.Equals(BookmarksAddress, StringComparison.OrdinalIgnoreCase) ? BookmarksUrl
         : null;
 
     public static CoreWebView2WebResourceResponse CreateResponse(
