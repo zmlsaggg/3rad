@@ -21,6 +21,7 @@ internal sealed class MobileBrowserSettings
     public bool NotificationsEnabled { get; set; } = true;
     public bool RestoreTabsOnStartup { get; set; } = true;
     public bool MemorySaverEnabled { get; set; } = true;
+    public double UiScale { get; set; } = 1.0;
 
     public static MobileBrowserSettings Load()
     {
@@ -36,6 +37,7 @@ internal sealed class MobileBrowserSettings
             if (settings.NoScriptMode is not ("balanced" or "strict"))
                 settings.NoScriptMode = "strict";
             settings.TrustedScriptSites ??= [];
+            settings.UiScale = double.IsFinite(settings.UiScale) ? Math.Clamp(settings.UiScale, 0.85, 1.25) : 1.0;
             return settings;
         }
         catch
