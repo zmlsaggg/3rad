@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Перенос данных · 3rad"
-        Width="940" Height="860" MinWidth="780" MinHeight="760"
+        Width="960" Height="930" MinWidth="780" MinHeight="800"
         ResizeMode="CanResize" WindowStartupLocation="CenterOwner"
         Background="{DynamicResource PageBackground}"
         Foreground="{DynamicResource AppForeground}"
@@ -58,12 +58,36 @@
                 </Border>
             </StackPanel>
 
-            <StackPanel Grid.Column="1" Margin="12,0,0,0">
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Margin="12,0,0,0">
                 <Border Padding="20" CornerRadius="18"
                         BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1"
                         Background="{DynamicResource ToolbarBackground}" Margin="0,0,0,14">
                     <StackPanel>
-                        <TextBlock Text="03 · CSV с паролями" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Text="03 · Cookies JSON" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock x:Name="CookieJsonStatus"
+                                   Text="Импортируйте JSON из cookie-расширения или экспортируйте все cookies 3rad."
+                                   Margin="0,8,0,12" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedForeground}" />
+                        <WrapPanel>
+                            <Button x:Name="ImportCookiesJsonButton" Content="Импорт JSON" Padding="15,8"
+                                    Margin="0,0,8,0" Click="ImportCookiesJson_Click" />
+                            <Button x:Name="ExportCookiesJsonButton" Content="Экспорт JSON" Padding="15,8"
+                                    Click="ExportCookiesJson_Click" />
+                        </WrapPanel>
+                        <TextBlock Text="JSON поддерживает domain, name, value, path, expirationDate, secure, httpOnly, hostOnly и sameSite. Если Chrome/Edge пропустил App-Bound cookies, экспортируйте cookies нужного сайта (например, twitch.tv) в JSON через Cookie-Editor или аналогичное расширение и импортируйте файл сюда."
+                                   Margin="0,10,0,0" FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedForeground}" />
+                        <TextBlock Text="Файл содержит активные сессии — не отправляйте его посторонним и удалите после переноса."
+                                   Margin="0,7,0,0" FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedForeground}" />
+                    </StackPanel>
+                </Border>
+                <Border Padding="20" CornerRadius="18"
+                        BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1"
+                        Background="{DynamicResource ToolbarBackground}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="04 · CSV с паролями" FontSize="15" FontWeight="SemiBold" />
                         <TextBlock x:Name="CsvStatus"
                                    Text="Не выбран. Если исходный браузер разрешает прямой импорт, CSV не понадобится."
                                    Margin="0,8,0,14" FontSize="13" TextWrapping="Wrap"
@@ -75,7 +99,7 @@
                         BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1"
                         Background="{DynamicResource ToolbarBackground}" Margin="0,0,0,14">
                     <StackPanel>
-                        <TextBlock Text="04 · Safari и другие Web Extensions" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Text="05 · Safari и другие Web Extensions" FontSize="15" FontWeight="SemiBold" />
                         <TextBlock x:Name="ExtensionManifestStatus"
                                    Text="Для Safari выберите manifest.json из экспортированной/распакованной папки расширения."
                                    Margin="0,8,0,12" FontSize="12" TextWrapping="Wrap"
@@ -100,7 +124,8 @@
                                    Foreground="{DynamicResource MutedForeground}" />
                     </StackPanel>
                 </Border>
-            </StackPanel>
+              </StackPanel>
+            </ScrollViewer>
         </Grid>
 
         <StackPanel Grid.Row="2" Margin="0,22,0,0">
