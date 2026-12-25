@@ -2,7 +2,7 @@ using Android.App;
 using Android.Content;
 using Android.Content.PM;
 using Android.Gms.Auth.Api.Identity;
-using Android.Gms.Common.Api;
+using Android.Gms.Common.Apis;
 using Android.Gms.Extensions;
 using Android.OS;
 
