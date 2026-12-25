@@ -241,42 +241,79 @@ public sealed class MainPage : ContentPage
         _tabsStrip.Children.Clear();
         foreach (var tab in _tabs)
         {
-            var close = new Button
-            {
-                Text = "×",
-                FontSize = 13,
-                WidthRequest = 24,
-                HeightRequest = 30,
-                Padding = 0,
-                BackgroundColor = Colors.Transparent,
-                TextColor = Color.FromArgb("#b6bbc7")
-            };
-            close.Clicked += async (_, _) => await CloseTabAsync(tab);
-
+            var active = tab == _activeTab;
             var title = string.IsNullOrWhiteSpace(tab.Title) ? "Новая вкладка" : tab.Title;
-            if (title.Length > 20) title = title[..19] + "…";
-            var select = new Button
+            if (title.Length > 19) title = title[..18] + "…";
+            var initial = Uri.TryCreate(tab.Url, UriKind.Absolute, out var tabUri) &&
+                          !string.IsNullOrWhiteSpace(tabUri.Host)
+                ? tabUri.Host[0].ToString().ToUpperInvariant()
+                : "3";
+
+            var favicon = new Border
+            {
+                WidthRequest = 25,
+                HeightRequest = 25,
+                StrokeThickness = 0,
+                BackgroundColor = active
+                    ? Color.FromArgb("#514BB1")
+                    : Color.FromArgb("#343A48"),
+                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 8 },
+                Content = new Label
+                {
+                    Text = initial,
+                    FontSize = 12,
+                    FontAttributes = FontAttributes.Bold,
+                    TextColor = Colors.White,
+                    HorizontalTextAlignment = TextAlignment.Center,
+                    VerticalTextAlignment = TextAlignment.Center
+                }
+            };
+
+            var titleLabel = new Label
             {
                 Text = title,
                 FontSize = 12,
-                Padding = new Thickness(10, 0),
-                HeightRequest = 34,
-                CornerRadius = 10,
-                BackgroundColor = tab == _activeTab
-                    ? Color.FromArgb("#343a48")
-                    : Color.FromArgb("#222630"),
-                TextColor = Colors.White
+                FontAttributes = active ? FontAttributes.SemiBold : FontAttributes.None,
+                TextColor = active ? Colors.White : Color.FromArgb("#B8BECA"),
+                LineBreakMode = LineBreakMode.TailTruncation,
+                VerticalTextAlignment = TextAlignment.Center,
+                MaxLines = 1,
+                WidthRequest = 105
             };
-            select.Clicked += (_, _) => SelectTab(tab);
 
-            var item = new HorizontalStackLayout
+            var close = new Button
             {
-                Spacing = 0,
-                BackgroundColor = tab == _activeTab
-                    ? Color.FromArgb("#343a48")
-                    : Color.FromArgb("#20232b"),
-                Children = { select, close }
+                Text = "×",
+                FontSize = 16,
+                WidthRequest = 27,
+                HeightRequest = 30,
+                Padding = 0,
+                CornerRadius = 9,
+                BackgroundColor = Colors.Transparent,
+                TextColor = active ? Color.FromArgb("#D8D5FF") : Color.FromArgb("#8991A0")
             };
+            close.Clicked += async (_, _) => await CloseTabAsync(tab);
+
+            var content = new HorizontalStackLayout
+            {
+                Spacing = 8,
+                Padding = new Thickness(9, 0, 5, 0),
+                VerticalOptions = LayoutOptions.Center,
+                Children = { favicon, titleLabel, close }
+            };
+            var item = new Border
+            {
+                WidthRequest = 180,
+                HeightRequest = 42,
+                Margin = new Thickness(0, 0, 5, 0),
+                Padding = 0,
+                Stroke = active ? Color.FromArgb("#625BCE") : Color.FromArgb("#303642"),
+                StrokeThickness = active ? 1.4 : 1,
+                BackgroundColor = active ? Color.FromArgb("#292D3C") : Color.FromArgb("#1B1F27"),
+                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 13 },
+                Content = content
+            };
+            item.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => SelectTab(tab)) });
             _tabsStrip.Children.Add(item);
         }
     }
