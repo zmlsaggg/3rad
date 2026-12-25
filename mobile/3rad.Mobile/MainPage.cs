@@ -230,7 +230,12 @@ public sealed class MainPage : ContentPage
             return;
 
         _activeTab = tab;
-        EnsureBrowser(tab);
+        try { EnsureBrowser(tab); }
+        catch (Exception ex)
+        {
+            _status.Text = "Не удалось создать WebView: " + ex.Message;
+            return;
+        }
         foreach (var item in _tabs)
             if (item.Browser is not null)
                 item.Browser.IsVisible = item == tab;
@@ -353,7 +358,14 @@ public sealed class MainPage : ContentPage
 
         var destination = ResolveAddress(value);
         _address.Unfocus();
-        EnsureBrowser(_activeTab).Source = destination;
+        try
+        {
+            EnsureBrowser(_activeTab).Source = destination;
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Не удалось перейти: " + ex.Message;
+        }
     }
 
     private string ResolveAddress(string value)
@@ -720,8 +732,10 @@ public sealed class MainPage : ContentPage
         var browser = tab.Browser;
         if (browser is null)
             return;
-        _browserHost.Children.Remove(browser);
-        browser.Handler?.DisconnectHandler();
+        try { _browserHost.Children.Remove(browser); }
+        catch { }
+        try { browser.Handler?.DisconnectHandler(); }
+        catch { }
         tab.Browser = null;
     }
 
