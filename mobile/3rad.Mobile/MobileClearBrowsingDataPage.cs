@@ -64,7 +64,7 @@ internal sealed class MobileClearBrowsingDataPage : ContentPage
 
         var websiteOptions = Card(
             Section("Данные сайтов"),
-            Toggle("Cookies и авторизации", "Выйдет из аккаунтов на сайтах. Очищается для всего профиля WebView.", _cookies),
+            Toggle("Cookies", "Удаляет все cookies общего профиля WebView. Для токенов авторизации в LocalStorage дополнительно выбери «Данные сайтов».", _cookies),
             Toggle("Кэш и временные файлы", "Удаляет HTTP-кэш WebView для всех сайтов.", _cache),
             Toggle("Данные сайтов и LocalStorage", "Удаляет HTML5 Web Storage и legacy WebSQL для всего профиля. IndexedDB и OPFS системный WebView не очищает этим API.", _siteData),
             Toggle("Разрешения сайтов", "Сбрасывает сохранённые решения камеры, микрофона и геолокации.", _permissions));
@@ -77,7 +77,7 @@ internal sealed class MobileClearBrowsingDataPage : ContentPage
         var downloadOptions = Card(
             Section("Загрузки"),
             Toggle("История загрузок 3rad", "Удаляет только список загрузок внутри браузера.", _downloadHistory),
-            Toggle("Скачанные файлы", "Удаляет файлы и отменяет незавершённые загрузки из системной папки Downloads. Отдельное подтверждение.", _downloadedFiles));
+            Toggle("Скачанные файлы", "Удаляет файлы только заданий, отслеживаемых 3rad, и отменяет эти задания в системном Download Manager. Отдельное подтверждение.", _downloadedFiles));
 
         var note = new Label
         {
@@ -166,14 +166,14 @@ internal sealed class MobileClearBrowsingDataPage : ContentPage
             _downloadedFiles.IsToggled);
         var labels = new List<string>();
         if (options.ClearHistory) labels.Add("История посещений");
-        if (options.ClearCookies) labels.Add("Cookies и авторизации");
+        if (options.ClearCookies) labels.Add("Cookies общего WebView профиля");
         if (options.ClearCache) labels.Add("Кэш и временные файлы");
         if (options.ClearSiteData) labels.Add("Данные сайтов и LocalStorage");
         if (options.ClearSitePermissions) labels.Add("Разрешения сайтов");
         if (options.ClearPasswords) labels.Add("Сохранённые пароли");
         if (options.ClearTabSession) labels.Add("Сохранённая сессия вкладок");
         if (options.ClearDownloadHistory) labels.Add("История загрузок 3rad");
-        if (options.DeleteDownloadedFiles) labels.Add("Скачанные файлы + отмена активных загрузок");
+        if (options.DeleteDownloadedFiles) labels.Add("Файлы заданий 3rad + отмена этих загрузок");
         return (options, labels, labels.Count > 0);
     }
 
