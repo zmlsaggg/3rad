@@ -110,6 +110,7 @@ internal static class MobilePrivacyPlatform
                     CookieManager.Instance?.SetAcceptThirdPartyCookies(native, false);
 
                 native.SetWebViewClient(new MobilePrivacyWebViewClient(nativeHandler));
+                MobileDownloadService.Attach(native);
                 Apply(mauiView, mauiView.Source is UrlWebViewSource urlSource ? urlSource.Url : null);
             }
             catch

@@ -1,3 +1,4 @@
+using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using ThreeRad.Shared;
@@ -23,110 +24,164 @@ internal sealed class MobileSettingsPage : ContentPage
 
     public event EventHandler? SettingsChanged;
     public event EventHandler? HistoryCleared;
-    public event EventHandler? FillPasswordRequested;
     public event Func<Task>? BookmarksRequested;
+    public event Func<Task>? DownloadsRequested;
+    public event Func<Task>? DataTransferRequested;
     public event Func<string, Task>? SyncRequested;
 
-    public MobileSettingsPage(MobileBrowserSettings settings, MobileHistoryStore history, MobilePasswordVault passwordVault)
+    public MobileSettingsPage(
+        MobileBrowserSettings settings,
+        MobileHistoryStore history,
+        MobilePasswordVault passwordVault)
     {
         _settings = settings;
         _history = history;
         _passwordVault = passwordVault;
-        Title = "Настройки 3rad";
-        BackgroundColor = Color.FromArgb("#111216");
+        Title = "Настройки";
+        BackgroundColor = Color.FromArgb("#101116");
 
+        ConfigurePicker(_searchEngine);
         _searchEngine.ItemsSource = SharedSearchEngineCatalog.All.Select(item => item.Name).ToList();
         _searchEngine.SelectedIndex = Math.Max(0, SharedSearchEngineCatalog.All.ToList()
             .FindIndex(item => item.Id == settings.SearchEngine));
 
-        _trackingLevel.ItemsSource = new[] { "Выкл.", "Базовая", "Сбалансированная", "Строгая" };
+        ConfigurePicker(_trackingLevel);
+        _trackingLevel.ItemsSource = new[] { "Выключено", "Базовая", "Сбалансированная", "Строгая" };
         _trackingLevel.SelectedIndex = settings.TrackingProtectionLevel switch
         {
             "off" => 0, "basic" => 1, "strict" => 3, _ => 2
         };
 
+        ConfigurePicker(_uiScale);
         _uiScale.ItemsSource = new[] { "85%", "90%", "100%", "110%", "120%", "125%" };
         _uiScale.SelectedIndex = settings.UiScale switch
         {
             <= 0.87 => 0, <= 0.95 => 1, <= 1.04 => 2, <= 1.15 => 3, <= 1.22 => 4, _ => 5
         };
 
+        ConfigurePicker(_scriptMode);
         _scriptMode.ItemsSource = new[] { "Сбалансированный", "Строгий" };
         _scriptMode.SelectedIndex = settings.NoScriptMode == "strict" ? 1 : 0;
-        _noScript.IsToggled = settings.NoScriptEnabled;
-        _httpsOnly.IsToggled = settings.HttpsOnlyEnabled;
-        _thirdPartyCookies.IsToggled = settings.BlockThirdPartyCookies;
-        _notifications.IsToggled = settings.NotificationsEnabled;
-        _restoreTabs.IsToggled = settings.RestoreTabsOnStartup;
-        _memorySaver.IsToggled = settings.MemorySaverEnabled;
-        _trustedSites.Text = string.Join(Environment.NewLine, settings.TrustedScriptSites);
 
-        var content = new VerticalStackLayout
+        ConfigureSwitch(_noScript, settings.NoScriptEnabled);
+        ConfigureSwitch(_httpsOnly, settings.HttpsOnlyEnabled);
+        ConfigureSwitch(_thirdPartyCookies, settings.BlockThirdPartyCookies);
+        ConfigureSwitch(_notifications, settings.NotificationsEnabled);
+        ConfigureSwitch(_restoreTabs, settings.RestoreTabsOnStartup);
+        ConfigureSwitch(_memorySaver, settings.MemorySaverEnabled);
+
+        _trustedSites.Text = string.Join(Environment.NewLine, settings.TrustedScriptSites);
+        _trustedSites.HeightRequest = 112;
+        _trustedSites.AutoSize = EditorAutoSizeOption.Disabled;
+        _trustedSites.BackgroundColor = Color.FromArgb("#20242e");
+        _trustedSites.TextColor = Colors.White;
+        _trustedSites.Placeholder = "example.com\n*.trusted.example";
+        _trustedSites.PlaceholderColor = Color.FromArgb("#788293");
+
+        var header = new VerticalStackLayout
         {
-            Padding = new Thickness(18, 12),
-            Spacing = 14,
+            Spacing = 5,
+            Margin = new Thickness(18, 19, 18, 8),
             Children =
             {
-                Section("Поиск"),
-                Field("Поисковая система", _searchEngine),
-                Section("Приватность и защита"),
-                Field("Защита от отслеживания", _trackingLevel),
-                Toggle("NoScript · блокировать JavaScript", _noScript),
-                Field("Режим NoScript", _scriptMode),
-                new Label
-                {
-                    Text = "Сбалансированный режим оставляет JavaScript включённым и опирается на фильтр известных трекеров. " +
-                           "Строгий режим выключает JavaScript на недоверенных доменах.",
-                    TextColor = Color.FromArgb("#9ca0ad"),
-                    FontSize = 12
-                },
-                Field("Доверенные домены (один на строку)", _trustedSites),
-                MakeButton("Сохранить доверенные домены", SaveTrustedSitesAsync),
-                Toggle("Только HTTPS", _httpsOnly),
-                Toggle("Блокировать сторонние cookie (Android)", _thirdPartyCookies),
-                Section("Пароли"),
-                MakeButton("Менеджер паролей", OpenPasswordManagerAsync),
-                MakeButton("Заполнить пароль на текущем сайте", RequestFillPasswordAsync),
-                new Label
-                {
-                    Text = "Пароли сохраняются только после подтверждения и хранятся локально в зашифрованном хранилище.",
-                    TextColor = Color.FromArgb("#9ca0ad"),
-                    FontSize = 12
-                },
-#if ANDROID
-                Section("Синхронизация"),
-                MakeButton("Синхронизация устройств", RequestSyncAsync),
-                new Label
-                {
-                    Text = "История и сохранённые пароли шифруются на устройстве мастер-паролем перед отправкой в Google Drive.",
-                    TextColor = Color.FromArgb("#9ca0ad"),
-                    FontSize = 12
-                },
-#endif
-                Section("Производительность"),
-                Toggle("Экономия памяти · закрывать фоновые WebView", _memorySaver),
-                Section("Удобство"),
-                Field("Размер интерфейса", _uiScale),
-                MakeButton("Закладки", RequestBookmarksAsync),
-                Toggle("Восстанавливать вкладки при запуске", _restoreTabs),
-                Section("Уведомления"),
-                Toggle("Разрешить системные уведомления", _notifications),
-                MakeButton("Проверить уведомления", TestNotificationsAsync),
-                MakeButton("Очистить историю", ClearHistoryAsync),
-                Section("Совместимость"),
-                new Label
-                {
-                    Text = "Tor, .onion и расширения Chrome пока не переносятся в мобильный движок. " +
-                           "Адреса .onion блокируются, чтобы не отправлять их в обычный DNS. " +
-                           "Пароли доступны через отдельный зашифрованный менеджер.",
-                    TextColor = Color.FromArgb("#a7adba"),
-                    FontSize = 12
-                },
-                MakeButton("Готово", async () => await Navigation.PopModalAsync())
+                new Label { Text = "Настройки 3rad", FontSize = 26, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                new Label { Text = "Управление браузером и защитой на устройстве.", FontSize = 12, TextColor = Color.FromArgb("#9ca4b4") }
             }
         };
 
-        Content = new ScrollView { Content = content };
+        var content = new VerticalStackLayout
+        {
+            Padding = new Thickness(16, 0, 16, 25),
+            Spacing = 13,
+            Children =
+            {
+                Section("Общие"),
+                Card(
+                    Field("Поисковая система", _searchEngine),
+                    Field("Размер интерфейса", _uiScale),
+                    Toggle("Восстанавливать вкладки при запуске", "Открыть последние страницы после перезапуска.", _restoreTabs)),
+                Section("Приватность и защита"),
+                Card(
+                    Field("Защита от отслеживания", _trackingLevel),
+                    Toggle("NoScript · блокировать JavaScript", "Строгий режим выключает скрипты на недоверенных доменах.", _noScript),
+                    Field("Режим NoScript", _scriptMode),
+                    new Label
+                    {
+                        Text = "Сбалансированный режим оставляет JavaScript включённым и блокирует известные трекеры. Строгий режим отключает JavaScript, пока домен не добавлен в доверенные.",
+                        FontSize = 11,
+                        TextColor = Color.FromArgb("#9ca4b4")
+                    },
+                    Field("Доверенные домены · один на строку", _trustedSites),
+                    ActionButton("Сохранить доверенные домены", SaveTrustedSitesAsync, "#303849"),
+                    Toggle("Только HTTPS", "Автоматически повышать обычные HTTP-ссылки до HTTPS.", _httpsOnly)
+#if ANDROID
+                    ,
+                    Toggle("Блокировать сторонние cookie", "Ограничивает сторонние cookie в Android WebView.", _thirdPartyCookies)
+#endif
+                ),
+                Section("Пароли и закладки"),
+                Card(
+                    ActionButton("Менеджер паролей", OpenPasswordManagerAsync, "#453b8d"),
+                    new Label
+                    {
+                        Text = "Пароли сохраняются только после подтверждения и хранятся локально в зашифрованном хранилище.",
+                        FontSize = 11,
+                        TextColor = Color.FromArgb("#9ca4b4")
+                    },
+                    ActionButton("Открыть закладки", RequestBookmarksAsync, "#303849")),
+#if ANDROID
+                Section("Загрузки и перенос данных"),
+                Card(
+                    ActionButton("Открыть загрузки", RequestDownloadsAsync, "#303849"),
+                    ActionButton("Импорт или экспорт браузерных данных", RequestDataTransferAsync, "#453b8d"),
+                    new Label
+                    {
+                        Text = "Импорт доступен через экспортированные HTML-закладки и CSV-пароли. Android изолирует приватные профили приложений, поэтому 3rad не читает закрытые базы Chrome/Firefox напрямую.",
+                        FontSize = 11,
+                        TextColor = Color.FromArgb("#9ca4b4")
+                    }),
+                Section("Синхронизация устройств"),
+                Card(
+                    ActionButton("Синхронизировать с Google Drive", RequestSyncAsync, "#5147a8"),
+                    new Label
+                    {
+                        Text = "История, пароли, cookies и закладки шифруются на устройстве мастер-паролем перед отправкой в скрытую папку appDataFolder вашего Google Drive. Настройки браузера и сами загруженные файлы не синхронизируются.",
+                        FontSize = 11,
+                        TextColor = Color.FromArgb("#9ca4b4")
+                    }),
+#endif
+                Section("Производительность"),
+                Card(
+                    Toggle("Экономия памяти", "Освобождать фоновые WebView; вкладки сохраняются как адреса.", _memorySaver)),
+                Section("Уведомления и данные"),
+                Card(
+                    Toggle("Разрешить системные уведомления", "Управляется также настройками Android.", _notifications),
+                    ActionButton("Проверить уведомления", TestNotificationsAsync, "#303849"),
+                    ActionButton("Очистить историю", ClearHistoryAsync, "#493039")),
+                Section("Ограничения мобильной версии"),
+                Card(
+                    new Label
+                    {
+                        Text = "Мобильный движок использует системный Android WebView. Установка расширений Chrome и маршрутизация через Tor здесь не поддерживаются. Отдельный режим инкогнито пока не включён, поскольку вкладки используют общее хранилище cookies Android WebView.",
+                        FontSize = 11,
+                        TextColor = Color.FromArgb("#aab2c0")
+                    }),
+                Section("О приложении"),
+                Card(
+                    ActionButton("Политика конфиденциальности", OpenPrivacyPolicyAsync, "#303849"),
+                    ActionButton("Готово", async () => await Navigation.PopModalAsync(), "#5147a8"))
+            }
+        };
+
+        Content = new ScrollView
+        {
+            Content = new VerticalStackLayout
+            {
+                Spacing = 0,
+                Children = { header, content }
+            }
+        };
+
         _searchEngine.SelectedIndexChanged += (_, _) =>
         {
             if (_searchEngine.SelectedIndex >= 0)
@@ -144,6 +199,14 @@ internal sealed class MobileSettingsPage : ContentPage
         _scriptMode.SelectedIndexChanged += (_, _) =>
         {
             _settings.NoScriptMode = _scriptMode.SelectedIndex == 1 ? "strict" : "balanced";
+            SaveSettings();
+        };
+        _uiScale.SelectedIndexChanged += (_, _) =>
+        {
+            _settings.UiScale = _uiScale.SelectedIndex switch
+            {
+                0 => 0.85, 1 => 0.9, 3 => 1.1, 4 => 1.2, 5 => 1.25, _ => 1.0
+            };
             SaveSettings();
         };
         _noScript.Toggled += (_, e) => { _settings.NoScriptEnabled = e.Value; SaveSettings(); };
@@ -175,6 +238,18 @@ internal sealed class MobileSettingsPage : ContentPage
             await handler();
     }
 
+    private async Task RequestDownloadsAsync()
+    {
+        if (DownloadsRequested is { } handler)
+            await handler();
+    }
+
+    private async Task RequestDataTransferAsync()
+    {
+        if (DataTransferRequested is { } handler)
+            await handler();
+    }
+
     private async Task RequestSyncAsync()
     {
         var masterPassword = await MobileSyncPasswordPage.ShowAsync(this);
@@ -190,12 +265,6 @@ internal sealed class MobileSettingsPage : ContentPage
         await Navigation.PushAsync(new MobilePasswordManagerPage(_passwordVault));
     }
 
-    private async Task RequestFillPasswordAsync()
-    {
-        await Navigation.PopModalAsync();
-        FillPasswordRequested?.Invoke(this, EventArgs.Empty);
-    }
-
     private void SaveSettings()
     {
         _settings.Save();
@@ -207,6 +276,11 @@ internal sealed class MobileSettingsPage : ContentPage
         _settings.TrustedScriptSites = ParseTrustedSites(_trustedSites.Text);
         SaveSettings();
         return Task.CompletedTask;
+    }
+
+    private async Task OpenPrivacyPolicyAsync()
+    {
+        await Launcher.Default.OpenAsync("https://zmlsaggg.github.io/privacy.html");
     }
 
     private async Task TestNotificationsAsync()
@@ -223,6 +297,97 @@ internal sealed class MobileSettingsPage : ContentPage
         await _history.ClearAsync();
         HistoryCleared?.Invoke(this, EventArgs.Empty);
         await DisplayAlertAsync("История", "История очищена.", "OK");
+    }
+
+    private void ConfigurePicker(Picker picker)
+    {
+        picker.TextColor = Colors.White;
+        picker.TitleColor = Color.FromArgb("#929baa");
+        picker.BackgroundColor = Color.FromArgb("#20242e");
+        picker.FontSize = 13;
+        picker.HeightRequest = 45;
+    }
+
+    private static void ConfigureSwitch(Switch toggle, bool value)
+    {
+        toggle.IsToggled = value;
+        toggle.OnColor = Color.FromArgb("#7765d7");
+        toggle.ThumbColor = Colors.White;
+        toggle.Scale = 0.93;
+    }
+
+    private static View Field(string label, View input) => new VerticalStackLayout
+    {
+        Spacing = 6,
+        Children =
+        {
+            new Label { Text = label, FontSize = 11, FontAttributes = FontAttributes.Bold, TextColor = Color.FromArgb("#aab2c0") },
+            input
+        }
+    };
+
+    private static View Toggle(string title, string description, Switch control)
+    {
+        var grid = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+            ColumnSpacing = 12
+        };
+        grid.Add(new VerticalStackLayout
+        {
+            Spacing = 3,
+            Children =
+            {
+                new Label { Text = title, FontSize = 13, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                new Label { Text = description, FontSize = 10.5, TextColor = Color.FromArgb("#929baa") }
+            }
+        }, 0, 0);
+        grid.Add(control, 1, 0);
+        return grid;
+    }
+
+    private static View Section(string title) => new Label
+    {
+        Text = title.ToUpperInvariant(),
+        FontSize = 10,
+        FontAttributes = FontAttributes.Bold,
+        CharacterSpacing = 1.5,
+        TextColor = Color.FromArgb("#c8b7ff"),
+        Margin = new Thickness(3, 8, 0, 0)
+    };
+
+    private static Border Card(params View[] children)
+    {
+        var stack = new VerticalStackLayout { Spacing = 14 };
+        foreach (var child in children)
+            stack.Children.Add(child);
+        return new Border
+        {
+            Padding = 15,
+            BackgroundColor = Color.FromArgb("#1a1e27"),
+            Stroke = Color.FromArgb("#303746"),
+            StrokeThickness = 1,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 18 },
+            Content = stack
+        };
+    }
+
+    private static Button ActionButton(string text, Func<Task> action, string background)
+    {
+        var button = new Button
+        {
+            Text = text,
+            BackgroundColor = Color.FromArgb(background),
+            TextColor = Colors.White,
+            CornerRadius = 12,
+            HeightRequest = 43,
+            Padding = new Thickness(14, 8),
+            FontSize = 12,
+            FontAttributes = FontAttributes.Bold,
+            HorizontalOptions = LayoutOptions.Fill
+        };
+        button.Clicked += async (_, _) => await action();
+        return button;
     }
 
     private static List<string> ParseTrustedSites(string? text) =>
@@ -243,94 +408,4 @@ internal sealed class MobileSettingsPage : ContentPage
             .Take(200)
             .ToList();
 
-    private static Label Section(string text) => new()
-    {
-        Text = text,
-        FontSize = 16,
-        FontAttributes = FontAttributes.Bold,
-        TextColor = Colors.White,
-        Margin = new Thickness(0, 8, 0, 0)
-    };
-
-    private static View Field(string label, View input) => new VerticalStackLayout
-    {
-        Spacing = 5,
-        Children =
-        {
-            new Label { Text = label, FontSize = 13, TextColor = Color.FromArgb("#c4c8d1") },
-            input
-        }
-    };
-
-    private static View Toggle(string label, Switch value) => new Grid
-    {
-        ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
-        Children =
-        {
-            new Label { Text = label, TextColor = Colors.White, VerticalOptions = LayoutOptions.Center, FontSize = 14 },
-            value
-        }
-    }.AlsoSetColumn(value, 1);
-
-    private static Button MakeButton(string text, Func<Task> action)
-    {
-        var button = new Button
-        {
-            Text = text,
-            BackgroundColor = Color.FromArgb("#303746"),
-            TextColor = Colors.White,
-            CornerRadius = 12
-        };
-        button.Clicked += async (_, _) => await action();
-        return button;
-    }
-}
-
-internal static class MobileGridExtensions
-{
-    public static Grid AlsoSetColumn(this Grid grid, View view, int column)
-    {
-        Grid.SetColumn(view, column);
-        return grid;
-    }
-}
-
-internal sealed class MobileHistoryPage : ContentPage
-{
-    public MobileHistoryPage(
-        IReadOnlyList<MobileHistoryEntry> entries,
-        Func<MobileHistoryEntry, Task> open,
-        Func<Task> clear)
-    {
-        Title = "История";
-        BackgroundColor = Color.FromArgb("#111216");
-        var list = new VerticalStackLayout { Padding = 16, Spacing = 8 };
-        foreach (var entry in entries)
-        {
-            var button = new Button
-            {
-                Text = $"{entry.Title}\n{entry.Url}\n{entry.VisitedAt.ToLocalTime():g}",
-                HorizontalOptions = LayoutOptions.Fill,
-                BackgroundColor = Color.FromArgb("#252a34"),
-                TextColor = Colors.White,
-                CornerRadius = 12,
-                FontSize = 12
-            };
-            button.Clicked += async (_, _) => await open(entry);
-            list.Children.Add(button);
-        }
-
-        if (entries.Count == 0)
-            list.Children.Add(new Label { Text = "История пока пуста.", TextColor = Colors.White });
-
-        var clearButton = new Button
-        {
-            Text = "Очистить историю",
-            BackgroundColor = Color.FromArgb("#493039"),
-            TextColor = Colors.White
-        };
-        clearButton.Clicked += async (_, _) => await clear();
-        list.Children.Add(clearButton);
-        Content = new ScrollView { Content = list };
-    }
 }

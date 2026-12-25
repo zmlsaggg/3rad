@@ -15,11 +15,41 @@ internal static class MobilePasswordCapture
         (() => {
           if (window.top !== window || window.__threeRadPasswordCapture) return;
           window.__threeRadPasswordCapture = true;
+          let lastDetected = null;
+          let scanQueued = false;
+          const scan = () => {
+            if (scanQueued) return;
+            scanQueued = true;
+            requestAnimationFrame(() => {
+              scanQueued = false;
+              const hasPassword = [...document.querySelectorAll('input[type="password"]:not([disabled])')]
+                .some(field => field.getClientRects().length &&
+                  getComputedStyle(field).visibility !== 'hidden');
+              if (hasPassword === lastDetected) return;
+              lastDetected = hasPassword;
+              try { window.ThreeRad?.onPasswordFormDetected(Boolean(hasPassword)); } catch (_) {}
+            });
+          };
+          const observe = () => {
+            if (document.documentElement && !window.__threeRadPasswordObserver) {
+              window.__threeRadPasswordObserver = new MutationObserver(scan);
+              window.__threeRadPasswordObserver.observe(document.documentElement, {
+                childList: true, subtree: true, attributes: true,
+                attributeFilter: ['type', 'disabled', 'class', 'style']
+              });
+            }
+            scan();
+          };
+          if (document.readyState === 'loading')
+            document.addEventListener('DOMContentLoaded', observe, { once: true });
+          else observe();
+          document.addEventListener('focusin', scan, true);
+          document.addEventListener('input', scan, true);
           document.addEventListener('submit', event => {
             const form = event.target;
-            if (!(form instanceof HTMLFormElement)) return;
+            if (!(form instanceof HTMLFormElement) || !window.ThreeRad) return;
             const password = form.querySelector('input[type="password"]');
-            if (!password || !password.value || !window.ThreeRad) return;
+            if (!password || !password.value) return;
             const username = form.querySelector(
               'input[autocomplete="username"], input[type="email"], input[type="text"]'
             );
@@ -34,7 +64,10 @@ internal static class MobilePasswordCapture
         })();
         """;
 
-    public static void Attach(MauiWebView webView, Func<string, string, string, Task> onCredential)
+    public static void Attach(
+        MauiWebView webView,
+        Func<string, string, string, Task> onCredential,
+        Action<bool> onPasswordFormDetected)
     {
         void AttachNative()
         {
@@ -44,7 +77,7 @@ internal static class MobilePasswordCapture
                 return;
             try
             {
-                var bridge = new MobilePasswordJsBridge(onCredential);
+                var bridge = new MobilePasswordJsBridge(onCredential, onPasswordFormDetected);
                 Bridges.Add(native, bridge);
                 native.AddJavascriptInterface(bridge, "ThreeRad");
             }
@@ -63,8 +96,21 @@ internal static class MobilePasswordCapture
 
 }
 
-public sealed class MobilePasswordJsBridge(Func<string, string, string, Task> onCredential) : Java.Lang.Object
+public sealed class MobilePasswordJsBridge(
+    Func<string, string, string, Task> onCredential,
+    Action<bool> onPasswordFormDetected) : Java.Lang.Object
 {
+    [JavascriptInterface]
+    [Export("onPasswordFormDetected")]
+    public void OnPasswordFormDetected(bool hasPassword)
+    {
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            try { onPasswordFormDetected(hasPassword); }
+            catch { }
+        });
+    }
+
     [JavascriptInterface]
     [Export("offerSaveCredential")]
     public void OfferSaveCredential(string? host, string? username, string? password)

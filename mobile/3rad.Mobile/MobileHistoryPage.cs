@@ -42,7 +42,7 @@ internal sealed class MobileHistoryPage : ContentPage
         _search.Margin = new Thickness(16, 0, 16, 8);
         _search.TextChanged += (_, _) => RenderItems();
 
-        var clear = new Button
+        var clearHistoryButton = new Button
         {
             Text = "Очистить историю",
             BackgroundColor = Color.FromArgb("#493039"),
@@ -53,7 +53,7 @@ internal sealed class MobileHistoryPage : ContentPage
             HeightRequest = 42,
             Margin = new Thickness(16, 0, 16, 7)
         };
-        clear.Clicked += async (_, _) =>
+        clearHistoryButton.Clicked += async (_, _) =>
         {
             if (!await DisplayAlertAsync("Очистить историю?", "Удалить историю посещений на этом устройстве?", "Очистить", "Отмена"))
                 return;
@@ -65,7 +65,7 @@ internal sealed class MobileHistoryPage : ContentPage
             Content = new VerticalStackLayout
             {
                 Spacing = 0,
-                Children = { header, _search, clear, _items }
+                Children = { header, _search, clearHistoryButton, _items }
             }
         };
         RenderItems();
