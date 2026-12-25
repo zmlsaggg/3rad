@@ -59,9 +59,13 @@
         const icon = document.createElement('div'); icon.className='icon';
         const mark = document.createElement('span'); mark.className='icon-fallback'; mark.textContent=(new URL(item.url).hostname[0] || '•').toUpperCase();
         const favicon = document.createElement('img'); favicon.alt=''; favicon.loading='lazy'; favicon.referrerPolicy='no-referrer';
-        let triedFallback=false;
-        favicon.addEventListener('error',()=>{ if(!triedFallback){ triedFallback=true; favicon.src='https://www.google.com/s2/favicons?domain_url='+encodeURIComponent(item.url)+'&sz=64'; } else { favicon.remove(); mark.classList.add('visible'); } });
-        try { favicon.src=new URL('/favicon.ico',item.url).href; } catch { favicon.remove(); mark.classList.add('visible'); }
+        favicon.addEventListener('error',()=>{ favicon.remove(); mark.classList.add('visible'); });
+        if (typeof item.iconDataUrl === 'string' && item.iconDataUrl.startsWith('data:image/png;base64,'))
+          favicon.src = item.iconDataUrl;
+        else {
+          favicon.remove();
+          mark.classList.add('visible');
+        }
         icon.append(favicon,mark);
         const text = document.createElement('div');
         const title = Object.assign(document.createElement('div'), { className:'title', textContent:item.title });
