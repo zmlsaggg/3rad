@@ -21,6 +21,7 @@ internal sealed class MobileSettingsPage : ContentPage
     private readonly Switch _notifications = new();
     private readonly Switch _restoreTabs = new();
     private readonly Switch _memorySaver = new();
+    private readonly Switch _remoteSearchSuggestions = new();
     private readonly Entry _downloadsSubfolder = new();
 
     public event EventHandler? SettingsChanged;
@@ -73,6 +74,7 @@ internal sealed class MobileSettingsPage : ContentPage
         ConfigureSwitch(_notifications, settings.NotificationsEnabled);
         ConfigureSwitch(_restoreTabs, settings.RestoreTabsOnStartup);
         ConfigureSwitch(_memorySaver, settings.MemorySaverEnabled);
+        ConfigureSwitch(_remoteSearchSuggestions, settings.RemoteSearchSuggestionsEnabled);
 
         _downloadsSubfolder.Text = settings.DownloadsSubfolder;
         _downloadsSubfolder.Placeholder = "3rad";
@@ -112,7 +114,14 @@ internal sealed class MobileSettingsPage : ContentPage
                 Card(
                     Field("Поисковая система", _searchEngine),
                     Field("Размер интерфейса", _uiScale),
-                    Toggle("Восстанавливать вкладки при запуске", "Открыть последние страницы после перезапуска.", _restoreTabs)),
+                    Toggle("Восстанавливать вкладки при запуске", "Открыть последние страницы после перезапуска.", _restoreTabs),
+                    Toggle("Удалённые поисковые подсказки", "Отправлять набираемый текст выбранной поисковой системе для автодополнения. Выключено — только локальная история.", _remoteSearchSuggestions),
+                    new Label
+                    {
+                        Text = "Удалённые подсказки доступны для DuckDuckGo, Google и Bing. Для остальных поисковиков показываются только локальные результаты.",
+                        FontSize = 10.5,
+                        TextColor = Color.FromArgb("#929baa")
+                    }),
                 Section("Приватность и защита"),
                 Card(
                     Field("Защита от отслеживания", _trackingLevel),
@@ -241,6 +250,11 @@ internal sealed class MobileSettingsPage : ContentPage
         _thirdPartyCookies.Toggled += (_, e) => { _settings.BlockThirdPartyCookies = e.Value; SaveSettings(); };
         _restoreTabs.Toggled += (_, e) => { _settings.RestoreTabsOnStartup = e.Value; SaveSettings(); };
         _memorySaver.Toggled += (_, e) => { _settings.MemorySaverEnabled = e.Value; SaveSettings(); };
+        _remoteSearchSuggestions.Toggled += (_, e) =>
+        {
+            _settings.RemoteSearchSuggestionsEnabled = e.Value;
+            SaveSettings();
+        };
         _notifications.Toggled += async (_, e) =>
         {
             _settings.NotificationsEnabled = e.Value;
