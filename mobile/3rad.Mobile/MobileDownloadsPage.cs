@@ -134,7 +134,7 @@ internal sealed class MobileDownloadsPage : ContentPage
     {
         Text = text,
         FontSize = 11,
-        FontAttributes = FontAttributes.SemiBold,
+        FontAttributes = FontAttributes.Bold,
         Padding = new Thickness(13, 8),
         CornerRadius = 12,
         BackgroundColor = Color.FromArgb(background),
