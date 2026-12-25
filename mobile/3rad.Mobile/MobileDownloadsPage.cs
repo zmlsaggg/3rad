@@ -97,8 +97,8 @@ internal sealed class MobileDownloadsPage : ContentPage
                     Children =
                     {
                         new Label { Text = "↓", FontSize = 28, TextColor = Color.FromArgb("#b9a7ff") },
-                        new Label { Text = "Пока нет загрузок", FontSize = 16, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
-                        new Label { Text = "Когда сайт предложит скачать файл, Android Download Manager начнёт загрузку и покажет уведомление. В этом списке отображаются задания, созданные 3rad.", FontSize = 12, TextColor = Color.FromArgb("#9ca4b4") }
+                        new Label { Text = string.IsNullOrWhiteSpace(query) ? "Пока нет загрузок" : "Ничего не найдено", FontSize = 16, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
+                        new Label { Text = string.IsNullOrWhiteSpace(query) ? "Когда сайт предложит скачать файл, Android Download Manager начнёт загрузку и покажет уведомление. В этом списке отображаются задания, созданные 3rad." : "Измените поисковый запрос или очистите поле поиска.", FontSize = 12, TextColor = Color.FromArgb("#9ca4b4") }
                     }
                 }
             });
