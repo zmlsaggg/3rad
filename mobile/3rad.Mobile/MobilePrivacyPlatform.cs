@@ -93,22 +93,29 @@ internal static class MobilePrivacyPlatform
                 view is not Microsoft.Maui.Controls.WebView mauiView)
                 return;
 
-            var native = nativeHandler.PlatformView;
-            native.Settings.MixedContentMode = MixedContentHandling.NeverAllow;
-            native.Settings.AllowFileAccess = false;
-            native.Settings.AllowContentAccess = false;
-            native.Settings.AllowFileAccessFromFileURLs = false;
-            native.Settings.AllowUniversalAccessFromFileURLs = false;
-            native.Settings.JavaScriptCanOpenWindowsAutomatically = false;
-            native.Settings.DomStorageEnabled = true;
-            if (OperatingSystem.IsAndroidVersionAtLeast(26))
-                native.Settings.SafeBrowsingEnabled = true;
+            try
+            {
+                var native = nativeHandler.PlatformView;
+                native.Settings.MixedContentMode = MixedContentHandling.NeverAllow;
+                native.Settings.AllowFileAccess = false;
+                native.Settings.AllowContentAccess = false;
+                native.Settings.AllowFileAccessFromFileURLs = false;
+                native.Settings.AllowUniversalAccessFromFileURLs = false;
+                native.Settings.JavaScriptCanOpenWindowsAutomatically = false;
+                native.Settings.DomStorageEnabled = true;
+                if (OperatingSystem.IsAndroidVersionAtLeast(26))
+                    native.Settings.SafeBrowsingEnabled = true;
 
-            if (MobileBrowserSettings.Load().BlockThirdPartyCookies)
-                CookieManager.Instance?.SetAcceptThirdPartyCookies(native, false);
+                if (MobileBrowserSettings.Load().BlockThirdPartyCookies)
+                    CookieManager.Instance?.SetAcceptThirdPartyCookies(native, false);
 
-            native.SetWebViewClient(new MobilePrivacyWebViewClient(nativeHandler));
-            Apply(mauiView, mauiView.Source is UrlWebViewSource urlSource ? urlSource.Url : null);
+                native.SetWebViewClient(new MobilePrivacyWebViewClient(nativeHandler));
+                Apply(mauiView, mauiView.Source is UrlWebViewSource urlSource ? urlSource.Url : null);
+            }
+            catch
+            {
+                // A device-specific WebView setting must not prevent the browser from starting.
+            }
         });
 #elif IOS || MACCATALYST
         WebViewHandler.PlatformViewFactory = handler =>
@@ -136,16 +143,24 @@ internal static class MobilePrivacyPlatform
         var settings = MobileBrowserSettings.Load();
         var javascriptEnabled = settings.IsJavaScriptEnabledFor(address);
 #if ANDROID
-        if (view.Handler?.PlatformView is Android.Webkit.WebView native)
-            native.Settings.JavaScriptEnabled = javascriptEnabled;
-#elif IOS || MACCATALYST
-        if (view.Handler?.PlatformView is WKWebView native)
+        try
         {
-            var webpagePreferences = native.Configuration.DefaultWebpagePreferences ?? new WKWebpagePreferences();
-            webpagePreferences.AllowsContentJavaScript = javascriptEnabled;
-            native.Configuration.DefaultWebpagePreferences = webpagePreferences;
-            _ = ApplyAppleTrackerRulesAsync(native, settings.TrackingProtectionLevel != "off");
+            if (view.Handler?.PlatformView is Android.Webkit.WebView native)
+                native.Settings.JavaScriptEnabled = javascriptEnabled;
         }
+        catch { }
+#elif IOS || MACCATALYST
+        try
+        {
+            if (view.Handler?.PlatformView is WKWebView native)
+            {
+                var webpagePreferences = native.Configuration.DefaultWebpagePreferences ?? new WKWebpagePreferences();
+                webpagePreferences.AllowsContentJavaScript = javascriptEnabled;
+                native.Configuration.DefaultWebpagePreferences = webpagePreferences;
+                _ = ApplyAppleTrackerRulesAsync(native, settings.TrackingProtectionLevel != "off");
+            }
+        }
+        catch { }
 #endif
     }
 }
