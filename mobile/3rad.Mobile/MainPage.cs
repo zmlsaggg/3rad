@@ -46,30 +46,40 @@ public sealed class MainPage : ContentPage
         var settings = CreateToolbarButton("⚙", "Настройки");
         var store = CreateToolbarButton("▦", "Магазин приложений и игр");
 
-        var toolbar = new Grid
+        // Phone-sized browser chrome: navigation and address/actions use separate rows.
+        var navigationRow = new Grid
         {
-            Padding = new Thickness(8, 8),
-            ColumnSpacing = 3,
-            BackgroundColor = Color.FromArgb("#1b1e25")
+            Padding = new Thickness(12, 9, 12, 5),
+            ColumnSpacing = 7,
+            BackgroundColor = Color.FromArgb("#171a21")
         };
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        toolbar.Add(_backButton, 0, 0);
-        toolbar.Add(_forwardButton, 1, 0);
-        toolbar.Add(reload, 2, 0);
-        toolbar.Add(_address, 3, 0);
-        toolbar.Add(newTab, 4, 0);
-        toolbar.Add(history, 5, 0);
-        toolbar.Add(settings, 6, 0);
-        toolbar.Add(store, 7, 0);
+        navigationRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        navigationRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        navigationRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        navigationRow.Add(_backButton, 0, 0);
+        navigationRow.Add(_forwardButton, 1, 0);
+        navigationRow.Add(reload, 2, 0);
+        var addressRow = new Grid
+        {
+            Padding = new Thickness(12, 4, 12, 9),
+            ColumnSpacing = 7,
+            BackgroundColor = Color.FromArgb("#171a21")
+        };
+        addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        _address.BackgroundColor = Color.FromArgb("#252a35");
+        _address.HeightRequest = 44;
+        _address.Margin = 0;
+        addressRow.Add(_address, 0, 0);
+        addressRow.Add(newTab, 1, 0);
+        addressRow.Add(history, 2, 0);
+        addressRow.Add(settings, 3, 0);
+        addressRow.Add(store, 4, 0);
 
-        _tabsStrip = new HorizontalStackLayout { Spacing = 6, Padding = new Thickness(8, 5) };
+        _tabsStrip = new HorizontalStackLayout { Spacing = 7, Padding = new Thickness(12, 7) };
         var tabsScroller = new ScrollView
         {
             Orientation = ScrollOrientation.Horizontal,
@@ -91,12 +101,14 @@ public sealed class MainPage : ContentPage
         var root = new Grid { RowSpacing = 0 };
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        root.Add(toolbar, 0, 0);
-        root.Add(tabsScroller, 0, 1);
-        root.Add(_browserHost, 0, 2);
-        root.Add(_status, 0, 3);
+        root.Add(navigationRow, 0, 0);
+        root.Add(addressRow, 0, 1);
+        root.Add(tabsScroller, 0, 2);
+        root.Add(_browserHost, 0, 3);
+        root.Add(_status, 0, 4);
         Content = root;
 
         _backButton.Clicked += (_, _) =>
@@ -168,8 +180,10 @@ public sealed class MainPage : ContentPage
             if (urls.Count == 0)
                 urls.Add("https://zmlsaggg.github.io/3rad/");
 
+            // Restore metadata first; navigate only the selected tab to avoid
+            // starting many Chromium renderers during Android cold start.
             foreach (var url in urls)
-                await CreateTabAsync(url, activate: false);
+                await CreateTabAsync(url, activate: false, loadImmediately: false);
 
             if (_tabs.Count > 0)
                 SelectTab(_tabs[^1]);
@@ -182,7 +196,7 @@ public sealed class MainPage : ContentPage
         (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
         !uri.Host.EndsWith(".onion", StringComparison.OrdinalIgnoreCase);
 
-    private async Task CreateTabAsync(string url, bool activate = true)
+    private async Task CreateTabAsync(string url, bool activate = true, bool loadImmediately = true)
     {
         if (_tabs.Count >= MaximumTabs)
         {
@@ -213,7 +227,11 @@ public sealed class MainPage : ContentPage
         if (activate)
             SelectTab(tab);
 
-        browser.Source = url;
+        if (loadImmediately && !tab.IsLoaded)
+        {
+            tab.IsLoaded = true;
+            browser.Source = url;
+        }
         SaveSession();
     }
 
@@ -225,6 +243,12 @@ public sealed class MainPage : ContentPage
         _activeTab = tab;
         foreach (var item in _tabs)
             item.Browser.IsVisible = item == tab;
+
+        if (!tab.IsLoaded)
+        {
+            tab.IsLoaded = true;
+            tab.Browser.Source = tab.Url;
+        }
 
         _address.Text = tab.Url;
         _backButton.IsEnabled = tab.Browser.CanGoBack;
@@ -260,8 +284,8 @@ public sealed class MainPage : ContentPage
                 HeightRequest = 34,
                 CornerRadius = 10,
                 BackgroundColor = tab == _activeTab
-                    ? Color.FromArgb("#343a48")
-                    : Color.FromArgb("#20232b"),
+                    ? Color.FromArgb("#4540a8")
+                    : Color.FromArgb("#222630"),
                 TextColor = Colors.White
             };
             select.Clicked += (_, _) => SelectTab(tab);
@@ -441,5 +465,6 @@ public sealed class MainPage : ContentPage
         public WebView Browser { get; } = browser;
         public string Url { get; set; } = url;
         public string Title { get; set; } = string.Empty;
+        public bool IsLoaded { get; set; }
     }
 }
