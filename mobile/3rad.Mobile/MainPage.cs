@@ -546,6 +546,12 @@ public sealed class MainPage : ContentPage
         {
             _addressSuggestions.IsVisible = false;
         }
+        finally
+        {
+            if (ReferenceEquals(_addressSuggestionCancellation, cancellation))
+                _addressSuggestionCancellation = null;
+            cancellation.Dispose();
+        }
     }
 
     private View CreateAddressSuggestionView(MobileAddressSuggestion suggestion)
@@ -606,7 +612,7 @@ public sealed class MainPage : ContentPage
         if (previous is null)
             return;
         try { previous.Cancel(); }
-        finally { previous.Dispose(); }
+        catch (ObjectDisposedException) { }
     }
 
     private string ResolveAddress(string value)
