@@ -117,8 +117,8 @@ internal static class MobileDownloadService
     {
         try
         {
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var address) ||
-                (address.Scheme != "https" && address.Scheme != "http"))
+            if (!System.Uri.TryCreate(url, UriKind.Absolute, out var parsedAddress) ||
+                (parsedAddress.Scheme != System.Uri.UriSchemeHttps && parsedAddress.Scheme != System.Uri.UriSchemeHttp))
                 throw new InvalidOperationException("Можно загружать только файлы по HTTP или HTTPS.");
 
             var manager = GetManager() ?? throw new InvalidOperationException("Системный диспетчер загрузок недоступен.");
@@ -127,7 +127,7 @@ internal static class MobileDownloadService
             if (string.IsNullOrWhiteSpace(fileName) || fileName is "." or "..")
                 fileName = "download-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
 
-            var request = new DownloadManager.Request(address);
+            var request = new DownloadManager.Request(Android.Net.Uri.Parse(url));
             request.SetTitle(fileName);
             request.SetDescription("Загрузка из 3rad");
             request.SetNotificationVisibility(DownloadVisibility.VisibleNotifyCompleted);
