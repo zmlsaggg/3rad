@@ -38,7 +38,7 @@ internal static class MobileDownloadService
     private const string StorageKey = "3rad.mobile.downloads.v1";
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Android.Webkit.WebView, DownloadListener> Listeners = new();
 
-    private sealed record TrackedDownload(long Id, string Title, string Url, string MimeType);
+    private sealed record TrackedDownload(long Id, string Title, string Url, string MimeType, string? UserAgent = null);
 
     public static event Action<string>? DownloadFailed;
 
@@ -119,7 +119,9 @@ internal static class MobileDownloadService
         var item = tracked.FirstOrDefault(entry => entry.Id == id)
             ?? throw new InvalidOperationException("Запись загрузки больше не найдена.");
         Forget(id);
-        Enqueue(item.Url, null, null, item.MimeType);
+        var disposition = "attachment; filename=\"" +
+                          item.Title.Replace("\\", "_").Replace("\"", "_") + "\"";
+        Enqueue(item.Url, item.UserAgent, disposition, item.MimeType);
     }
 
     public static void Rename(long id, string requestedName)
@@ -175,18 +177,18 @@ internal static class MobileDownloadService
 
     private static string SanitizeFileName(string? value)
     {
-        var name = Path.GetFileName((value ?? string.Empty).Trim())
-            .Replace('/', '_')
-            .Replace('\\', '_');
+        var raw = Path.GetFileName((value ?? string.Empty).Trim());
+        var name = new string(raw.Select(character =>
+            char.IsLetterOrDigit(character) || character is ' ' or '.' or '-' or '_' or '(' or ')' or '[' or ']'
+                ? character
+                : '_').ToArray()).Trim(' ', '.');
         if (name.Length > 180)
         {
             var extension = Path.GetExtension(name);
             var stem = Path.GetFileNameWithoutExtension(name);
-            name = stem[..Math.Min(stem.Length, 180 - extension.Length)] + extension;
+            name = stem[..Math.Min(stem.Length, Math.Max(1, 180 - extension.Length))] + extension;
         }
-        if (name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-            return string.Empty;
-        return name;
+        return name is "." or ".." ? string.Empty : name;
     }
 
     public static void Open(long id, string mimeType)
@@ -258,13 +260,16 @@ internal static class MobileDownloadService
                 request.SetDestinationInExternalFilesDir(Platform.AppContext, Android.OS.Environment.DirectoryDownloads, folder + "/" + fileName);
 
             var id = manager.Enqueue(request);
+            if (id <= 0)
+                throw new InvalidOperationException("Системный диспетчер не принял загрузку.");
             var tracked = LoadTracked();
             tracked.RemoveAll(item => item.Id == id);
             tracked.Add(new TrackedDownload(
                 id,
                 fileName,
                 url,
-                string.IsNullOrWhiteSpace(mimeType) ? "application/octet-stream" : mimeType));
+                string.IsNullOrWhiteSpace(mimeType) ? "application/octet-stream" : mimeType,
+                userAgent));
             SaveTracked(tracked);
         }
         catch (Exception ex)
