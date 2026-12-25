@@ -188,8 +188,15 @@ public sealed class MainPage : ContentPage
             foreach (var url in urls)
                 await CreateTabAsync(url, activate: false);
 
+            // Let the first MAUI frame settle before creating the native Chromium view.
+            await Task.Delay(200);
             if (_tabs.Count > 0)
                 SelectTab(_tabs[^1]);
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Не удалось восстановить вкладки";
+            await DisplayAlertAsync("Ошибка запуска 3rad", ex.Message, "Понятно");
         }
         finally { _restoring = false; }
     }
@@ -662,17 +669,35 @@ public sealed class MainPage : ContentPage
         MobilePasswordCapture.Attach(browser, (host, username, password) =>
             OfferSaveCredentialAsync(tab, host, username, password));
 #endif
+        var navigationStarted = false;
+        void StartNavigation()
+        {
+            if (navigationStarted || browser.Handler is null)
+                return;
+            navigationStarted = true;
+            try
+            {
+                MobilePrivacyPlatform.Apply(browser, tab.Url);
+                browser.Source = tab.Url;
+            }
+            catch (Exception ex)
+            {
+                if (_activeTab == tab)
+                    _status.Text = "Не удалось открыть вкладку: " + ex.Message;
+            }
+        }
+        browser.HandlerChanged += (_, _) => StartNavigation();
         _browserHost.Add(browser);
         browser.IsVisible = true;
-        MobilePrivacyPlatform.Apply(browser, tab.Url);
-        browser.Source = tab.Url;
+        StartNavigation();
         return browser;
     }
 
     private void TrimInactiveBrowsers(MobileBrowserTab active)
     {
+        var inactiveToKeep = MobileBrowserSettings.Load().MemorySaverEnabled ? 0 : 1;
         var retained = _tabs.Where(t => t.Browser is not null && t != active)
-            .TakeLast(1)
+            .TakeLast(inactiveToKeep)
             .ToHashSet();
         foreach (var tab in _tabs)
             if (tab != active && tab.Browser is not null && !retained.Contains(tab))
