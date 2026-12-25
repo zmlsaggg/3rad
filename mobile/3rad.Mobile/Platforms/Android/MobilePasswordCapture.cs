@@ -45,6 +45,46 @@ internal static class MobilePasswordCapture
           else observe();
           document.addEventListener('focusin', scan, true);
           document.addEventListener('input', scan, true);
+
+          // WebView does not implement MAUI's target=_blank window creation. Route
+          // trusted link clicks into a real 3rad tab through the native bridge.
+          const safeWebUrl = raw => {
+            try {
+              const parsed = new URL(raw, location.href);
+              return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
+            } catch (_) { return null; }
+          };
+          let lastTrustedGesture = 0;
+          const markGesture = event => {
+            if (event.isTrusted) lastTrustedGesture = performance.now();
+          };
+          document.addEventListener('pointerdown', markGesture, true);
+          document.addEventListener('keydown', markGesture, true);
+          document.addEventListener('click', event => {
+            if (!event.isTrusted) return;
+            const anchor = event.target instanceof Element
+              ? event.target.closest('a[target="_blank"], a[target="_external"]')
+              : null;
+            if (!anchor) return;
+            const url = safeWebUrl(anchor.href);
+            if (!url || !window.ThreeRad?.openNewTab) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            try { window.ThreeRad.openNewTab(url); } catch (_) {}
+          }, true);
+          const nativeOpen = window.open;
+          window.open = function(rawUrl, target, ...rest) {
+            if (rawUrl && performance.now() - lastTrustedGesture < 2000) {
+              const url = safeWebUrl(rawUrl);
+              if (url && window.ThreeRad?.openNewTab) {
+                try { window.ThreeRad.openNewTab(url); } catch (_) {}
+                return null;
+              }
+            }
+            // Untrusted and automatic popups remain blocked.
+            return null;
+          };
+
           document.addEventListener('submit', event => {
             const form = event.target;
             if (!(form instanceof HTMLFormElement) || !window.ThreeRad) return;
@@ -67,7 +107,8 @@ internal static class MobilePasswordCapture
     public static void Attach(
         MauiWebView webView,
         Func<string, string, string, Task> onCredential,
-        Action<bool> onPasswordFormDetected)
+        Action<bool> onPasswordFormDetected,
+        Func<string, Task>? onNewTab = null)
     {
         void AttachNative()
         {
@@ -77,7 +118,7 @@ internal static class MobilePasswordCapture
                 return;
             try
             {
-                var bridge = new MobilePasswordJsBridge(onCredential, onPasswordFormDetected);
+                var bridge = new MobilePasswordJsBridge(onCredential, onPasswordFormDetected, onNewTab);
                 Bridges.Add(native, bridge);
                 native.AddJavascriptInterface(bridge, "ThreeRad");
             }
@@ -98,7 +139,8 @@ internal static class MobilePasswordCapture
 
 public sealed class MobilePasswordJsBridge(
     Func<string, string, string, Task> onCredential,
-    Action<bool> onPasswordFormDetected) : Java.Lang.Object
+    Action<bool> onPasswordFormDetected,
+    Func<string, Task>? onNewTab = null) : Java.Lang.Object
 {
     [JavascriptInterface]
     [Export("onPasswordFormDetected")]
@@ -108,6 +150,19 @@ public sealed class MobilePasswordJsBridge(
         {
             try { onPasswordFormDetected(hasPassword); }
             catch { }
+        });
+    }
+
+    [JavascriptInterface]
+    [Export("openNewTab")]
+    public void OpenNewTab(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || url.Length > 8192 || onNewTab is null)
+            return;
+        MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            try { await onNewTab(url); }
+            catch { /* A website must never be able to crash the browser UI through this bridge. */ }
         });
     }
 
