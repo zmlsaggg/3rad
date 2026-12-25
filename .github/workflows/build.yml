@@ -53,10 +53,54 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: microsoft
+          java-version: "17"
+
+      - name: Install Android workload
+        run: dotnet workload install maui-android
+
+      - name: Build Android APK
+        run: dotnet publish ./mobile/3rad.Mobile/3rad.Mobile.csproj -f net10.0-android -c Release -p:TargetFrameworks=net10.0-android -p:AndroidPackageFormats=apk
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          mkdir -p artifacts/android
+          apk="$(find mobile/3rad.Mobile/bin/Release/net10.0-android -type f -name '*-Signed.apk' -print -quit)"
+          if [ -z "$apk" ]; then
+            apk="$(find mobile/3rad.Mobile/bin/Release/net10.0-android -type f -name '*.apk' -print -quit)"
+          fi
+          test -n "$apk" || { echo "No APK was produced"; exit 1; }
+          cp "$apk" artifacts/android/3rad-android-preview.apk
+          sha256sum artifacts/android/3rad-android-preview.apk > artifacts/android/3rad-android-preview.apk.sha256
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: 3rad-android-preview
+          path: artifacts/android/*
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: Publish Windows release
     if: github.event_name != 'pull_request'
-    needs: build
+    needs: [build, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -71,6 +115,12 @@ jobs:
         with:
           name: 3rad-velopack-win-x64
           path: ./artifacts/velopack
+
+      - name: Download Android APK
+        uses: actions/download-artifact@v8
+        with:
+          name: 3rad-android-preview
+          path: ./artifacts/android
 
       - name: Check that this is still the latest main commit
         id: current
@@ -100,3 +150,5 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             ./artifacts/velopack/*
+            ./artifacts/android/3rad-android-preview.apk
+            ./artifacts/android/3rad-android-preview.apk.sha256
