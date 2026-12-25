@@ -488,12 +488,12 @@ public sealed class MainPage : ContentPage
         var query = input?.Trim() ?? string.Empty;
         CancelAddressSuggestions();
 
-        if (!_address.IsFocused || query.Length < 2 ||
-            MobileAddressSuggestionService.LooksLikeAddress(query))
+        if (!_address.IsFocused || query.Length < 2)
         {
             _addressSuggestions.IsVisible = false;
             return;
         }
+        var looksLikeAddress = MobileAddressSuggestionService.LooksLikeAddress(query);
 
         var cancellation = new CancellationTokenSource();
         _addressSuggestionCancellation = cancellation;
@@ -515,7 +515,7 @@ public sealed class MainPage : ContentPage
                     entry.VisitedAt));
             }
 
-            if (_settings.RemoteSearchSuggestionsEnabled)
+            if (_settings.RemoteSearchSuggestionsEnabled && !looksLikeAddress)
             {
                 var remote = await MobileAddressSuggestionService.GetRemoteAsync(
                     _settings.SearchEngine,
