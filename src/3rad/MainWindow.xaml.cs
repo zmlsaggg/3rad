@@ -526,6 +526,27 @@ public partial class MainWindow : Window
                 (() => {
                   if (window.top !== window || window.__3radPasswordCaptureInstalled) return;
                   window.__3radPasswordCaptureInstalled = true;
+                  const visiblePassword = () => [...document.querySelectorAll('input[type="password"]:not([disabled])')]
+                    .some(field => field.getClientRects().length && getComputedStyle(field).visibility !== 'hidden');
+                  const scanPasswordForm = () => window.chrome?.webview?.postMessage({
+                    type: 'credentialFormDetected', hasPassword: visiblePassword()
+                  });
+                  window.__3radScanPasswordForm = scanPasswordForm;
+                  const installObserver = () => {
+                    if (document.documentElement && !window.__3radPasswordObserver) {
+                      window.__3radPasswordObserver = new MutationObserver(scanPasswordForm);
+                      window.__3radPasswordObserver.observe(document.documentElement, {
+                        childList: true, subtree: true, attributes: true,
+                        attributeFilter: ['type', 'disabled', 'class', 'style']
+                      });
+                    }
+                    scanPasswordForm();
+                  };
+                  if (document.readyState === 'loading')
+                    document.addEventListener('DOMContentLoaded', installObserver, { once: true });
+                  else installObserver();
+                  document.addEventListener('focusin', scanPasswordForm, true);
+                  document.addEventListener('input', scanPasswordForm, true);
                   document.addEventListener('submit', event => {
                     const form = event.target;
                     if (!(form instanceof HTMLFormElement)) return;
@@ -1744,13 +1765,24 @@ public partial class MainWindow : Window
     {
         using var message = JsonDocument.Parse(json);
         var root = message.RootElement;
-        if (!root.TryGetProperty("type", out var type) || type.GetString() != "offerSaveCredential")
+        if (!root.TryGetProperty("type", out var type) || type.GetString() is not { } messageType)
             return;
 
         if (!Uri.TryCreate(source, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) ||
             !Uri.TryCreate(core.Source, UriKind.Absolute, out var currentUri) ||
             !string.Equals(currentUri.Host, uri.Host, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (messageType == "credentialFormDetected")
+        {
+            var hasPassword = root.TryGetProperty("hasPassword", out var formElement) && formElement.ValueKind == JsonValueKind.True;
+            if (!_isPrivateBrowsing && _passwordVault.HasStoredData && _activeTab?.View?.CoreWebView2 == core)
+                CredentialAutofillButton.Visibility = hasPassword ? Visibility.Visible : Visibility.Collapsed;
+            return;
+        }
+
+        if (messageType != "offerSaveCredential")
             return;
 
         var username = root.TryGetProperty("username", out var userElement)
