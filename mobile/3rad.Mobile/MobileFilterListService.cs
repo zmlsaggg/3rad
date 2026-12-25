@@ -119,7 +119,7 @@ internal static class MobileFilterListService
         await UpdateGate.WaitAsync(cancellationToken);
         try
         {
-            await UpdateListsAsync(force: true, cancellationToken);
+            await UpdateListsAsync(cancellationToken);
             LoadSnapshotFromDisk();
         }
         finally { UpdateGate.Release(); }
@@ -177,17 +177,22 @@ internal static class MobileFilterListService
             MatchesAnyDomain(settings.AdBlockAllowedSites, requestHost))
             return new(false, string.Empty);
 
-        if (MatchesAnyDomain(settings.CustomBlockedDomains, requestHost))
+        if (settings.AdBlockingEnabled &&
+            MatchesAnyDomain(settings.CustomBlockedDomains, requestHost))
             return new(true, "Пользовательский фильтр");
+
+        if (isMainFrame)
+            return new(false, string.Empty);
 
         // Tracker protection's built-in emergency list remains active offline.
         if (MobilePrivacyPolicy.IsBlockedTracker(requestUrl, pageUrl, settings))
             return new(true, "Встроенная защита");
 
-        if (!settings.AdBlockingEnabled || isMainFrame)
+        if (!settings.AdBlockingEnabled)
             return new(false, string.Empty);
 
-        if (MatchesDomain(snapshot.Exceptions, requestHost))
+        if (MatchesDomain(snapshot.Exceptions, requestHost) ||
+            MatchesDomain(snapshot.PageExceptions, pageHost))
             return new(false, string.Empty);
 
         var thirdParty = pageHost.Length > 0 &&
@@ -230,11 +235,16 @@ internal static class MobileFilterListService
             var last = lastAttempt > 0
                 ? DateTimeOffset.FromUnixTimeSeconds(lastAttempt)
                 : DateTimeOffset.MinValue;
+            var meta = LoadMetadata();
+            var hasFailedSources = meta.Sources.Any(item => !string.IsNullOrWhiteSpace(item.LastError));
+            if (!hasFailedSources && meta.LastUpdateUtc is { } updated &&
+                DateTimeOffset.UtcNow - updated < TimeSpan.FromDays(7))
+                return;
             if (DateTimeOffset.UtcNow - last < TimeSpan.FromHours(6))
                 return;
 
             await UpdateGate.WaitAsync();
-            try { await UpdateListsAsync(force: false, CancellationToken.None); }
+            try { await UpdateListsAsync(CancellationToken.None); }
             finally { UpdateGate.Release(); }
             LoadSnapshotFromDisk();
         }
@@ -244,7 +254,7 @@ internal static class MobileFilterListService
         }
     }
 
-    private static async Task UpdateListsAsync(bool force, CancellationToken cancellationToken)
+    private static async Task UpdateListsAsync(CancellationToken cancellationToken)
     {
         Preferences.Default.Set(LastAttemptKey, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         Directory.CreateDirectory(Root);
@@ -268,7 +278,7 @@ internal static class MobileFilterListService
                 var chunk = new byte[64 * 1024];
                 while (true)
                 {
-                    var read = await stream.ReadAsync(chunk, cancellationToken);
+                    var read = await stream.ReadAsync(chunk.AsMemory(), cancellationToken);
                     if (read == 0) break;
                     if (buffer.Length + read > MaximumListBytes)
                         throw new InvalidDataException("Список фильтров превышает допустимый размер 16 МБ.");
@@ -541,15 +551,24 @@ internal static class MobileFilterListService
         return false;
     }
 
+    private static readonly HashSet<string> MultiLabelPublicSuffixes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "co.uk", "org.uk", "gov.uk", "ac.uk", "com.au", "net.au", "org.au",
+        "co.nz", "org.nz", "co.jp", "ne.jp", "or.jp", "com.br", "com.cn",
+        "com.sg", "com.tr", "com.mx", "com.ar", "co.in", "co.za", "com.hk",
+        "com.tw", "com.my", "com.ph", "com.pl", "com.ua", "com.ru"
+    };
+
     private static bool IsSameSite(string first, string second)
     {
-        // Conservative fallback without a public-suffix database: compare the last two labels.
-        // This is sufficient for the most common domains but deliberately errs toward treating
-        // ambiguous multi-label public suffixes as cross-site (more protective, possibly stricter).
         static string Registrable(string host)
         {
             var labels = host.Split('.');
-            return labels.Length <= 2 ? host : string.Join('.', labels[^2], labels[^1]);
+            if (labels.Length <= 2)
+                return host;
+            var suffix = string.Join('.', labels[^2], labels[^1]);
+            var count = MultiLabelPublicSuffixes.Contains(suffix) ? 3 : 2;
+            return string.Join('.', labels.TakeLast(Math.Min(count, labels.Length)));
         }
         return Registrable(first).Equals(Registrable(second), StringComparison.OrdinalIgnoreCase);
     }
