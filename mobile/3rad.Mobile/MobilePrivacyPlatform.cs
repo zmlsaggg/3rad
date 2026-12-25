@@ -106,8 +106,8 @@ internal static class MobilePrivacyPlatform
                 if (OperatingSystem.IsAndroidVersionAtLeast(26))
                     native.Settings.SafeBrowsingEnabled = true;
 
-                if (MobileBrowserSettings.Load().BlockThirdPartyCookies)
-                    CookieManager.Instance?.SetAcceptThirdPartyCookies(native, false);
+                var initialSettings = MobileBrowserSettings.Load();
+                CookieManager.Instance?.SetAcceptThirdPartyCookies(native, !initialSettings.BlockThirdPartyCookies);
 
                 native.SetWebViewClient(new MobilePrivacyWebViewClient(nativeHandler));
                 MobileDownloadService.Attach(native);
@@ -147,7 +147,10 @@ internal static class MobilePrivacyPlatform
         try
         {
             if (view.Handler?.PlatformView is Android.Webkit.WebView native)
+            {
                 native.Settings.JavaScriptEnabled = javascriptEnabled;
+                CookieManager.Instance?.SetAcceptThirdPartyCookies(native, !settings.BlockThirdPartyCookies);
+            }
         }
         catch { }
 #elif IOS || MACCATALYST
