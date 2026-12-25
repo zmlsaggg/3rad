@@ -101,15 +101,15 @@ public sealed class MainPage : ContentPage
 
         _backButton.Clicked += (_, _) =>
         {
-            if (_activeTab?.Browser.CanGoBack == true)
+            if (_activeTab?.Browser?.CanGoBack == true)
                 _activeTab.Browser.GoBack();
         };
         _forwardButton.Clicked += (_, _) =>
         {
-            if (_activeTab?.Browser.CanGoForward == true)
+            if (_activeTab?.Browser?.CanGoForward == true)
                 _activeTab.Browser.GoForward();
         };
-        reload.Clicked += (_, _) => _activeTab?.Browser.Reload();
+        reload.Clicked += (_, _) => _activeTab?.Browser?.Reload();
         newTab.Clicked += async (_, _) => await CreateTabAsync("https://zmlsaggg.github.io/3rad/");
         _address.Completed += (_, _) => NavigateAddress();
         _address.Focused += (_, _) =>
@@ -190,30 +190,13 @@ public sealed class MainPage : ContentPage
             return;
         }
 
-        var browser = new WebView
-        {
-            HorizontalOptions = LayoutOptions.Fill,
-            VerticalOptions = LayoutOptions.Fill,
-            BackgroundColor = Color.FromArgb("#101116")
-        };
-        var tab = new MobileBrowserTab(browser, url);
-        browser.Navigating += (_, e) => OnNavigating(tab, e);
-        browser.Navigated += async (_, e) => await OnNavigatedAsync(tab, e);
-        browser.ProcessTerminated += (_, _) =>
-        {
-            if (_activeTab == tab)
-                _status.Text = "Процесс страницы завершился · обновите вкладку";
-        };
-
+        var tab = new MobileBrowserTab(url);
         _tabs.Add(tab);
-        _browserHost.Add(browser);
-        browser.IsVisible = false;
         RefreshTabsStrip();
 
         if (activate)
             SelectTab(tab);
 
-        browser.Source = url;
         SaveSession();
     }
 
@@ -330,7 +313,8 @@ public sealed class MainPage : ContentPage
 
     private void OnNavigating(MobileBrowserTab tab, WebNavigatingEventArgs args)
     {
-        MobilePrivacyPlatform.Apply(tab.Browser, args.Url);
+        if (tab.Browser is { } browser)
+            MobilePrivacyPlatform.Apply(browser, args.Url);
 
         if (MobilePrivacyPolicy.IsOnion(args.Url))
         {
@@ -348,7 +332,7 @@ public sealed class MainPage : ContentPage
         {
             args.Cancel = true;
             var secure = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = uri.IsDefaultPort ? -1 : uri.Port };
-            Dispatcher.Dispatch(() => tab.Browser.Source = secure.Uri.AbsoluteUri);
+            Dispatcher.Dispatch(() => EnsureBrowser(tab).Source = secure.Uri.AbsoluteUri);
             return;
         }
 
