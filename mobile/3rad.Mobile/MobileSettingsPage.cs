@@ -93,6 +93,7 @@ internal sealed class MobileSettingsPage : ContentPage
                     TextColor = Color.FromArgb("#9ca0ad"),
                     FontSize = 12
                 },
+#if ANDROID
                 Section("Синхронизация"),
                 MakeButton("Синхронизация устройств", RequestSyncAsync),
                 new Label
@@ -101,6 +102,7 @@ internal sealed class MobileSettingsPage : ContentPage
                     TextColor = Color.FromArgb("#9ca0ad"),
                     FontSize = 12
                 },
+#endif
                 Section("Производительность"),
                 Toggle("Экономия памяти · закрывать фоновые WebView", _memorySaver),
                 Section("Удобство"),
