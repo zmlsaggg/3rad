@@ -3174,7 +3174,6 @@ public partial class MainWindow : Window
                 break;
             case (ModifierKeys.Control, Key.OemPlus):
             case (ModifierKeys.Control, Key.Add):
-            case (ModifierKeys.Control, Key.Equal):
                 e.Handled = true;
                 ChangePageZoom(1);
                 break;
