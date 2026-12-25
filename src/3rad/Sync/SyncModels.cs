@@ -1,7 +1,7 @@
 namespace ThreeRad.Sync;
 
 internal sealed record SyncHistoryEntry(string Url, string Title, DateTime LastVisitedUtc, int VisitCount);
-internal sealed record SyncBookmark(string Id, string Title, string Url, DateTime UpdatedUtc);
+internal sealed record SyncBookmark(string Id, string Title, string Url, DateTime UpdatedUtc, bool IsDeleted = false);
 internal sealed record SyncCredential(string Host, string Username, string Password, string DisplayName, DateTime UpdatedUtc);
 
 internal sealed record SyncCookie(
