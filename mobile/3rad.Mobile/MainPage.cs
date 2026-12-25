@@ -411,7 +411,10 @@ public sealed class MainPage : ContentPage
             await _historyStore.RecordVisitAsync(tab.Url, tab.Title);
 #if ANDROID
             if (tab.Browser is { } currentBrowser)
-                await MobilePasswordCapture.InjectAsync(currentBrowser);
+            {
+                try { await MobilePasswordCapture.InjectAsync(currentBrowser); }
+                catch { /* Password capture must not interrupt page navigation. */ }
+            }
 #endif
             SaveSession();
         }
