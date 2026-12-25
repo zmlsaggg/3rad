@@ -12,6 +12,7 @@ internal sealed class MobileBrowserSettings
     private const string StorageKey = "3rad.mobile.browser-settings.v1";
 
     public string SearchEngine { get; set; } = "duckduckgo";
+    public bool RemoteSearchSuggestionsEnabled { get; set; }
     public string TrackingProtectionLevel { get; set; } = "balanced";
     public bool NoScriptEnabled { get; set; }
     public string NoScriptMode { get; set; } = "strict";
