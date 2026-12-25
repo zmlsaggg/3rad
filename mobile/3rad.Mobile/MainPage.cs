@@ -647,7 +647,7 @@ public sealed class MainPage : ContentPage
             () => _bookmarkStore.GetAll(),
             () =>
             {
-                var url = _activeTab?.Browser?.Source?.ToString() ?? _activeTab?.Url ?? string.Empty;
+                var url = _activeTab?.Url ?? string.Empty;
                 if (Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
                     (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
                     _bookmarkStore.AddOrUpdate(_activeTab?.Title ?? uri.Host, url);
@@ -660,8 +660,12 @@ public sealed class MainPage : ContentPage
                     await CreateTabAsync(item.Url);
                 else
                 {
-                    EnsureBrowser(_activeTab);
-                    _activeTab.Browser!.Source = item.Url;
+                    _activeTab.Url = item.Url;
+                    if (_activeTab.Browser is null)
+                        EnsureBrowser(_activeTab);
+                    else
+                        _activeTab.Browser.Source = item.Url;
+                    SaveSession();
                 }
             },
             item =>
