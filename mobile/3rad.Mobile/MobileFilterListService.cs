@@ -51,12 +51,12 @@ internal static class MobileFilterListService
 
     private static readonly FilterSource[] Sources =
     [
-        new("easylist", "EasyList", "https://easylist.to/easylist/easylist.txt", false),
-        new("easyprivacy", "EasyPrivacy", "https://easylist.to/easylist/easyprivacy.txt", false),
-        new("urlhaus", "URLhaus · malware", "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt", true)
+        new("easylist", "EasyList", "https://easylist.to/easylist/easylist.txt", false, TimeSpan.FromDays(7)),
+        new("easyprivacy", "EasyPrivacy", "https://easylist.to/easylist/easyprivacy.txt", false, TimeSpan.FromDays(7)),
+        new("urlhaus", "URLhaus · malware", "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt", true, TimeSpan.FromDays(1))
     ];
 
-    private sealed record FilterSource(string Id, string Name, string Url, bool Malware);
+    private sealed record FilterSource(string Id, string Name, string Url, bool Malware, TimeSpan UpdateInterval);
     private sealed record PersistedSourceState(
         string Id,
         int ParsedRules,
@@ -121,7 +121,7 @@ internal static class MobileFilterListService
         await UpdateGate.WaitAsync(cancellationToken);
         try
         {
-            await UpdateListsAsync(cancellationToken);
+            await UpdateListsAsync(force: true, cancellationToken);
             LoadSnapshotFromDisk();
         }
         finally { UpdateGate.Release(); }
@@ -246,15 +246,20 @@ internal static class MobileFilterListService
                 ? DateTimeOffset.FromUnixTimeSeconds(lastAttempt)
                 : DateTimeOffset.MinValue;
             var meta = LoadMetadata();
-            var hasFailedSources = meta.Sources.Any(item => !string.IsNullOrWhiteSpace(item.LastError));
-            if (!hasFailedSources && meta.LastUpdateUtc is { } updated &&
-                DateTimeOffset.UtcNow - updated < TimeSpan.FromDays(7))
-                return;
-            if (DateTimeOffset.UtcNow - last < TimeSpan.FromHours(6))
+            var now = DateTimeOffset.UtcNow;
+            var stale = Sources.Any(source =>
+            {
+                var current = meta.Sources.FirstOrDefault(item =>
+                    item.Id.Equals(source.Id, StringComparison.OrdinalIgnoreCase));
+                return current is null || current.UpdatedUtc is null ||
+                       !string.IsNullOrWhiteSpace(current.LastError) ||
+                       now - current.UpdatedUtc.Value >= source.UpdateInterval;
+            });
+            if (!stale || now - last < TimeSpan.FromHours(6))
                 return;
 
             await UpdateGate.WaitAsync();
-            try { await UpdateListsAsync(CancellationToken.None); }
+            try { await UpdateListsAsync(force: false, CancellationToken.None); }
             finally { UpdateGate.Release(); }
             LoadSnapshotFromDisk();
         }
@@ -264,7 +269,7 @@ internal static class MobileFilterListService
         }
     }
 
-    private static async Task UpdateListsAsync(CancellationToken cancellationToken)
+    private static async Task UpdateListsAsync(bool force, CancellationToken cancellationToken)
     {
         Preferences.Default.Set(LastAttemptKey, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         Directory.CreateDirectory(Root);
@@ -275,6 +280,12 @@ internal static class MobileFilterListService
         foreach (var source in Sources)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var existing = state.TryGetValue(source.Id, out var savedState) ? savedState : null;
+            if (!force && existing?.UpdatedUtc is { } previous &&
+                string.IsNullOrWhiteSpace(existing.LastError) &&
+                DateTimeOffset.UtcNow - previous < source.UpdateInterval)
+                continue;
+
             try
             {
                 var response = await Client.GetAsync(source.Url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
