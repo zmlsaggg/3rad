@@ -170,11 +170,9 @@ internal sealed class MobilePasswordManagerPage : ContentPage
                 await RefreshAsync();
             };
 
-            var actions = new FlexLayout
+            var actions = new HorizontalStackLayout
             {
-                Direction = FlexDirection.Row,
-                Wrap = FlexWrap.Wrap,
-                AlignItems = FlexAlignItems.Center,
+                Spacing = 6,
                 Children = { toggle, copy, remove }
             };
             var card = new Border
@@ -198,7 +196,7 @@ internal sealed class MobilePasswordManagerPage : ContentPage
     {
         Text = text,
         FontSize = 11,
-        FontAttributes = FontAttributes.SemiBold,
+        FontAttributes = FontAttributes.Bold,
         Padding = new Thickness(12, 7),
         Margin = new Thickness(0, 0, 6, 0),
         CornerRadius = 11,
