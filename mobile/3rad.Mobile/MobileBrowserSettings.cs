@@ -21,6 +21,9 @@ internal sealed class MobileBrowserSettings
     public bool NotificationsEnabled { get; set; } = true;
     public bool RestoreTabsOnStartup { get; set; } = true;
     public bool MemorySaverEnabled { get; set; } = true;
+    public string DefaultCameraPermission { get; set; } = "ask";
+    public string DefaultMicrophonePermission { get; set; } = "ask";
+    public string DefaultLocationPermission { get; set; } = "ask";
     public double UiScale { get; set; } = 1.0;
 
     public static MobileBrowserSettings Load()
@@ -37,6 +40,12 @@ internal sealed class MobileBrowserSettings
             if (settings.NoScriptMode is not ("balanced" or "strict"))
                 settings.NoScriptMode = "strict";
             settings.TrustedScriptSites ??= [];
+            if (settings.DefaultCameraPermission is not ("ask" or "allow" or "block"))
+                settings.DefaultCameraPermission = "ask";
+            if (settings.DefaultMicrophonePermission is not ("ask" or "allow" or "block"))
+                settings.DefaultMicrophonePermission = "ask";
+            if (settings.DefaultLocationPermission is not ("ask" or "allow" or "block"))
+                settings.DefaultLocationPermission = "ask";
             settings.UiScale = double.IsFinite(settings.UiScale) ? Math.Clamp(settings.UiScale, 0.85, 1.25) : 1.0;
             return settings;
         }
