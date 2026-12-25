@@ -21,6 +21,12 @@ internal sealed class MobileBrowserSettings
     public bool NotificationsEnabled { get; set; } = true;
     public bool RestoreTabsOnStartup { get; set; } = true;
     public bool MemorySaverEnabled { get; set; } = true;
+    public bool AdBlockingEnabled { get; set; } = true;
+    public bool EasyListEnabled { get; set; } = true;
+    public bool EasyPrivacyEnabled { get; set; } = true;
+    public bool MalwareProtectionEnabled { get; set; } = true;
+    public List<string> AdBlockAllowedSites { get; set; } = [];
+    public List<string> CustomBlockedDomains { get; set; } = [];
     public string DefaultCameraPermission { get; set; } = "ask";
     public string DefaultMicrophonePermission { get; set; } = "ask";
     public string DefaultLocationPermission { get; set; } = "ask";
@@ -40,6 +46,8 @@ internal sealed class MobileBrowserSettings
             if (settings.NoScriptMode is not ("balanced" or "strict"))
                 settings.NoScriptMode = "strict";
             settings.TrustedScriptSites ??= [];
+            settings.AdBlockAllowedSites = NormalizeDomainList(settings.AdBlockAllowedSites);
+            settings.CustomBlockedDomains = NormalizeDomainList(settings.CustomBlockedDomains);
             if (settings.DefaultCameraPermission is not ("ask" or "allow" or "block"))
                 settings.DefaultCameraPermission = "ask";
             if (settings.DefaultMicrophonePermission is not ("ask" or "allow" or "block"))
@@ -59,6 +67,16 @@ internal sealed class MobileBrowserSettings
     {
         Preferences.Default.Set(StorageKey, JsonSerializer.Serialize(this));
     }
+
+    private static List<string> NormalizeDomainList(IEnumerable<string>? values) =>
+        (values ?? [])
+            .Select(value => value.Trim().TrimStart('*', '.').TrimEnd('.').ToLowerInvariant())
+            .Where(value => value.Length is > 2 and <= 253 &&
+                            Uri.CheckHostName(value) == UriHostNameType.Dns &&
+                            value.Contains('.'))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(500)
+            .ToList();
 
     public bool IsTrustedScriptSite(string host)
     {
