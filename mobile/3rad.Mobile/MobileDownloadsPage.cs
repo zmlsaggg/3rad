@@ -7,6 +7,18 @@ internal sealed class MobileDownloadsPage : ContentPage
 {
     private readonly VerticalStackLayout _items = new() { Spacing = 10, Padding = new Thickness(16, 8, 16, 24) };
 #if ANDROID
+    private readonly Entry _search = new()
+    {
+        Placeholder = "Поиск по имени файла или адресу",
+        PlaceholderColor = Color.FromArgb("#788293"),
+        TextColor = Colors.White,
+        BackgroundColor = Color.FromArgb("#20242e"),
+        FontSize = 12,
+        ClearButtonVisibility = ClearButtonVisibility.WhileEditing,
+        Margin = new Thickness(16, 0, 16, 8)
+    };
+#endif
+#if ANDROID
     public MobileDownloadsPage()
     {
         Title = "Загрузки";
@@ -41,12 +53,13 @@ internal sealed class MobileDownloadsPage : ContentPage
         };
         actions.Add(refresh, 0, 0);
         actions.Add(clear, 1, 0);
+        _search.TextChanged += (_, _) => RefreshItems();
         Content = new ScrollView
         {
             Content = new VerticalStackLayout
             {
                 Spacing = 0,
-                Children = { heading, actions, _items }
+                Children = { heading, _search, actions, _items }
             }
         };
         RefreshItems();
@@ -61,7 +74,12 @@ internal sealed class MobileDownloadsPage : ContentPage
     private void RefreshItems()
     {
         _items.Children.Clear();
-        var downloads = MobileDownloadService.GetDownloads();
+        var query = _search.Text?.Trim() ?? string.Empty;
+        var downloads = MobileDownloadService.GetDownloads()
+            .Where(item => string.IsNullOrEmpty(query) ||
+                           item.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                           item.Url.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
         if (downloads.Count == 0)
         {
             _items.Children.Add(new Border
@@ -106,17 +124,113 @@ internal sealed class MobileDownloadsPage : ContentPage
                 ? $"{item.StatusLabel} · {FormatBytes(item.DownloadedBytes)} / {FormatBytes(item.TotalBytes)}"
                 : item.StatusLabel;
             var status = new Label { Text = progressText, FontSize = 11, TextColor = item.IsComplete ? Color.FromArgb("#9ee5c1") : Color.FromArgb("#b9a7ff") };
-            var actions = new HorizontalStackLayout { Spacing = 7 };
+            var actions = new FlexLayout
+            {
+                Direction = FlexDirection.Row,
+                Wrap = FlexWrap.Wrap,
+                JustifyContent = FlexJustify.Start,
+                AlignItems = FlexAlignItems.Center
+            };
             if (item.IsComplete)
             {
-                var open = ActionButton("Открыть файл", "#42378a");
+                var open = ActionButton("Открыть", "#42378a");
                 open.Clicked += async (_, _) =>
                 {
                     try { MobileDownloadService.Open(item.Id, item.MimeType); }
                     catch (Exception ex) { await DisplayAlertAsync("Не удалось открыть файл", ex.Message, "Понятно"); }
                 };
                 actions.Children.Add(open);
+
+                var rename = ActionButton("Переименовать", "#303849");
+                rename.Clicked += async (_, _) =>
+                {
+                    var requested = await DisplayPromptAsync(
+                        "Переименовать файл",
+                        "Новое имя файла (расширение можно сохранить или изменить):",
+                        "Сохранить",
+                        "Отмена",
+                        initialValue: item.Title,
+                        maxLength: 180);
+                    if (string.IsNullOrWhiteSpace(requested)) return;
+                    try { MobileDownloadService.Rename(item.Id, requested); RefreshItems(); }
+                    catch (Exception ex) { await DisplayAlertAsync("Не удалось переименовать файл", ex.Message, "Понятно"); }
+                };
+                actions.Children.Add(rename);
+
+                var delete = ActionButton("Удалить файл", "#493039");
+                delete.Clicked += async (_, _) =>
+                {
+                    var accepted = await DisplayAlertAsync(
+                        "Удалить скачанный файл?",
+                        $"Файл «{item.Title}» будет удалён из папки загрузок.",
+                        "Удалить",
+                        "Отмена");
+                    if (!accepted) return;
+                    try { MobileDownloadService.CancelAndDelete(item.Id); RefreshItems(); }
+                    catch (Exception ex) { await DisplayAlertAsync("Не удалось удалить файл", ex.Message, "Понятно"); }
+                };
+                actions.Children.Add(delete);
             }
+            else if (item.Status == 16)
+            {
+                var retry = ActionButton("Повторить", "#42378a");
+                retry.Clicked += async (_, _) =>
+                {
+                    try { MobileDownloadService.Retry(item.Id); RefreshItems(); }
+                    catch (Exception ex) { await DisplayAlertAsync("Не удалось повторить загрузку", ex.Message, "Понятно"); }
+                };
+                actions.Children.Add(retry);
+            }
+            else
+            {
+                var cancel = ActionButton("Отменить", "#493039");
+                cancel.Clicked += async (_, _) =>
+                {
+                    var accepted = await DisplayAlertAsync(
+                        "Отменить загрузку?",
+                        $"Загрузка «{item.Title}» будет отменена, а временный файл удалён.",
+                        "Отменить",
+                        "Назад");
+                    if (!accepted) return;
+                    try { MobileDownloadService.CancelAndDelete(item.Id); RefreshItems(); }
+                    catch (Exception ex) { await DisplayAlertAsync("Не удалось отменить загрузку", ex.Message, "Понятно"); }
+                };
+                actions.Children.Add(cancel);
+            }
+
+            if (item.IsComplete || item.Status == 16)
+            {
+                var forget = ActionButton("Убрать запись", "#303849");
+                forget.Clicked += (_, _) =>
+                {
+                    MobileDownloadService.Forget(item.Id);
+                    RefreshItems();
+                };
+                actions.Children.Add(forget);
+            }
+
+            if (item.TotalBytes > 0 && !item.IsComplete)
+            {
+                var progress = new ProgressBar
+                {
+                    Progress = Math.Clamp(item.DownloadedBytes / (double)item.TotalBytes, 0, 1),
+                    ProgressColor = Color.FromArgb("#8f7cf4"),
+                    BackgroundColor = Color.FromArgb("#303746")
+                };
+                var cardContent = new VerticalStackLayout { Spacing = 7, Children = { title, url, status, progress, actions } };
+                var progressCard = new Border
+                {
+                    Padding = 14,
+                    BackgroundColor = Color.FromArgb("#1a1e27"),
+                    Stroke = Color.FromArgb("#303746"),
+                    StrokeThickness = 1,
+                    StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 },
+                    Content = cardContent
+                };
+                _items.Children.Add(progressCard);
+                continue;
+            }
+
             var card = new Border
             {
                 Padding = 14,
