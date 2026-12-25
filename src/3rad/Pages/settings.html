@@ -275,7 +275,7 @@
       <section id="tor">
         <h2>Tor и onion-сайты</h2>
         <div class="card matte">
-          <div class="row"><div><b>Локальный Tor</b><span id="tor-status">Tor не запущен</span></div><button class="button" id="tor-install" type="button">Установить Tor</button></div>
+          <div class="row"><div><b>Локальный Tor</b><span id="tor-status">Tor не запущен</span></div><button class="button primary" id="tor-install" type="button">Установить Tor</button></div>
           <div class="row"><div><b>Подключение</b><span>Только адреса .onion автоматически направляются в локальный SOCKS5. Обычный трафик идёт напрямую.</span></div><div class="actions"><button class="button" id="tor-start" type="button">Подключить</button><button class="button" id="tor-stop" type="button">Отключить</button></div></div>
           <div class="row"><div><b>Мосты Tor</b><span>Вставьте строки мостов с сайта Tor Project или из Telegram — с префиксом Bridge или без него. Поддерживаются obfs4, Snowflake и WebTunnel.</span></div></div>
           <textarea id="tor-bridges" class="wide-textarea" rows="5" spellcheck="false" placeholder="Bridge obfs4 ..."></textarea>
@@ -523,10 +523,14 @@
       $('memory-saver-exclusions').value = settings.memorySaverExclusions || '';
       $('tor-bridges').value = settings.torBridges || '';
       $('tor-status').textContent = state.tor?.status || 'Tor не установлен';
-      $('tor-install').disabled = !!state.tor?.installed;
-      $('tor-start').disabled = !!state.tor?.running;
+      const torInstalled = !!state.tor?.installed;
+      const torInstalling = !!state.tor?.installing;
+      $('tor-install').disabled = torInstalled || torInstalling;
+      $('tor-install').classList.toggle('primary', !torInstalled && !torInstalling);
+      $('tor-install').textContent = torInstalling ? 'Установка…' : torInstalled ? 'Установлено' : 'Установить Tor';
+      $('tor-start').disabled = !torInstalled || !!state.tor?.running || torInstalling;
       $('tor-stop').disabled = !state.tor?.running;
-      $('tor-reconnect').disabled = !state.tor?.installed;
+      $('tor-reconnect').disabled = !torInstalled || torInstalling;
       $('extensions').textContent = `Установлено: ${state.extensions.installed} · включено: ${state.extensions.enabled}`;
       $('version').textContent = '3rad ' + state.version;
       $('update-status').textContent = update.status;

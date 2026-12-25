@@ -22,7 +22,10 @@
     #search { flex:1; min-width:0; height:46px; border:1px solid var(--stroke); border-radius:23px; padding:0 17px; color:var(--text); background:var(--surface); outline:0; }
     #list { display:grid; gap:10px; }
     .item { display:grid; grid-template-columns:42px minmax(0,1fr) auto; gap:14px; align-items:center; padding:15px; border:1px solid var(--stroke); border-radius:18px; background:var(--surface); box-shadow:0 12px 30px -28px #0009; }
-    .icon { width:42px; height:42px; display:grid; place-items:center; border-radius:14px; background:var(--surface-strong); color:var(--accent); font-weight:800; }
+    .icon { width:42px; height:42px; display:grid; place-items:center; overflow:hidden; border:1px solid var(--stroke); border-radius:14px; background:var(--surface-strong); color:var(--accent); font-weight:800; }
+    .icon img { width:26px; height:26px; object-fit:contain; }
+    .icon-fallback { display:none; }
+    .icon-fallback.visible { display:block; }
     .title { font-weight:700; overflow-wrap:anywhere; }
     .url { color:var(--muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .actions { display:flex; gap:7px; }
@@ -53,7 +56,13 @@
       const filtered = items.filter(item => (item.title + ' ' + item.url).toLocaleLowerCase().includes(query));
       $('list').replaceChildren(...filtered.map(item => {
         const card = document.createElement('article'); card.className = 'item';
-        const icon = Object.assign(document.createElement('div'), { className:'icon', textContent:(new URL(item.url).hostname[0] || '•').toUpperCase() });
+        const icon = document.createElement('div'); icon.className='icon';
+        const mark = document.createElement('span'); mark.className='icon-fallback'; mark.textContent=(new URL(item.url).hostname[0] || '•').toUpperCase();
+        const favicon = document.createElement('img'); favicon.alt=''; favicon.loading='lazy'; favicon.referrerPolicy='no-referrer';
+        let triedFallback=false;
+        favicon.addEventListener('error',()=>{ if(!triedFallback){ triedFallback=true; favicon.src='https://www.google.com/s2/favicons?domain_url='+encodeURIComponent(item.url)+'&sz=64'; } else { favicon.remove(); mark.classList.add('visible'); } });
+        try { favicon.src=new URL('/favicon.ico',item.url).href; } catch { favicon.remove(); mark.classList.add('visible'); }
+        icon.append(favicon,mark);
         const text = document.createElement('div');
         const title = Object.assign(document.createElement('div'), { className:'title', textContent:item.title });
         const url = Object.assign(document.createElement('div'), { className:'url', textContent:item.url });

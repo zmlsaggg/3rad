@@ -3,41 +3,160 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark light">
 <title>Магазин · 3rad</title><link rel="stylesheet" href="base.css"><link rel="stylesheet" href="controls.css"><!--3rad:host-->
 <style>
-*{box-sizing:border-box}body{margin:0;color:var(--text);background:var(--page);font:14px/1.5 "Segoe UI",sans-serif}.page{width:min(1100px,100%);margin:0 auto;padding:28px 30px 64px}
-header{display:flex;flex-wrap:wrap;align-items:center;gap:18px;margin-bottom:22px}.brand{display:flex;align-items:center;gap:10px;color:inherit;font-size:18px;font-weight:750;text-decoration:none}.brand img{width:38px;height:38px;object-fit:contain}
-.search{flex:1 1 270px;display:flex;min-width:0}.search input{flex:1;min-width:0;height:46px;padding:0 16px;border:1px solid var(--stroke);border-radius:15px 0 0 15px;color:var(--text);background:var(--surface);font:inherit}.search button,.button{border:1px solid var(--stroke);border-radius:12px;padding:10px 16px;color:var(--text);background:var(--surface-strong);font:inherit;font-weight:650;cursor:pointer}.search button{border-radius:0 15px 15px 0;border-left:0}.search button:hover,.button:hover{background:var(--accent-soft)}
-h1{margin:0;font-size:28px;letter-spacing:-.03em}.lead{max-width:790px;margin:7px 0 22px;color:var(--muted);line-height:1.55}.categories{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 18px}.category{border:1px solid var(--stroke);border-radius:18px;padding:8px 15px;color:var(--text);background:var(--surface);font:inherit;cursor:pointer}.category[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:12px}.tile{display:grid;grid-template-columns:42px minmax(0,1fr);gap:5px 13px;align-content:start;min-height:130px;padding:17px;border:1px solid var(--stroke);border-radius:18px;color:inherit;background:var(--surface);text-decoration:none;transition:transform .15s ease,border-color .15s ease}.tile:hover{transform:translateY(-2px);border-color:var(--accent)}.icon{display:grid;place-items:center;width:42px;height:42px;border:1px solid var(--stroke);border-radius:13px;color:var(--accent);background:var(--surface-strong);font-size:16px;font-weight:800;grid-row:span 2}.tile b{display:block;overflow:hidden;font-size:15px;font-weight:700;text-overflow:ellipsis;white-space:nowrap}.tile small{color:var(--muted);font-size:11px}.tile p{grid-column:1/-1;margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.5}.bottom{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:24px;padding:17px 18px;border:1px solid var(--stroke);border-radius:17px;background:var(--surface)}.bottom p{max-width:720px;margin:0;color:var(--muted);font-size:12px;line-height:1.55}.empty{padding:40px 12px;color:var(--muted);text-align:center}@media(max-width:600px){.page{padding:20px 14px 42px}header{gap:12px}h1{font-size:24px}}
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);background:var(--page);font:14px/1.5 "Segoe UI",sans-serif}
+.page{width:min(1180px,100%);margin:0 auto;padding:28px 30px 64px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:18px;margin-bottom:22px}
+.brand{display:flex;align-items:center;gap:10px;color:inherit;font-size:18px;font-weight:750;text-decoration:none}
+.brand img{width:38px;height:38px;object-fit:contain}
+.search{flex:1 1 270px;display:flex;min-width:0}
+.search input{flex:1;min-width:0;height:46px;padding:0 16px;border:1px solid var(--stroke);border-radius:15px 0 0 15px;color:var(--text);background:var(--surface);font:inherit}
+.search button,.button{border:1px solid var(--stroke);border-radius:12px;padding:10px 16px;color:var(--text);background:var(--surface-strong);font:inherit;font-weight:650;cursor:pointer}
+.search button{border-radius:0 15px 15px 0;border-left:0}
+.search button:hover,.button:hover{background:var(--accent-soft)}
+.button.primary{border-color:var(--accent);color:var(--on-action);background:var(--action)}
+h1{margin:0;font-size:28px;letter-spacing:-.03em}
+h2{margin:28px 0 7px;font-size:21px;letter-spacing:-.02em}
+.lead{max-width:820px;margin:7px 0 22px;color:var(--muted);line-height:1.55}
+.categories{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 18px}
+.category{border:1px solid var(--stroke);border-radius:18px;padding:8px 15px;color:var(--text);background:var(--surface);font:inherit;cursor:pointer}
+.category[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:12px}
+.tile{display:grid;grid-template-columns:42px minmax(0,1fr);gap:5px 13px;align-content:start;min-height:130px;padding:17px;border:1px solid var(--stroke);border-radius:18px;color:inherit;background:var(--surface);text-decoration:none;transition:transform .15s ease,border-color .15s ease}
+.tile:hover{transform:translateY(-2px);border-color:var(--accent)}
+.brand-icon{display:grid;place-items:center;overflow:hidden;width:42px;height:42px;border:1px solid var(--stroke);border-radius:13px;color:var(--accent);background:var(--surface-strong);font-size:16px;font-weight:800;grid-row:span 2}
+ .brand-icon img{width:26px;height:26px;object-fit:contain}
+.brand-icon .fallback{display:none}.brand-icon .fallback.visible{display:block}
+.tile b{display:block;overflow:hidden;font-size:15px;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
+.tile small{color:var(--muted);font-size:11px}
+.tile p{grid-column:1/-1;margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
+.theme-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(218px,1fr));gap:12px}
+.theme-card{overflow:hidden;border:1px solid var(--stroke);border-radius:18px;background:var(--surface)}
+.theme-card.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.theme-preview{display:flex;gap:5px;height:78px;padding:10px;background:var(--theme-page)}
+.theme-preview span{display:block;flex:1;border:1px solid color-mix(in srgb,var(--theme-text) 17%,transparent);border-radius:9px;background:var(--theme-toolbar)}
+.theme-preview span:nth-child(2){background:var(--theme-strip)}
+.theme-preview span:nth-child(3){background:var(--theme-address)}
+.theme-meta{padding:13px}
+.theme-meta b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.theme-meta small{display:block;margin-top:3px;color:var(--muted)}
+.theme-actions{display:flex;gap:7px;margin-top:11px}
+.theme-actions .button{flex:1;padding:8px 10px;font-size:12px}
+.section-note{margin:0 0 14px;color:var(--muted);font-size:12px}
+.bottom{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:24px;padding:17px 18px;border:1px solid var(--stroke);border-radius:17px;background:var(--surface)}
+.bottom p{max-width:720px;margin:0;color:var(--muted);font-size:12px;line-height:1.55}
+.empty{padding:40px 12px;color:var(--muted);text-align:center}
+@media(max-width:600px){.page{padding:20px 14px 42px}header{gap:12px}h1{font-size:24px}}
 </style></head><body>
-<main class="page"><header><a class="brand" href="#"><img src="logo.png" alt="" draggable="false"><span>Магазин 3rad</span></a><form class="search" id="search" role="search"><input id="query" type="search" maxlength="160" placeholder="Найти приложение, игру или тему…" aria-label="Поиск по магазинам"><button type="submit">Найти</button></form></header>
-<h1>Приложения, игры и оформление</h1><p class="lead">Одна витрина для популярных каталогов Windows, игр, Android и тем браузера. Выберите источник и откройте его каталог или поиск.</p>
-<nav class="categories" aria-label="Категории"><button class="category" data-category="all" aria-pressed="true">Все</button><button class="category" data-category="apps" aria-pressed="false">Приложения для ПК</button><button class="category" data-category="games" aria-pressed="false">Игры</button><button class="category" data-category="android" aria-pressed="false">Android</button><button class="category" data-category="themes" aria-pressed="false">Темы браузера</button></nav>
-<section class="grid" id="catalog" aria-live="polite"></section><div class="bottom"><p>Каталоги принадлежат своим издателям. 3rad не зеркалирует установщики и не запускает неизвестные EXE/APK. Для зеркал проверяйте подпись издателя и источник; для Android-магазинов сверяйте разработчика и пакет приложения.</p><button class="button" id="import-theme" type="button">Импортировать тему CRX/XPI</button></div></main>
+<main class="page">
+<header><a class="brand" href="#"><img src="logo.png" alt="" draggable="false"><span>Магазин 3rad</span></a><form class="search" id="search" role="search"><input id="query" type="search" maxlength="160" placeholder="Найти приложение, игру, тему или источник…" aria-label="Поиск по магазину"><button type="submit">Найти</button></form></header>
+<h1>Приложения, игры и оформление</h1>
+<p class="lead">Бесплатная галерея тем 3rad, импорт собственных цветовых тем Chrome/Edge/Firefox и каталоги приложений. Темы применяются локально в браузере — неизвестный код расширений не запускается.</p>
+<nav class="categories" aria-label="Категории">
+<button class="category" data-category="all" aria-pressed="true">Все</button><button class="category" data-category="apps" aria-pressed="false">Приложения для ПК</button><button class="category" data-category="games" aria-pressed="false">Игры</button><button class="category" data-category="android" aria-pressed="false">Android</button><button class="category" data-category="themes" aria-pressed="false">Темы браузера</button>
+</nav>
+<section id="theme-section"><h2>Бесплатные темы 3rad</h2><p class="section-note">Выбери готовую палитру или импортируй свою цветовую тему из CRX/XPI. Текущая тема сохраняется в профиле 3rad.</p><div class="theme-grid" id="theme-gallery" aria-live="polite"></div></section>
+<h2 id="sources-heading">Внешние каталоги</h2><section class="grid" id="catalog" aria-live="polite"></section>
+<div class="bottom"><p>Для тем из внешних каталогов загружай CRX/XPI и импортируй его ниже. 3rad извлекает только цвета темы и не исполняет скрипты пакета. Внешние магазины открываются на сайтах издателей.</p><button class="button primary" id="import-theme" type="button">＋ Импортировать свою тему</button></div>
+</main>
 <script>
-const host=window.chrome?.webview;const providers=[
+const host=window.chrome?.webview;
+const providers=[
 {category:'apps',name:'Microsoft Store',description:'Официальный каталог приложений и игр Windows.',url:q=>'https://apps.microsoft.com/search?query='+encodeURIComponent(q)},
-{category:'apps',name:'Uptodown для Windows',description:'Каталог программ с карточками, версиями и информацией о файлах.',url:q=>'https://www.uptodown.com/'},
-{category:'apps',name:'Uptodown Desktop',description:'Отдельный клиент Uptodown для поиска и обновления программ на ПК.',url:q=>'https://uptodown-desktop.en.uptodown.com/windows'},
 {category:'apps',name:'WinGet Packages',description:'Открытый репозиторий манифестов Windows Package Manager.',url:q=>'https://github.com/microsoft/winget-pkgs/search?q='+encodeURIComponent(q)+'&type=code'},
 {category:'apps',name:'Chocolatey',description:'Каталог пакетов Windows.',url:q=>'https://community.chocolatey.org/packages?q='+encodeURIComponent(q)},
-{category:'games',name:'Steam',description:'Поиск игр, демо, бесплатных игр и приложений.',url:q=>'https://store.steampowered.com/search/?term='+encodeURIComponent(q)},
-{category:'games',name:'Epic Games Store',description:'Каталог игр, дополнений и бесплатных раздач Epic.',url:q=>'https://store.epicgames.com/en-US/browse?q='+encodeURIComponent(q)},
+{category:'apps',name:'Scoop',description:'Открытый каталог переносимых приложений Windows.',url:q=>'https://scoop.sh/'},
+{category:'apps',name:'Ninite',description:'Пакетная установка популярных программ Windows.',url:q=>'https://ninite.com/'},
+{category:'apps',name:'FossHub',description:'Каталог бесплатного и open-source ПО.',url:q=>'https://www.fosshub.com/'},
+{category:'apps',name:'SourceForge',description:'Открытое ПО, проекты и релизы разработчиков.',url:q=>'https://sourceforge.net/directory/?q='+encodeURIComponent(q)},
+{category:'apps',name:'GitHub Releases',description:'Релизы и установщики проектов с открытым исходным кодом.',url:q=>'https://github.com/search?q='+encodeURIComponent(q)+'&type=repositories'},
+{category:'apps',name:'MajorGeeks',description:'Каталог утилит и программ для Windows.',url:q=>'https://www.majorgeeks.com/'},
+{category:'apps',name:'Uptodown Windows',description:'Каталог программ с карточками и версиями.',url:q=>'https://www.uptodown.com/windows'},
+{category:'games',name:'Steam',description:'Игры, демо, бесплатные игры и приложения.',url:q=>'https://store.steampowered.com/search/?term='+encodeURIComponent(q)},
+{category:'games',name:'Epic Games Store',description:'Каталог игр, дополнений и бесплатных раздач.',url:q=>'https://store.epicgames.com/en-US/browse?q='+encodeURIComponent(q)},
 {category:'games',name:'GOG',description:'Игры без DRM и классические PC-релизы.',url:q=>'https://www.gog.com/en/games?query='+encodeURIComponent(q)},
 {category:'games',name:'itch.io',description:'Инди-игры, экспериментальные проекты и game jams.',url:q=>'https://itch.io/search?q='+encodeURIComponent(q)},
+{category:'games',name:'Game Jolt',description:'Инди-игры и игры сообщества.',url:q=>'https://gamejolt.com/games'},
+{category:'games',name:'Mod DB',description:'Модификации, дополнения и независимые проекты.',url:q=>'https://www.moddb.com/search?q='+encodeURIComponent(q)},
+{category:'games',name:'IndieDB',description:'Инди-игры и игровые разработки.',url:q=>'https://www.indiedb.com/search?q='+encodeURIComponent(q)},
 {category:'android',name:'Google Play',description:'Официальный каталог Android-приложений и игр.',url:q=>'https://play.google.com/store/search?q='+encodeURIComponent(q)+'&c=apps'},
-{category:'android',name:'F-Droid',description:'Репозиторий свободных Android-приложений с открытым исходным кодом.',url:q=>'https://search.f-droid.org/?q='+encodeURIComponent(q)+'&type=apps'},
-{category:'android',name:'Aurora Store',description:'Неофициальный FOSS-клиент Google Play; устанавливается отдельно.',url:q=>'https://f-droid.org/packages/com.aurora.store/'},
+{category:'android',name:'F-Droid',description:'Репозиторий свободных Android-приложений.',url:q=>'https://search.f-droid.org/?q='+encodeURIComponent(q)+'&type=apps'},
+{category:'android',name:'Aurora Store',description:'Неофициальный FOSS-клиент Google Play.',url:q=>'https://f-droid.org/packages/com.aurora.store/'},
 {category:'android',name:'Samsung Galaxy Store',description:'Магазин приложений и тем Samsung Galaxy.',url:q=>'https://galaxystore.samsung.com/'},
-{category:'android',name:'Huawei AppGallery',description:'Магазин приложений для устройств Huawei.',url:q=>'https://appgallery.huawei.com/'},
-{category:'android',name:'APKMirror',description:'Каталог APK и версий; проверяйте подпись и вариант архитектуры.',url:q=>'https://www.apkmirror.com/?post_type=app_release&searchtype=apk&s='+encodeURIComponent(q)},
-{category:'android',name:'APKPure',description:'Сторонний каталог APK; сверяйте издателя, подпись и контрольную сумму.',url:q=>'https://apkpure.com/search?q='+encodeURIComponent(q)},
+{category:'android',name:'Huawei AppGallery',description:'Магазин приложений Huawei.',url:q=>'https://appgallery.huawei.com/'},
+{category:'android',name:'APKMirror',description:'Каталог APK и предыдущих версий; проверяй подпись.',url:q=>'https://www.apkmirror.com/?post_type=app_release&searchtype=apk&s='+encodeURIComponent(q)},
+{category:'android',name:'APKPure',description:'Сторонний каталог APK; сверяй издателя и SHA-256.',url:q=>'https://apkpure.com/search?q='+encodeURIComponent(q)},
 {category:'android',name:'Uptodown Android',description:'Каталог Android-приложений и предыдущих версий.',url:q=>'https://en.uptodown.com/android'},
-{category:'themes',name:'Chrome Web Store · Темы',description:'Официальный раздел тем Chrome; пакет CRX можно импортировать в 3rad.',url:q=>'https://chromewebstore.google.com/category/themes'},
-{category:'themes',name:'Firefox Add-ons · Темы',description:'Каталог тем Firefox; для импорта нужен XPI-пакет темы.',url:q=>'https://addons.mozilla.org/firefox/themes/'},
-{category:'themes',name:'Microsoft Edge Add-ons',description:'Каталог оформления и дополнений для Edge.',url:q=>'https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home?category=Appearance'},
-{category:'themes',name:'Vivaldi Themes',description:'Темы и цветовые палитры сообщества Vivaldi.',url:q=>'https://themes.vivaldi.net/'}
+{category:'themes',name:'Chrome Web Store · Темы',description:'Официальные темы Chrome; скачай CRX для импорта в 3rad.',url:q=>'https://chromewebstore.google.com/category/themes'},
+{category:'themes',name:'ThemeBeta',description:'Большой каталог тем Chrome и обоев.',url:q=>'https://www.themebeta.com/chrome'},
+{category:'themes',name:'Firefox Add-ons · Темы',description:'Каталог тем Firefox; для импорта нужен XPI.',url:q=>'https://addons.mozilla.org/firefox/themes/'},
+{category:'themes',name:'Microsoft Edge Add-ons',description:'Темы и оформление для Edge.',url:q=>'https://microsoftedge.microsoft.com/addons/Microsoft-Edge-Extensions-Home?category=Appearance'},
+{category:'themes',name:'Vivaldi Themes',description:'Темы и цветовые палитры сообщества Vivaldi.',url:q=>'https://themes.vivaldi.net/'},
+{category:'themes',name:'Opera Add-ons',description:'Темы и визуальное оформление Opera.',url:q=>'https://addons.opera.com/en/themes/'},
+{category:'themes',name:'Firefox Color',description:'Создание собственных цветовых схем Firefox.',url:q=>'https://color.firefox.com/'},
+{category:'themes',name:'Chrome Theme Creator',description:'Инструменты создания пользовательских тем Chrome.',url:q=>'https://www.themebeta.com/chrome-theme-creator-online.html'}
 ];
-let category='all',query='';const catalog=document.getElementById('catalog'),field=document.getElementById('query');const categories=[...document.querySelectorAll('[data-category]')];
-function render(){const shown=providers.filter(item=>(category==='all'||item.category===category)&&(!query||(item.name+' '+item.description).toLocaleLowerCase().includes(query.toLocaleLowerCase())));catalog.replaceChildren();if(!shown.length){const empty=document.createElement('p');empty.className='empty';empty.textContent='По этому запросу источники не найдены.';catalog.append(empty);return;}for(const item of shown){const link=document.createElement('a');link.className='tile';link.href=item.url(query);link.target='_blank';link.rel='noopener noreferrer';const icon=document.createElement('span');icon.className='icon';icon.textContent=item.name.slice(0,1);const title=document.createElement('b');title.textContent=item.name;const type=document.createElement('small');type.textContent=({apps:'Windows · приложения',games:'PC · игры',android:'Android · приложения',themes:'Темы · оформление'})[item.category];const description=document.createElement('p');description.textContent=item.description;link.append(icon,title,type,description);catalog.append(link);}}
-categories.forEach(button=>button.addEventListener('click',()=>{category=button.dataset.category;categories.forEach(item=>item.setAttribute('aria-pressed',String(item===button)));render();}));document.getElementById('search').addEventListener('submit',event=>{event.preventDefault();query=field.value.trim();render();});field.addEventListener('input',()=>{query=field.value.trim();render();});document.getElementById('import-theme').addEventListener('click',()=>host?.postMessage({type:'importTheme'}));render();
+let category='all',query='',storeState={themes:[],themeId:''};
+const catalog=document.getElementById('catalog'),field=document.getElementById('query');
+const gallery=document.getElementById('theme-gallery'),themeSection=document.getElementById('theme-section'),sourcesHeading=document.getElementById('sources-heading');
+const categories=[...document.querySelectorAll('[data-category]')];
+function addSiteIcon(container,url){
+ const icon=document.createElement('img');icon.alt='';icon.loading='lazy';icon.referrerPolicy='no-referrer';
+ let triedGoogle=false;icon.addEventListener('error',()=>{if(!triedGoogle){triedGoogle=true;icon.src='https://www.google.com/s2/favicons?domain_url='+encodeURIComponent(url)+'&sz=64';}else{icon.remove();}});
+ try{icon.src=new URL('/favicon.ico',url).href;}catch{icon.remove();}
+ container.append(icon);
+}
+function renderSources(){
+ const shown=providers.filter(item=>(category==='all'||item.category===category)&&(!query||(item.name+' '+item.description).toLocaleLowerCase().includes(query)));
+ catalog.replaceChildren();
+ if(!shown.length){const empty=document.createElement('p');empty.className='empty';empty.textContent='По этому запросу источники не найдены.';catalog.append(empty);return;}
+ for(const item of shown){
+  const destination=item.url(query);
+  const link=document.createElement('a');link.className='tile';link.href=destination;link.target='_blank';link.rel='noopener noreferrer';
+  const icon=document.createElement('span');icon.className='brand-icon';
+  const fallback=document.createElement('span');fallback.className='fallback';fallback.textContent=item.name.slice(0,1);
+  const image=document.createElement('img');image.alt='';image.loading='lazy';image.referrerPolicy='no-referrer';let fallbackRequested=false;
+  image.addEventListener('error',()=>{if(!fallbackRequested){fallbackRequested=true;image.src='https://www.google.com/s2/favicons?domain_url='+encodeURIComponent(destination)+'&sz=64';}else{image.remove();fallback.classList.add('visible');}});
+  try{image.src=new URL('/favicon.ico',destination).href;}catch{image.remove();fallback.classList.add('visible');}
+  icon.append(image,fallback);
+  const title=document.createElement('b');title.textContent=item.name;
+  const type=document.createElement('small');type.textContent=({apps:'Windows · приложения',games:'PC · игры',android:'Android · приложения',themes:'Темы · оформление'})[item.category];
+  const description=document.createElement('p');description.textContent=item.description;
+  link.append(icon,title,type,description);catalog.append(link);
+ }
+}
+function renderThemes(){
+ const themes=(storeState.themes||[]).filter(theme=>!query||theme.name.toLocaleLowerCase().includes(query));
+ gallery.replaceChildren();
+ if(!themes.length){const empty=document.createElement('p');empty.className='empty';empty.textContent='Подходящие темы не найдены.';gallery.append(empty);return;}
+ for(const theme of themes){
+  const card=document.createElement('article');card.className='theme-card'+(theme.id===storeState.themeId?' active':'');
+  const preview=document.createElement('div');preview.className='theme-preview';
+  preview.style.setProperty('--theme-page',theme.page);preview.style.setProperty('--theme-strip',theme.strip);
+  preview.style.setProperty('--theme-toolbar',theme.toolbar);preview.style.setProperty('--theme-address',theme.address);
+  preview.style.setProperty('--theme-text',theme.text);
+  for(let i=0;i<3;i++)preview.append(document.createElement('span'));
+  const meta=document.createElement('div');meta.className='theme-meta';
+  const name=document.createElement('b');name.textContent=theme.name;
+  const type=document.createElement('small');type.textContent=theme.id.startsWith('imported-')?'Импортированная тема':'Бесплатная тема 3rad';
+  const actions=document.createElement('div');actions.className='theme-actions';
+  const apply=document.createElement('button');apply.className='button'+(theme.id===storeState.themeId?' primary':'');apply.type='button';
+  apply.textContent=theme.id===storeState.themeId?'Применена':'Применить';
+  apply.disabled=theme.id===storeState.themeId;
+  apply.addEventListener('click',()=>host?.postMessage({type:'applyTheme',id:theme.id}));
+  actions.append(apply);meta.append(name,type,actions);card.append(preview,meta);gallery.append(card);
+ }
+}
+function render(){
+ themeSection.hidden=!(category==='all'||category==='themes');
+ sourcesHeading.hidden=category==='themes';
+ renderSources();if(!themeSection.hidden)renderThemes();
+}
+categories.forEach(button=>button.addEventListener('click',()=>{category=button.dataset.category;categories.forEach(item=>item.setAttribute('aria-pressed',String(item===button)));render();}));
+document.getElementById('search').addEventListener('submit',event=>{event.preventDefault();query=field.value.trim().toLocaleLowerCase();render();});
+field.addEventListener('input',()=>{query=field.value.trim().toLocaleLowerCase();render();});
+document.getElementById('import-theme').addEventListener('click',()=>host?.postMessage({type:'importTheme'}));
+host?.addEventListener('message',({data})=>{if(data?.type==='state'){storeState=data;render();}});
+host?.postMessage({type:'ready'});
+render();
 </script></body></html>

@@ -384,7 +384,7 @@ public partial class MainWindow : Window
 
         if (tab.View is null)
         {
-            var view = new WebView2
+            var view = new WebView2CompositionControl
             {
                 // Keep the native child hidden until its first document is ready. This prevents
                 // the white/empty WebView2 surface from flashing over the browser background.
@@ -1162,7 +1162,7 @@ public partial class MainWindow : Window
                 History: BuildHistoryState(),
                 TopSites: _isPrivateBrowsing
                     ? Array.Empty<BrowserTopSite>()
-                    : _historyStore.GetTopSites(12, _adultSiteFilter.IsAdultUrl)));
+                    : _historyStore.GetTopSites(50, _adultSiteFilter.IsAdultUrl)));
 
             if (Dispatcher.HasShutdownStarted)
                 return;
@@ -1195,7 +1195,7 @@ public partial class MainWindow : Window
         {
             var sites = await Task.Run(() => _isPrivateBrowsing
                 ? Array.Empty<BrowserTopSite>()
-                : _historyStore.GetTopSites(12, _adultSiteFilter.IsAdultUrl));
+                : _historyStore.GetTopSites(50, _adultSiteFilter.IsAdultUrl));
 
             if (Dispatcher.HasShutdownStarted || !InternalPages.IsStart(core.Source))
                 return;
@@ -1207,13 +1207,20 @@ public partial class MainWindow : Window
         }
     }
 
-    private static void PostTopSites(CoreWebView2 core, IReadOnlyList<BrowserTopSite> sites)
+    private void PostTopSites(CoreWebView2 core, IReadOnlyList<BrowserTopSite> sites)
     {
-        core.PostWebMessageAsJson(JsonSerializer.Serialize(new
-        {
-            type = "topSites",
-            items = sites
-        }, JsonSerializerOptions.Web));
+        var hidden = new HashSet<string>(_settings.HiddenTopSites ?? [], StringComparer.OrdinalIgnoreCase);
+        var order = (_settings.TopSitesOrder ?? [])
+            .Select((domain, index) => new { Domain = domain, Index = index })
+            .GroupBy(item => item.Domain, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First().Index, StringComparer.OrdinalIgnoreCase);
+        var visible = sites
+            .Where(item => !hidden.Contains(item.Domain))
+            .OrderBy(item => order.TryGetValue(item.Domain, out var index) ? index : int.MaxValue)
+            .ThenByDescending(item => item.Visits)
+            .Take(12)
+            .ToArray();
+        core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "topSites", items = visible }, JsonSerializerOptions.Web));
     }
 
     private async Task CleanupPrivateProfileAsync()
@@ -2114,6 +2121,42 @@ public partial class MainWindow : Window
         }, JsonSerializerOptions.Web));
     }
 
+    private async Task UpdateTopSitesAsync(CoreWebView2 core, JsonElement root, string action)
+    {
+        if (_isPrivateBrowsing || !InternalPages.IsStart(core.Source)) return;
+        static string NormalizeDomain(string? value)
+        {
+            var domain = (value ?? string.Empty).Trim().TrimEnd('.').ToLowerInvariant();
+            return domain.Length is > 0 and <= 253 && Uri.CheckHostName(domain) != UriHostNameType.Unknown ? domain : string.Empty;
+        }
+        if (action == "removeTopSite")
+        {
+            if (!root.TryGetProperty("domain", out var element)) return;
+            var domain = NormalizeDomain(element.GetString());
+            if (domain.Length == 0) return;
+            _settings.HiddenTopSites ??= [];
+            _settings.TopSitesOrder ??= [];
+            if (!_settings.HiddenTopSites.Contains(domain, StringComparer.OrdinalIgnoreCase)) _settings.HiddenTopSites.Add(domain);
+            _settings.TopSitesOrder.RemoveAll(item => item.Equals(domain, StringComparison.OrdinalIgnoreCase));
+            if (_settings.HiddenTopSites.Count > 200) _settings.HiddenTopSites.RemoveRange(0, _settings.HiddenTopSites.Count - 200);
+        }
+        else
+        {
+            if (!root.TryGetProperty("domains", out var items) || items.ValueKind != JsonValueKind.Array) return;
+            var ordered = new List<string>();
+            foreach (var item in items.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String) continue;
+                var domain = NormalizeDomain(item.GetString());
+                if (domain.Length > 0 && !ordered.Contains(domain, StringComparer.OrdinalIgnoreCase)) ordered.Add(domain);
+                if (ordered.Count >= 50) break;
+            }
+            _settings.TopSitesOrder = ordered;
+        }
+        _settings.Save(SettingsPath);
+        await SendTopSitesAsync(core);
+    }
+
     private async Task HandleImageGenerationMessageAsync(CoreWebView2 core, string json)
     {
         using var message = JsonDocument.Parse(json);
@@ -2122,6 +2165,11 @@ public partial class MainWindow : Window
             return;
 
         var type = typeElement.GetString();
+        if (type is "removeTopSite" or "reorderTopSites")
+        {
+            await UpdateTopSitesAsync(core, root, type);
+            return;
+        }
         if (type == "searchSuggest")
         {
             var query = root.TryGetProperty("query", out var queryElement) ? queryElement.GetString() : null;
@@ -2458,6 +2506,7 @@ public partial class MainWindow : Window
         {
             installed = _torService.IsInstalled,
             running = _torService.IsRunning,
+            installing = _torService.IsInstalling,
             status = string.IsNullOrWhiteSpace(_torNavigationStatus) ? _torService.Status : _torNavigationStatus
         },
         settings = new

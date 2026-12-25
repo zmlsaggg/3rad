@@ -167,7 +167,7 @@
                     <Button x:Name="MenuDownloads" Tag="&#xE896;" Content="Загрузки" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuHistory" Tag="&#xE81C;" Content="История" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuManagePasswords" Tag="&#xE72E;" Content="Менеджер паролей" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuBookmarks" Tag="&#xE734;" Content="Закладки" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuBookmarks" Tag="★" Content="Закладки" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuSync" Tag="&#xE753;" Content="Синхронизация устройств" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuPrivateWindow" Tag="&#xE8F1;" Content="Новое окно инкогнито" Style="{StaticResource MenuItemButton}" />
                     <Border Height="1" Margin="12,6" Background="{DynamicResource StrokeBrush}" />

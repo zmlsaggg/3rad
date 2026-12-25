@@ -88,10 +88,19 @@
 
     .ai-search-note { margin:0 12px 12px; color:var(--muted); font-size:13px; line-height:1.45; }
     .top-sites { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin:18px 4px 0; }
-    .top-site { display:flex; align-items:center; gap:10px; min-width:0; padding:11px 12px; border:1px solid var(--stroke); border-radius:15px; color:var(--text); background:var(--surface); text-decoration:none; transition:background .15s ease,transform .15s ease; }
+    .top-site { position:relative; display:flex; align-items:center; min-width:0; border:1px solid var(--stroke); border-radius:15px; color:var(--text); background:var(--surface); transition:background .15s ease,transform .15s ease,border-color .15s ease; cursor:grab; }
     .top-site:hover { background:var(--surface-strong); transform:translateY(-1px); }
-    .top-site-mark { display:grid; place-items:center; flex:none; width:34px; height:34px; border:1px solid var(--stroke); border-radius:11px; color:var(--accent); background:var(--surface-strong); font-size:14px; font-weight:750; text-transform:uppercase; }
+    .top-site.dragging { opacity:.42; cursor:grabbing; }
+    .top-site.drag-over { border-color:var(--accent); transform:scale(1.02); }
+    .top-site-link { display:flex; align-items:center; gap:10px; min-width:0; flex:1; padding:11px 34px 11px 12px; color:inherit; text-decoration:none; }
+    .top-site-mark { display:grid; place-items:center; overflow:hidden; flex:none; width:34px; height:34px; border:1px solid var(--stroke); border-radius:11px; color:var(--accent); background:var(--surface-strong); font-size:14px; font-weight:750; text-transform:uppercase; }
+    .top-site-mark img { display:block; width:25px; height:25px; object-fit:contain; }
+    .top-site-fallback { display:none; font-size:14px; font-weight:750; }
+    .top-site-fallback.visible { display:block; }
     .top-site-text { min-width:0; text-align:left; }
+    .top-site-remove { position:absolute; top:4px; right:4px; display:grid; place-items:center; width:23px; height:23px; padding:0; border:0; border-radius:8px; color:var(--muted); background:var(--surface-strong); font:700 16px/1 "Segoe UI",sans-serif; cursor:pointer; opacity:0; transition:opacity .12s ease,background .12s ease,color .12s ease; }
+    .top-site:hover .top-site-remove,.top-site:focus-within .top-site-remove { opacity:1; }
+    .top-site-remove:hover { color:var(--text); background:var(--accent-soft); }
     .top-site-text b { display:block; overflow:hidden; font-size:13px; font-weight:650; text-overflow:ellipsis; white-space:nowrap; }
     .top-site-text small { display:block; overflow:hidden; margin-top:3px; color:var(--muted); font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
     @media (max-width:760px) { .top-sites { grid-template-columns:repeat(2,minmax(0,1fr)); } }
@@ -878,20 +887,54 @@
     copyImageLink.addEventListener('click', copyShareLink);
     document.getElementById('generate-again').addEventListener('click', runGeneration);
 
+    let topSiteItems = [];
+    let draggedTopSiteDomain = null;
+
+    function dismissTopSite(domain) {
+      topSiteItems = topSiteItems.filter(item => item.domain !== domain);
+      renderTopSites(topSiteItems);
+      webview?.postMessage({ type: 'removeTopSite', domain });
+    }
+
     function renderTopSites(items) {
-      if (!Array.isArray(items) || items.length === 0) {
+      topSiteItems = Array.isArray(items) ? [...items] : [];
+      if (topSiteItems.length === 0) {
         topSites.replaceChildren();
         topSites.hidden = true;
         return;
       }
-      topSites.replaceChildren(...items.slice(0, 12).map(site => {
+      topSites.replaceChildren(...topSiteItems.slice(0, 12).map(site => {
+        const card = document.createElement('article');
+        card.className = 'top-site';
+        card.draggable = true;
+        card.dataset.domain = site.domain;
+
         const link = document.createElement('a');
-        link.className = 'top-site';
+        link.className = 'top-site-link';
         link.href = site.url;
         link.title = site.title;
         const mark = document.createElement('span');
         mark.className = 'top-site-mark';
-        mark.textContent = (site.title || site.domain || '?').trim().slice(0, 1);
+        const fallback = document.createElement('span');
+        fallback.className = 'top-site-fallback';
+        fallback.textContent = (site.title || site.domain || '?').trim().slice(0, 1);
+        const icon = document.createElement('img');
+        icon.alt = '';
+        icon.loading = 'lazy';
+        icon.referrerPolicy = 'no-referrer';
+        let googleFallback = false;
+        icon.addEventListener('error', () => {
+          if (!googleFallback) {
+            googleFallback = true;
+            icon.src = 'https://www.google.com/s2/favicons?domain_url=' + encodeURIComponent(site.url) + '&sz=64';
+          } else {
+            icon.remove();
+            fallback.classList.add('visible');
+          }
+        });
+        try { icon.src = new URL('/favicon.ico', site.url).href; } catch { icon.remove(); fallback.classList.add('visible'); }
+        mark.replaceChildren(icon, fallback);
+
         const text = document.createElement('span');
         text.className = 'top-site-text';
         const title = document.createElement('b');
@@ -900,7 +943,58 @@
         domain.textContent = site.domain;
         text.append(title, domain);
         link.append(mark, text);
-        return link;
+
+        const remove = document.createElement('button');
+        remove.className = 'top-site-remove';
+        remove.type = 'button';
+        remove.textContent = '×';
+        remove.title = 'Убрать сайт с главной';
+        remove.setAttribute('aria-label', 'Убрать ' + site.domain + ' с главной');
+        remove.addEventListener('click', event => {
+          event.preventDefault();
+          event.stopPropagation();
+          dismissTopSite(site.domain);
+        });
+
+        card.addEventListener('contextmenu', event => {
+          event.preventDefault();
+          dismissTopSite(site.domain);
+        });
+        card.addEventListener('dragstart', event => {
+          draggedTopSiteDomain = site.domain;
+          card.classList.add('dragging');
+          if (event.dataTransfer) {
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', site.domain);
+          }
+        });
+        card.addEventListener('dragover', event => {
+          if (!draggedTopSiteDomain || draggedTopSiteDomain === site.domain) return;
+          event.preventDefault();
+          card.classList.add('drag-over');
+          if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+        });
+        card.addEventListener('dragleave', () => card.classList.remove('drag-over'));
+        card.addEventListener('drop', event => {
+          event.preventDefault();
+          card.classList.remove('drag-over');
+          const from = topSiteItems.findIndex(item => item.domain === draggedTopSiteDomain);
+          const to = topSiteItems.findIndex(item => item.domain === site.domain);
+          if (from < 0 || to < 0 || from === to) return;
+          const ordered = [...topSiteItems];
+          const [moved] = ordered.splice(from, 1);
+          ordered.splice(to, 0, moved);
+          topSiteItems = ordered;
+          renderTopSites(topSiteItems);
+          webview?.postMessage({ type: 'reorderTopSites', domains: topSiteItems.map(item => item.domain) });
+        });
+        card.addEventListener('dragend', () => {
+          draggedTopSiteDomain = null;
+          card.classList.remove('dragging');
+          topSites.querySelectorAll('.top-site').forEach(item => item.classList.remove('drag-over', 'dragging'));
+        });
+        card.append(link, remove);
+        return card;
       }));
       topSites.hidden = false;
     }

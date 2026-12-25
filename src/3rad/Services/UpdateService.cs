@@ -17,13 +17,13 @@ internal sealed record UpdateManifest(string Version, string Sha256, string Tag)
 
 internal sealed class UpdateService
 {
-    private const string RepositoryUrl = "https://github.com/zmlsaggg/3rad";
+    // Static Velopack feed avoids the shared unauthenticated GitHub Releases API quota.
+    private const string ReleaseFeedUrl = "https://github.com/zmlsaggg/3rad/releases/latest/download/";
     private const string LegacyManifestUrl =
         "https://github.com/zmlsaggg/3rad/releases/latest/download/3rad-update.json";
     private const long MaximumInstallerBytes = 250L * 1024 * 1024;
 
-    private readonly UpdateManager _manager = new(
-        new GithubSource(RepositoryUrl, accessToken: null, prerelease: false));
+    private readonly UpdateManager _manager = new(new SimpleWebSource(ReleaseFeedUrl));
 
     private static readonly HttpClient LegacyClient = new(new SocketsHttpHandler
     {

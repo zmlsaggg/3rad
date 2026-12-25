@@ -51,6 +51,7 @@ internal sealed class TorService : IDisposable
         ? $"Tor запущен · SOCKS5 127.0.0.1:{_socksPort}" : _status;
     public bool IsInstalled => File.Exists(TorExecutable);
     public bool IsRunning => _process is { HasExited: false };
+    public bool IsInstalling { get; private set; }
     public static bool IsOnionUrl(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
         uri.Host.TrimEnd('.').EndsWith(".onion", StringComparison.OrdinalIgnoreCase);
@@ -278,6 +279,7 @@ internal sealed class TorService : IDisposable
             return;
         }
 
+        IsInstalling = true;
         var staging = _root + ".new";
         var archive = Path.Combine(Path.GetTempPath(), "3rad-tor-" + Guid.NewGuid().ToString("N") + ".tar.gz");
         try
@@ -328,6 +330,7 @@ internal sealed class TorService : IDisposable
         }
         finally
         {
+            IsInstalling = false;
             try { File.Delete(archive); } catch { }
             try { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); } catch { }
         }

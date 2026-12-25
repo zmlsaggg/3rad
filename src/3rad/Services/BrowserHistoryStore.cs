@@ -174,7 +174,7 @@ internal sealed class BrowserHistoryStore
             })
             .OrderByDescending(item => item.Visits)
             .ThenByDescending(item => item.Domain, StringComparer.OrdinalIgnoreCase)
-            .Take(Math.Clamp(limit, 1, 24))
+            .Take(Math.Clamp(limit, 1, 200))
             .ToArray();
     }
 

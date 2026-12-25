@@ -188,10 +188,10 @@ internal static class InternalPages
         {
             // The start page deliberately loads third-party image providers. Keep that surface
             // separate, but disable plugin objects, base-URL rewriting and framing.
-            return "Content-Security-Policy: object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+            return "Content-Security-Policy: img-src 'self' data: https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
         }
 
-        var imageSources = IsExtensions(address)
+        var imageSources = IsExtensions(address) || IsStore(address) || IsBookmarks(address)
             ? "'self' data: https:"
             : "'self' data:";
         return "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; " +
