@@ -65,6 +65,27 @@ internal sealed class BookmarkStore
         }
     }
 
+    public void Import(IEnumerable<BrowserBookmark> imported)
+    {
+        ArgumentNullException.ThrowIfNull(imported);
+        lock (_gate)
+        {
+            foreach (var item in imported)
+            {
+                if (!IsValid(item))
+                    continue;
+
+                var index = _items.FindIndex(existing =>
+                    existing.Url.Equals(item.Url, StringComparison.OrdinalIgnoreCase));
+                if (index < 0)
+                    _items.Add(item);
+                else if (item.ModifiedUtc > _items[index].ModifiedUtc)
+                    _items[index] = item;
+            }
+            Persist();
+        }
+    }
+
     public void Rename(string id, string title)
     {
         if (string.IsNullOrWhiteSpace(title))
