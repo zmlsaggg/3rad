@@ -222,7 +222,9 @@ internal static class MobileFilterListService
         if (Uri.TryCreate(pageUrl, UriKind.Absolute, out var page))
         {
             var host = NormalizeHost(page.Host);
-            if (host.Length > 0)
+            // Bound the stats map so visiting many unique hosts cannot grow memory indefinitely.
+            if (host.Length > 0 &&
+                (BlockedBySite.ContainsKey(host) || BlockedBySite.Count < 512))
                 BlockedBySite.AddOrUpdate(host, 1, (_, value) => value + 1);
         }
     }
@@ -590,10 +592,12 @@ internal static class MobileFilterListService
         try
         {
             var json = Preferences.Default.Get(MetadataKey, string.Empty);
-            return string.IsNullOrWhiteSpace(json)
+            if (string.IsNullOrWhiteSpace(json))
+                return new PersistedMetadata(null, []);
+            var parsed = JsonSerializer.Deserialize<PersistedMetadata>(json, JsonOptions);
+            return parsed is null
                 ? new PersistedMetadata(null, [])
-                : JsonSerializer.Deserialize<PersistedMetadata>(json, JsonOptions)
-                  ?? new PersistedMetadata(null, []);
+                : parsed with { Sources = parsed.Sources ?? [] };
         }
         catch { return new PersistedMetadata(null, []); }
     }
