@@ -49,12 +49,24 @@ internal static class MobileAddressSuggestionService
         try
         {
             using var response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            if (!response.IsSuccessStatusCode)
+            if (!response.IsSuccessStatusCode ||
+                response.Content.Headers.ContentLength is > 128 * 1024)
                 return [];
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var buffer = new MemoryStream();
+            var chunk = new byte[4096];
+            while (true)
+            {
+                var read = await stream.ReadAsync(chunk.AsMemory(), cancellationToken);
+                if (read == 0) break;
+                if (buffer.Length + read > 128 * 1024)
+                    return [];
+                await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
+            }
+            buffer.Position = 0;
             using var document = await JsonDocument.ParseAsync(
-                stream,
+                buffer,
                 new JsonDocumentOptions { MaxDepth = 8, CommentHandling = JsonCommentHandling.Disallow },
                 cancellationToken);
 
@@ -116,7 +128,13 @@ internal static class MobileAddressSuggestionService
     public static bool LooksLikeAddress(string query)
     {
         var value = query.Trim();
-        if (value.Length == 0 || value.Any(char.IsWhiteSpace))
+        if (value.Length == 0)
+            return false;
+        if (value.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+            value.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ||
+            value.EndsWith(".onion", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (value.Any(char.IsWhiteSpace))
             return false;
         if (Uri.TryCreate(value, UriKind.Absolute, out var absolute) &&
             (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps))
