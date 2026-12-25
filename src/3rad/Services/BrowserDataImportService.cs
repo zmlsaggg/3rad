@@ -583,9 +583,10 @@ internal static class BrowserDataImportService
             {
                 try
                 {
-                    expires = DateTimeOffset.FromUnixTimeSeconds(unixExpiry).UtcDateTime;
-                    if (expires <= now.UtcDateTime)
+                    var expiry = DateTimeOffset.FromUnixTimeSeconds(unixExpiry).UtcDateTime;
+                    if (expiry <= now.UtcDateTime)
                         continue;
+                    expires = expiry;
                 }
                 catch (ArgumentOutOfRangeException)
                 {
