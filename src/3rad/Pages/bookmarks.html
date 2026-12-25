@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Закладки · 3rad</title>
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="stylesheet" href="base.css">
+  <!--3rad:host-->
+  <style>
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--text); background:var(--page); font:14px/1.5 "Segoe UI",system-ui,sans-serif; }
+    main { max-width:1100px; margin:auto; padding:42px clamp(22px,4vw,60px) 80px; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:18px; margin-bottom:28px; }
+    h1 { margin:0; font-size:clamp(30px,4vw,42px); letter-spacing:-.04em; }
+    .subtitle { margin:7px 0 0; color:var(--muted); }
+    button,input { font:inherit; }
+    button { cursor:pointer; }
+    .button { min-height:40px; padding:0 16px; border:1px solid var(--stroke); border-radius:20px; background:var(--surface); color:var(--text); font-weight:600; }
+    .button:hover { background:var(--surface-strong); }
+    .tools { display:flex; gap:10px; margin-bottom:18px; }
+    #search { flex:1; min-width:0; height:46px; border:1px solid var(--stroke); border-radius:23px; padding:0 17px; color:var(--text); background:var(--surface); outline:0; }
+    #list { display:grid; gap:10px; }
+    .item { display:grid; grid-template-columns:42px minmax(0,1fr) auto; gap:14px; align-items:center; padding:15px; border:1px solid var(--stroke); border-radius:18px; background:var(--surface); box-shadow:0 12px 30px -28px #0009; }
+    .icon { width:42px; height:42px; display:grid; place-items:center; border-radius:14px; background:var(--surface-strong); color:var(--accent); font-weight:800; }
+    .title { font-weight:700; overflow-wrap:anywhere; }
+    .url { color:var(--muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .actions { display:flex; gap:7px; }
+    .actions .button { min-height:34px; padding:0 12px; font-size:12px; }
+    .empty { padding:68px 20px; color:var(--muted); text-align:center; border:1px dashed var(--stroke); border-radius:20px; }
+    .empty b { display:block; color:var(--text); font-size:17px; margin-bottom:5px; }
+    #count { color:var(--muted); font-size:12px; align-self:center; }
+    @media(max-width:650px) { header,.tools { flex-direction:column; align-items:stretch; } .item { grid-template-columns:38px minmax(0,1fr); } .actions { grid-column:1/-1; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div><h1>Закладки</h1><p class="subtitle">Сохранённые страницы и быстрый доступ из панели браузера.</p></div>
+      <button class="button" id="add-current" type="button">＋ Текущая страница</button>
+    </header>
+    <div class="tools"><input id="search" type="search" placeholder="Поиск по названию или адресу" autocomplete="off"><span id="count"></span></div>
+    <section id="list" aria-live="polite"></section>
+    <div class="empty" id="empty" hidden><b>Пока нет закладок</b>Добавьте страницу кнопкой со звездой в адресной строке.</div>
+  </main>
+  <script>
+    const host = window.chrome?.webview;
+    const post = message => host?.postMessage(message);
+    const $ = id => document.getElementById(id);
+    let items = [];
+    function render() {
+      const query = $('search').value.trim().toLocaleLowerCase();
+      const filtered = items.filter(item => (item.title + ' ' + item.url).toLocaleLowerCase().includes(query));
+      $('list').replaceChildren(...filtered.map(item => {
+        const card = document.createElement('article'); card.className = 'item';
+        const icon = Object.assign(document.createElement('div'), { className:'icon', textContent:(new URL(item.url).hostname[0] || '•').toUpperCase() });
+        const text = document.createElement('div');
+        const title = Object.assign(document.createElement('div'), { className:'title', textContent:item.title });
+        const url = Object.assign(document.createElement('div'), { className:'url', textContent:item.url });
+        text.append(title,url);
+        const actions = document.createElement('div'); actions.className='actions';
+        const open = Object.assign(document.createElement('button'), { className:'button', textContent:'Открыть', type:'button' });
+        open.addEventListener('click',()=>post({type:'open',url:item.url}));
+        const rename = Object.assign(document.createElement('button'), { className:'button', textContent:'Переименовать', type:'button' });
+        rename.addEventListener('click',()=>{ const name=prompt('Название закладки',item.title); if(name?.trim()) post({type:'rename',id:item.id,title:name}); });
+        const remove = Object.assign(document.createElement('button'), { className:'button', textContent:'Удалить', type:'button' });
+        remove.addEventListener('click',()=>post({type:'delete',id:item.id}));
+        actions.append(open,rename,remove); card.append(icon,text,actions); return card;
+      }));
+      $('empty').hidden = filtered.length !== 0;
+      $('count').textContent = filtered.length + ' / ' + items.length;
+    }
+    $('search').addEventListener('input',render);
+    $('add-current').addEventListener('click',()=>post({type:'addCurrent'}));
+    host?.addEventListener('message',({data})=>{ if(data?.type==='state'){ items=data.items||[]; render(); } });
+    post({type:'ready'});
+  </script>
+</body>
+</html>
