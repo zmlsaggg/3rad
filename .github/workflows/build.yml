@@ -118,7 +118,7 @@ jobs:
           fi
           test -n "$apk" || { echo "No APK was produced"; exit 1; }
           cp "$apk" artifacts/android/3rad-android.apk
-          sha256sum artifacts/android/3rad-android-preview.apk > artifacts/android/3rad-android.apk.sha256
+          sha256sum artifacts/android/3rad-android.apk > artifacts/android/3rad-android.apk.sha256
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v7
