@@ -114,7 +114,9 @@ internal static class MobilePrivacyPlatform
         WebViewHandler.PlatformViewFactory = handler =>
         {
             var configuration = MauiWKWebView.CreateConfiguration();
-            configuration.DefaultWebpagePreferences.AllowsContentJavaScript = !MobileBrowserSettings.Load().NoScriptEnabled;
+            var webpagePreferences = configuration.DefaultWebpagePreferences ?? new WKWebpagePreferences();
+            webpagePreferences.AllowsContentJavaScript = !MobileBrowserSettings.Load().NoScriptEnabled;
+            configuration.DefaultWebpagePreferences = webpagePreferences;
             return new MauiWKWebView(CGRect.Empty, (WebViewHandler)handler, configuration);
         };
 
@@ -139,7 +141,9 @@ internal static class MobilePrivacyPlatform
 #elif IOS || MACCATALYST
         if (view.Handler?.PlatformView is WKWebView native)
         {
-            native.Configuration.DefaultWebpagePreferences.AllowsContentJavaScript = javascriptEnabled;
+            var webpagePreferences = native.Configuration.DefaultWebpagePreferences ?? new WKWebpagePreferences();
+            webpagePreferences.AllowsContentJavaScript = javascriptEnabled;
+            native.Configuration.DefaultWebpagePreferences = webpagePreferences;
             _ = ApplyAppleTrackerRulesAsync(native, settings.TrackingProtectionLevel != "off");
         }
 #endif
