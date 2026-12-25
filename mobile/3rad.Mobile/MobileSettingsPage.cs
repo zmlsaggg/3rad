@@ -21,6 +21,7 @@ internal sealed class MobileSettingsPage : ContentPage
     private readonly Switch _notifications = new();
     private readonly Switch _restoreTabs = new();
     private readonly Switch _memorySaver = new();
+    private readonly Entry _downloadsSubfolder = new();
 
     public event EventHandler? SettingsChanged;
     public event EventHandler? HistoryCleared;
@@ -72,6 +73,15 @@ internal sealed class MobileSettingsPage : ContentPage
         ConfigureSwitch(_notifications, settings.NotificationsEnabled);
         ConfigureSwitch(_restoreTabs, settings.RestoreTabsOnStartup);
         ConfigureSwitch(_memorySaver, settings.MemorySaverEnabled);
+
+        _downloadsSubfolder.Text = settings.DownloadsSubfolder;
+        _downloadsSubfolder.Placeholder = "3rad";
+        _downloadsSubfolder.TextColor = Colors.White;
+        _downloadsSubfolder.PlaceholderColor = Color.FromArgb("#788293");
+        _downloadsSubfolder.BackgroundColor = Color.FromArgb("#20242e");
+        _downloadsSubfolder.FontSize = 13;
+        _downloadsSubfolder.HeightRequest = 43;
+        _downloadsSubfolder.MaxLength = 32;
 
         _trustedSites.Text = string.Join(Environment.NewLine, settings.TrustedScriptSites);
         _trustedSites.HeightRequest = 112;
@@ -138,6 +148,14 @@ internal sealed class MobileSettingsPage : ContentPage
                 Section("Загрузки и перенос данных"),
                 Card(
                     ActionButton("Открыть загрузки", RequestDownloadsAsync, "#303849"),
+                    Field("Папка внутри Downloads", _downloadsSubfolder),
+                    ActionButton("Сохранить папку загрузок", SaveDownloadsFolderAsync, "#303849"),
+                    new Label
+                    {
+                        Text = "Файлы сохраняются в Downloads/" + settings.DownloadsSubfolder + ". Если имя уже занято, 3rad автоматически добавит суффикс (1), (2) и т. д.",
+                        FontSize = 10.5,
+                        TextColor = Color.FromArgb("#929baa")
+                    },
                     ActionButton("Импорт или экспорт браузерных данных", RequestDataTransferAsync, "#453b8d"),
                     new Label
                     {
@@ -263,6 +281,18 @@ internal sealed class MobileSettingsPage : ContentPage
     {
         if (BookmarksRequested is { } handler)
             await handler();
+    }
+
+    private async Task SaveDownloadsFolderAsync()
+    {
+        _settings.DownloadsSubfolder =
+            MobileBrowserSettings.NormalizeDownloadsSubfolder(_downloadsSubfolder.Text);
+        _downloadsSubfolder.Text = _settings.DownloadsSubfolder;
+        SaveSettings();
+        await DisplayAlertAsync(
+            "Папка загрузок",
+            $"Новые загрузки будут сохраняться в Downloads/{_settings.DownloadsSubfolder}.",
+            "Понятно");
     }
 
     private async Task RequestDownloadsAsync()
