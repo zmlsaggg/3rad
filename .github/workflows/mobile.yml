@@ -1,4 +1,4 @@
-name: Mobile preview builds
+name: Mobile platform builds
 
 on:
   push:
@@ -22,69 +22,30 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: 3rad-mobile-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  android:
-    name: Android APK
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup .NET 10
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: 10.0.x
-
-      - name: Setup Java
-        uses: actions/setup-java@v6
-        with:
-          distribution: microsoft
-          java-version: "17"
-
-      - name: Install Android workload
-        run: dotnet workload install maui-android
-
-      - name: Build Android APK
-        run: dotnet publish ./mobile/3rad.Mobile/3rad.Mobile.csproj -f net10.0-android -c Release -p:TargetFrameworks=net10.0-android -p:AndroidPackageFormats=apk
-
-      - name: Collect APK
-        shell: bash
-        run: |
-          mkdir -p artifacts/android
-          apk="$(find mobile/3rad.Mobile/bin/Release/net10.0-android -type f -name '*-Signed.apk' -print -quit)"
-          if [ -z "$apk" ]; then
-            apk="$(find mobile/3rad.Mobile/bin/Release/net10.0-android -type f -name '*.apk' -print -quit)"
-          fi
-          test -n "$apk" || { echo "No APK was produced"; exit 1; }
-          cp "$apk" artifacts/android/3rad-android-preview.apk
-
-      - name: Upload Android artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: 3rad-android-preview
-          path: artifacts/android/3rad-android-preview.apk
-          if-no-files-found: error
-          retention-days: 14
-
   ios-simulator:
-    if: false # Temporarily skipped: keep this required check green while GitHub macOS runners are unavailable.
     name: iOS Simulator
     runs-on: macos-26
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Select Xcode 26.6
+      - name: Select Xcode 27.3
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '26.6'
+          xcode-version: '27.3'
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
 
-      - name: Install MAUI iOS workload set for Xcode 26.6
+      - name: Install iOS workload
         run: |
           dotnet workload install maui-ios --version 10.0.401
           test "$(dotnet workload --version)" = "10.0.401"
@@ -96,39 +57,38 @@ jobs:
       - name: Package simulator app
         shell: bash
         run: |
-          mkdir -p artifacts
+          mkdir -p artifacts/ios
           app="$(find mobile/3rad.Mobile/bin/Release/net10.0-ios/iossimulator-arm64 -type d -name '*.app' -print -quit)"
           test -n "$app" || { echo "No iOS Simulator app bundle was produced"; exit 1; }
-          ditto -c -k --sequesterRsrc --keepParent "$app" artifacts/3rad-ios-simulator.zip
+          ditto -c -k --sequesterRsrc --keepParent "$app" artifacts/ios/3rad-ios-simulator.zip
 
       - name: Upload iOS Simulator artifact
         uses: actions/upload-artifact@v7
         with:
           name: 3rad-ios-simulator
-          path: artifacts/3rad-ios-simulator.zip
+          path: artifacts/ios/3rad-ios-simulator.zip
           if-no-files-found: error
           retention-days: 14
 
-
   mac-catalyst:
-    if: false # Temporarily skipped: keep this required check green while GitHub macOS runners are unavailable.
     name: macOS (Mac Catalyst) app
     runs-on: macos-26
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Select Xcode 26.6
+      - name: Select Xcode 27.3
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '26.6'
+          xcode-version: '27.3'
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
 
-      - name: Install Mac Catalyst workload set for Xcode 26.6
+      - name: Install Mac Catalyst workload
         run: |
           dotnet workload install maui-maccatalyst --version 10.0.401
           test "$(dotnet workload --version)" = "10.0.401"
