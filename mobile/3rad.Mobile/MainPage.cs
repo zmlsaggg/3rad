@@ -49,6 +49,9 @@ public sealed class MainPage : ContentPage
         var history = CreateToolbarButton("◷", "История");
         var settings = CreateToolbarButton("⚙", "Настройки");
         var sync = CreateToolbarButton("☁", "Синхронизация");
+#if !ANDROID
+        sync.IsVisible = false;
+#endif
         var store = CreateToolbarButton("▦", "Магазин приложений и игр");
 
         // Mirror the desktop browser hierarchy while adapting its controls to touch:
