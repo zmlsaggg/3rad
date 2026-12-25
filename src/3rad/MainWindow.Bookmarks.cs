@@ -38,17 +38,17 @@ public partial class MainWindow
 
     private void ChangePageZoom(int direction)
     {
-        if (_activeTab?.View?.CoreWebView2 is not { } core)
+        if (_activeTab?.View is not { } view)
             return;
 
-        var current = core.ZoomFactor;
+        var current = view.ZoomFactor;
         var target = 1.0;
         if (direction > 0)
             target = BrowserZoomLevels.FirstOrDefault(value => value > current + 0.001, BrowserZoomLevels[^1]);
         else if (direction < 0)
             target = BrowserZoomLevels.LastOrDefault(value => value < current - 0.001, BrowserZoomLevels[0]);
 
-        core.ZoomFactor = target;
+        view.ZoomFactor = target;
         ZoomToastText.Text = target.ToString("0.##", CultureInfo.InvariantCulture) + "x";
         ZoomToastPopup.IsOpen = true;
         _zoomToastTimer.Stop();
@@ -161,7 +161,7 @@ public partial class MainWindow
                 Style = (Style)FindResource("ToolbarButton"),
                 Content = "Все закладки",
                 Height = 28,
-                Padding = new Thickness(10, 0),
+                Padding = new Thickness(10, 0, 10, 0),
                 FontSize = 11.5,
                 ToolTip = "Открыть менеджер закладок"
             };
