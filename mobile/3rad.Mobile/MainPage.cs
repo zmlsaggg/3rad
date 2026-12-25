@@ -670,7 +670,7 @@ public sealed class MainPage : ContentPage
 
     // A WebView owns a Chromium/WebKit renderer and can consume substantial native
     // memory even when hidden. Tabs therefore keep metadata only until selected.
-    // Keep one live renderer by default; the memory-saver setting can retain one background renderer.
+    // Memory saver keeps only the active renderer; disabling it retains one background renderer.
     private WebView EnsureBrowser(MobileBrowserTab tab)
     {
         if (tab.Browser is not null)
