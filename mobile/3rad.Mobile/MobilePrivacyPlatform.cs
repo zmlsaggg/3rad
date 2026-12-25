@@ -102,17 +102,18 @@ internal static class MobilePrivacyPlatform
                 native.Settings.AllowFileAccessFromFileURLs = false;
                 native.Settings.AllowUniversalAccessFromFileURLs = false;
                 native.Settings.JavaScriptCanOpenWindowsAutomatically = false;
+                native.Settings.SetSupportMultipleWindows(false);
+                native.Settings.SetGeolocationEnabled(true);
+                native.Settings.MediaPlaybackRequiresUserGesture = true;
                 native.Settings.DomStorageEnabled = true;
                 if (OperatingSystem.IsAndroidVersionAtLeast(26))
                     native.Settings.SafeBrowsingEnabled = true;
 
-                if (MobileBrowserSettings.Load().BlockThirdPartyCookies)
-                    CookieManager.Instance?.SetAcceptThirdPartyCookies(native, false);
+                var initialSettings = MobileBrowserSettings.Load();
+                CookieManager.Instance?.SetAcceptThirdPartyCookies(native, !initialSettings.BlockThirdPartyCookies);
 
                 native.SetWebViewClient(new MobilePrivacyWebViewClient(nativeHandler));
                 native.SetWebChromeClient(new MobilePrivacyWebChromeClient(nativeHandler));
-                if (OperatingSystem.IsAndroidVersionAtLeast(5))
-                    native.Settings.SetGeolocationEnabled(true);
                 MobileDownloadService.Attach(native);
                 Apply(mauiView, mauiView.Source is UrlWebViewSource urlSource ? urlSource.Url : null);
             }
@@ -152,20 +153,7 @@ internal static class MobilePrivacyPlatform
             if (view.Handler?.PlatformView is Android.Webkit.WebView native)
             {
                 native.Settings.JavaScriptEnabled = javascriptEnabled;
-
-                // Third-party cookie policy must take effect on already-created WebViews too, not
-                // only on native creation (reported gap: toggling the switch kept the old value).
                 CookieManager.Instance?.SetAcceptThirdPartyCookies(native, !settings.BlockThirdPartyCookies);
-
-                // Per-site autoplay policy.
-                if (address is not null &&
-                    Uri.TryCreate(address, UriKind.Absolute, out var siteUri) &&
-                    (siteUri.Scheme == Uri.UriSchemeHttp || siteUri.Scheme == Uri.UriSchemeHttps))
-                {
-                    var autoplay = MobileSitePermissionStore.Load()
-                        .GetDecision(siteUri.IdnHost, MobilePermission.Autoplay);
-                    native.Settings.MediaPlaybackRequiresUserGesture = autoplay != MobilePermissionDecision.Allow;
-                }
             }
         }
         catch { }

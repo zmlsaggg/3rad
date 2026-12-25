@@ -110,8 +110,25 @@ internal static class MobileDownloadService
         Platform.AppContext.StartActivity(Intent.CreateChooser(intent, "Открыть файл"));
     }
 
-    /// <summary>Clears only 3rad's visible list. Files in Downloads are left untouched.</summary>
-    public static void ClearList() => Preferences.Default.Remove(StorageKey);
+    /// <summary>
+    /// Clears 3rad's visible download history. By default, files and active system
+    /// downloads remain untouched. Removal of files requires explicit opt-in.
+    /// </summary>
+    public static void ClearList(bool deleteDownloadedFiles = false)
+    {
+        if (deleteDownloadedFiles)
+        {
+            var tracked = LoadTracked();
+            if (tracked.Count > 0)
+            {
+                var manager = GetManager()
+                    ?? throw new InvalidOperationException("Системный диспетчер загрузок недоступен.");
+                manager.Remove(tracked.Select(item => item.Id).ToArray());
+            }
+        }
+
+        Preferences.Default.Remove(StorageKey);
+    }
 
     private static void Enqueue(string url, string? userAgent, string? contentDisposition, string? mimeType)
     {
@@ -228,7 +245,7 @@ internal static class MobileDownloadService
 {
     public static event Action<string>? DownloadFailed;
     public static IReadOnlyList<MobileDownloadEntry> GetDownloads() => [];
-    public static void ClearList() { }
+    public static void ClearList(bool deleteDownloadedFiles = false) { }
     public static void Open(long id, string mimeType) => throw new PlatformNotSupportedException("Загрузки управляются системой на этой платформе.");
 }
 #endif

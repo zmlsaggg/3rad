@@ -26,6 +26,8 @@ internal sealed class MobileSettingsPage : ContentPage
     public event EventHandler? HistoryCleared;
     public event Func<Task>? BookmarksRequested;
     public event Func<Task>? DownloadsRequested;
+    public event Func<Task>? SiteSettingsRequested;
+    public event Func<Task>? ClearBrowsingDataRequested;
     public event Func<Task>? DataTransferRequested;
     public event Func<string, Task>? SyncRequested;
 
@@ -116,7 +118,8 @@ internal sealed class MobileSettingsPage : ContentPage
                     Toggle("Только HTTPS", "Автоматически повышать обычные HTTP-ссылки до HTTPS.", _httpsOnly)
 #if ANDROID
                     ,
-                    Toggle("Блокировать сторонние cookie", "Ограничивает сторонние cookie в Android WebView.", _thirdPartyCookies)
+                    Toggle("Блокировать сторонние cookie", "Ограничивает сторонние cookie в Android WebView.", _thirdPartyCookies),
+                    ActionButton("Настройки сайтов и разрешения", RequestSiteSettingsAsync, "#453b8d")
 #endif
                 ),
                 Section("Пароли и закладки"),
@@ -152,16 +155,16 @@ internal sealed class MobileSettingsPage : ContentPage
 #endif
                 Section("Производительность"),
                 Card(
-                    Toggle("Экономия памяти", "Освобождать фоновые WebView; вкладки сохраняются как адреса.", _memorySaver)),
+                    Toggle("Экономия памяти", "Приостанавливать неактивные страницы без выгрузки WebView; воспроизведение аудио и видео не прерывается.", _memorySaver)),
                 Section("Уведомления и данные"),
                 Card(
                     Toggle("Разрешить системные уведомления", "Управляется также настройками Android.", _notifications),
-                    ActionButton("Проверить уведомления", TestNotificationsAsync, "#303849"),
-                    ActionButton("Очистить историю", ClearHistoryAsync, "#493039"),
-                    ActionButton("Очистка данных браузера…", OpenClearDataAsync, "#493039")),
-                Section("Сайты"),
-                Card(
-                    ActionButton("Настройки сайтов (камера, микрофон, pop-up)…", OpenSiteSettingsAsync, "#303849")),
+                    ActionButton("Проверить уведомления", TestNotificationsAsync, "#303849")
+#if ANDROID
+                    ,
+                    ActionButton("Очистить данные браузера", RequestClearBrowsingDataAsync, "#493039")
+#endif
+                    ),
                 Section("Ограничения мобильной версии"),
                 Card(
                     new Label
@@ -236,6 +239,18 @@ internal sealed class MobileSettingsPage : ContentPage
         };
     }
 
+    private async Task RequestClearBrowsingDataAsync()
+    {
+        if (ClearBrowsingDataRequested is { } handler)
+            await handler();
+    }
+
+    private async Task RequestSiteSettingsAsync()
+    {
+        if (SiteSettingsRequested is { } handler)
+            await handler();
+    }
+
     private async Task RequestBookmarksAsync()
     {
         if (BookmarksRequested is { } handler)
@@ -262,18 +277,6 @@ internal sealed class MobileSettingsPage : ContentPage
         await Navigation.PopModalAsync();
         if (SyncRequested is { } handler)
             await handler(masterPassword);
-    }
-
-    private async Task OpenClearDataAsync()
-    {
-        var page = new MobileClearDataPage(_history, _passwordVault);
-        page.Cleared += () => HistoryCleared?.Invoke(this, EventArgs.Empty);
-        await Navigation.PushAsync(page);
-    }
-
-    private async Task OpenSiteSettingsAsync()
-    {
-        await Navigation.PushAsync(new MobileSiteSettingsPage());
     }
 
     private async Task OpenPasswordManagerAsync()
