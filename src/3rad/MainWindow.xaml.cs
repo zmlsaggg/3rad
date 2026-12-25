@@ -1710,7 +1710,9 @@ public partial class MainWindow : Window
                     new SyncHistoryEntry(item.Url, item.Title, item.LastVisitedUtc, item.VisitCount)).ToList(),
                 Credentials = _passwordVault.GetAll().Select(item =>
                     new SyncCredential(item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)).ToList(),
-                Cookies = cookieTracker.Stamp(localCookies).ToList()
+                Cookies = cookieTracker.Stamp(localCookies).ToList(),
+                Bookmarks = _bookmarkStore.GetAll().Select(item =>
+                    new SyncBookmark(item.Id, item.Title, item.Url, item.ModifiedUtc)).ToList()
             };
 
             var coordinator = new SyncCoordinator(_dataRoot);
@@ -1720,6 +1722,10 @@ public partial class MainWindow : Window
             _passwordVault.Import(merged.Credentials.Select(item =>
                 new SavedCredential(item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)));
             cookieTracker.RememberMerged(merged.Cookies);
+            _bookmarkStore.Import(merged.Bookmarks.Select(item =>
+                new BrowserBookmark(item.Id, item.Title, item.Url, item.UpdatedUtc, item.UpdatedUtc)));
+            RefreshBookmarksBar();
+            SendBookmarksState();
 
             var importedCookies = 0;
             foreach (var item in merged.Cookies)
