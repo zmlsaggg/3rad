@@ -408,10 +408,4 @@ internal sealed class MobileSettingsPage : ContentPage
             .Take(200)
             .ToList();
 
-    public event EventHandler? SettingsChanged;
-    public event EventHandler? HistoryCleared;
-    public event Func<Task>? BookmarksRequested;
-    public event Func<Task>? DownloadsRequested;
-    public event Func<Task>? DataTransferRequested;
-    public event Func<string, Task>? SyncRequested;
 }
