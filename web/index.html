@@ -922,17 +922,16 @@
         icon.alt = '';
         icon.loading = 'lazy';
         icon.referrerPolicy = 'no-referrer';
-        let googleFallback = false;
         icon.addEventListener('error', () => {
-          if (!googleFallback) {
-            googleFallback = true;
-            icon.src = 'https://www.google.com/s2/favicons?domain_url=' + encodeURIComponent(site.url) + '&sz=64';
-          } else {
-            icon.remove();
-            fallback.classList.add('visible');
-          }
+          icon.remove();
+          fallback.classList.add('visible');
         });
-        try { icon.src = new URL('/favicon.ico', site.url).href; } catch { icon.remove(); fallback.classList.add('visible'); }
+        if (typeof site.iconDataUrl === 'string' && site.iconDataUrl.startsWith('data:image/png;base64,'))
+          icon.src = site.iconDataUrl;
+        else {
+          icon.remove();
+          fallback.classList.add('visible');
+        }
         mark.replaceChildren(icon, fallback);
 
         const text = document.createElement('span');
