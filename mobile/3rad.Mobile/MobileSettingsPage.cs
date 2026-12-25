@@ -152,7 +152,7 @@ internal sealed class MobileSettingsPage : ContentPage
                     ActionButton("Сохранить папку загрузок", SaveDownloadsFolderAsync, "#303849"),
                     new Label
                     {
-                        Text = "Файлы сохраняются в Downloads/" + settings.DownloadsSubfolder + ". Если имя уже занято, 3rad автоматически добавит суффикс (1), (2) и т. д.",
+                        Text = "Android 10+: публичная папка Downloads/" + settings.DownloadsSubfolder + ". Android 9 и старше: изолированное хранилище приложения. При совпадении имён добавляется суффикс (1), (2) и т. д.",
                         FontSize = 10.5,
                         TextColor = Color.FromArgb("#929baa")
                     },
@@ -291,7 +291,7 @@ internal sealed class MobileSettingsPage : ContentPage
         SaveSettings();
         await DisplayAlertAsync(
             "Папка загрузок",
-            $"Новые загрузки будут сохраняться в Downloads/{_settings.DownloadsSubfolder}.",
+            $"Android 10+: Downloads/{_settings.DownloadsSubfolder}. На старых версиях Android используется изолированная папка приложения.",
             "Понятно");
     }
 
