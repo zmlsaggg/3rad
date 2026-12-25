@@ -19,7 +19,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <MauiIcon Include="Resources/AppIcon/appicon.svg" />
+    <MauiIcon Include="Resources/AppIcon/appicon.svg" ForegroundFile="Resources/AppIcon/appiconfg.svg" Color="#08090C" BaseSize="512,512" />
     <MauiSplashScreen Include="Resources/Splash/splash.svg" Color="#111216" BaseSize="128,128" />
     <Compile Include="..\..\src\3rad\Shared\SearchEngineCatalog.cs" Link="Shared\SearchEngineCatalog.cs" />
     <Compile Include="..\..\src\3rad\Sync\SyncModels.cs" Link="Sync\SyncModels.cs" />
