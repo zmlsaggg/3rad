@@ -159,8 +159,12 @@ internal sealed class MobileSettingsPage : ContentPage
                 Section("Уведомления и данные"),
                 Card(
                     Toggle("Разрешить системные уведомления", "Управляется также настройками Android.", _notifications),
-                    ActionButton("Проверить уведомления", TestNotificationsAsync, "#303849"),
-                    ActionButton("Очистить данные браузера", RequestClearBrowsingDataAsync, "#493039")),
+                    ActionButton("Проверить уведомления", TestNotificationsAsync, "#303849")
+#if ANDROID
+                    ,
+                    ActionButton("Очистить данные браузера", RequestClearBrowsingDataAsync, "#493039")
+#endif
+                    ),
                 Section("Ограничения мобильной версии"),
                 Card(
                     new Label
