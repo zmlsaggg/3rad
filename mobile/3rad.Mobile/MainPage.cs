@@ -644,11 +644,13 @@ public sealed class MainPage : ContentPage
         _settings = MobileBrowserSettings.Load();
         foreach (var tab in _tabs)
         {
-            if (tab.Browser is null)
+            if (tab.Browser is null || (_settings.MemorySaverEnabled && tab != _activeTab))
                 continue;
             MobilePrivacyPlatform.Apply(tab.Browser, tab.Url);
             tab.Browser.Reload();
         }
+        if (_activeTab is { } active)
+            TrimInactiveBrowsers(active);
         _status.Text = $"Защита: {_settings.TrackingProtectionLevel}" +
                        (_settings.NoScriptEnabled ? " · NoScript" : "");
     }
