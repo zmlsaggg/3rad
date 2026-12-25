@@ -32,6 +32,9 @@ public sealed class MainPage : ContentPage
     public MainPage()
     {
         Title = "3rad";
+        MobilePopupRouter.NewTabRequested += OnPopupRequested;
+        MobileMemoryPressure.Pressed += OnMemoryPressure;
+        MobileBrowserDataEvents.ClearWebViewCacheRequested += OnClearCacheRequested;
         NavigationPage.SetHasNavigationBar(this, false);
         BackgroundColor = Color.FromArgb("#101116");
 
@@ -238,10 +241,7 @@ public sealed class MainPage : ContentPage
             {
                 try
                 {
-                    var json = Preferences.Default.Get("3rad.mobile.session.v1", string.Empty);
-                    urls = string.IsNullOrWhiteSpace(json)
-                        ? []
-                        : JsonSerializer.Deserialize<List<string>>(json) ?? [];
+                    urls = await LoadSessionUrlsAsync();
                 }
                 catch { urls = []; }
             }
@@ -298,6 +298,7 @@ public sealed class MainPage : ContentPage
             return;
 
         _activeTab = tab;
+        tab.LastActive = DateTimeOffset.UtcNow;
         try { EnsureBrowser(tab); }
         catch (Exception ex)
         {
@@ -307,6 +308,11 @@ public sealed class MainPage : ContentPage
         foreach (var item in _tabs)
             if (item.Browser is not null)
                 item.Browser.IsVisible = item == tab;
+        if (tab.NeedsReloadOnSelect && tab.Browser is not null)
+        {
+            tab.NeedsReloadOnSelect = false;
+            tab.Browser.Reload();
+        }
 
         TrimInactiveBrowsers(tab);
         _address.Text = tab.Url;
@@ -1113,10 +1119,16 @@ public sealed class MainPage : ContentPage
         ApplyUiScale();
         foreach (var tab in _tabs)
         {
-            if (tab.Browser is null || (_settings.MemorySaverEnabled && tab != _activeTab))
+            if (tab.Browser is null)
                 continue;
+            // Live hidden tabs get the new policy immediately (cookies, autoplay, JS) so a switch
+            // is not cosmetic. Only the visible tab reloads now; hidden tabs reload when selected,
+            // so their state is not thrown away by a settings change.
             MobilePrivacyPlatform.Apply(tab.Browser, tab.Url);
-            tab.Browser.Reload();
+            if (tab == _activeTab)
+                tab.Browser.Reload();
+            else
+                tab.NeedsReloadOnSelect = true;
         }
         if (_activeTab is { } active)
             TrimInactiveBrowsers(active);
@@ -1131,17 +1143,46 @@ public sealed class MainPage : ContentPage
             view.Scale = scale;
     }
 
-    private void SaveSession()
+    private const string SessionKeyV1 = "3rad.mobile.session.v1"; // legacy plaintext, migrated once
+    private const string SessionKeyV2 = "3rad.mobile.session.v2"; // AES-GCM envelope, base64
+    private readonly SemaphoreSlim _sessionGate = new(1, 1);
+
+    private void SaveSession() => _ = PersistSessionAsync();
+
+    private async Task PersistSessionAsync()
     {
+        await _sessionGate.WaitAsync();
         try
         {
             var urls = _tabs.Select(tab => tab.Url)
                 .Where(IsRestorableUrl)
                 .Take(MaximumTabs)
                 .ToList();
-            Preferences.Default.Set("3rad.mobile.session.v1", JsonSerializer.Serialize(urls));
+            var protectedValue = await MobileDataProtection.ProtectToStringAsync(JsonSerializer.Serialize(urls));
+            Preferences.Default.Set(SessionKeyV2, protectedValue);
+            Preferences.Default.Remove(SessionKeyV1);
         }
-        catch { }
+        catch { /* Session persistence must never break tab handling. */ }
+        finally { _sessionGate.Release(); }
+    }
+
+    private static async Task<List<string>> LoadSessionUrlsAsync()
+    {
+        var sealedValue = Preferences.Default.Get(SessionKeyV2, string.Empty);
+        if (!string.IsNullOrWhiteSpace(sealedValue))
+        {
+            var json = await MobileDataProtection.UnprotectToStringAsync(sealedValue);
+            return JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+
+        // One-time migration of the plaintext list written by earlier builds.
+        var legacy = Preferences.Default.Get(SessionKeyV1, string.Empty);
+        if (string.IsNullOrWhiteSpace(legacy))
+            return [];
+        // Restored tabs call SaveSession() on creation, which writes the encrypted v2 value.
+        var urls = JsonSerializer.Deserialize<List<string>>(legacy) ?? [];
+        Preferences.Default.Remove(SessionKeyV1);
+        return urls;
     }
 
     // A WebView owns a Chromium/WebKit renderer and can consume substantial native
@@ -1160,7 +1201,15 @@ public sealed class MainPage : ContentPage
         };
         tab.Browser = browser;
         browser.Navigating += (_, e) => OnNavigating(tab, e);
-        browser.Navigated += async (_, e) => await OnNavigatedAsync(tab, e);
+        browser.Navigated += async (_, e) =>
+        {
+            await OnNavigatedAsync(tab, e);
+#if ANDROID
+            // Re-inject the media reporter on every page (SPA route changes keep the hook).
+            try { await browser.EvaluateJavaScriptAsync(MobileTabMediaScript.Inject); }
+            catch { }
+#endif
+        };
         browser.ProcessTerminated += (_, _) =>
         {
             if (_activeTab == tab)
@@ -1189,26 +1238,99 @@ public sealed class MainPage : ContentPage
                     _status.Text = "Не удалось открыть вкладку: " + ex.Message;
             }
         }
-        browser.HandlerChanged += (_, _) => StartNavigation();
+        browser.HandlerChanged += (_, _) =>
+        {
+#if ANDROID
+            // Native bridge must be re-attached to each new platform view.
+            MobileTabMediaScript.Attach(browser, playing => tab.IsPlaying = playing);
+#endif
+            StartNavigation();
+        };
         _browserHost.Add(browser);
         browser.IsVisible = true;
         StartNavigation();
         return browser;
     }
 
-    private void TrimInactiveBrowsers(MobileBrowserTab active)
+    // Tab lifecycle. Inactive WebViews are KEPT ALIVE (hidden, not destroyed) so that switching tabs
+    // preserves SPA state, back/forward stack, form input, scroll position and background media.
+    // Renderers are only released as a last resort: when the number of hidden live tabs exceeds a
+    // budget, or when the OS reports memory pressure. Tabs that are playing audio/video or that have
+    // an active download are never released.
+    private void TrimInactiveBrowsers(MobileBrowserTab active, MemoryPressureLevel? pressure = null)
     {
-        var inactiveToKeep = MobileBrowserSettings.Load().MemorySaverEnabled ? 0 : 1;
-        var retained = _tabs.Where(t => t.Browser is not null && t != active)
-            .TakeLast(inactiveToKeep)
-            .ToHashSet();
-        foreach (var tab in _tabs)
-            if (tab != active && tab.Browser is not null && !retained.Contains(tab))
-                ReleaseBrowser(tab);
+        var settings = MobileBrowserSettings.Load();
+        var budget = pressure switch
+        {
+            MemoryPressureLevel.Critical => 0,
+            MemoryPressureLevel.Low => 2,
+            _ => settings.MemorySaverEnabled ? 3 : 6
+        };
+
+        var kept = 0;
+        var candidates = _tabs
+            .Where(t => t != active && t.Browser is not null)
+            .OrderByDescending(t => t.LastActive)
+            .ToList();
+        var downloadsActive = HasActiveDownloads();
+
+        foreach (var tab in candidates)
+        {
+            if (tab.IsPlaying || downloadsActive)
+                continue;
+            if (kept < budget)
+            {
+                kept++;
+                continue;
+            }
+            ReleaseBrowser(tab);
+        }
     }
+
+    private static bool HasActiveDownloads()
+    {
+        try
+        {
+            return MobileDownloadService.GetDownloads().Any(d => d.Status is 1 or 2 or 4);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void OnMemoryPressure(MemoryPressureLevel level) =>
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            if (_activeTab is { } active)
+                TrimInactiveBrowsers(active, level);
+        });
+
+    private void OnClearCacheRequested()
+    {
+#if ANDROID
+        // Cache lives per WebView renderer, so every live tab (hidden or not) is cleared.
+        foreach (var tab in _tabs)
+        {
+            if (tab.Browser?.Handler?.PlatformView is Android.Webkit.WebView native)
+            {
+                try { native.ClearCache(true); }
+                catch { }
+            }
+        }
+#endif
+    }
+
+    private void OnPopupRequested(string url) =>
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            if (IsRestorableUrl(url))
+                _ = CreateTabAsync(url, activate: true);
+        });
 
     private void ReleaseBrowser(MobileBrowserTab tab)
     {
+        // Last-resort release. The tab keeps its URL, so it reloads when selected again.
         var browser = tab.Browser;
         if (browser is null)
             return;
@@ -1224,5 +1346,8 @@ public sealed class MainPage : ContentPage
         public WebView? Browser { get; set; }
         public string Url { get; set; } = url;
         public string Title { get; set; } = string.Empty;
+        public bool IsPlaying { get; set; }
+        public DateTimeOffset LastActive { get; set; } = DateTimeOffset.UtcNow;
+        public bool NeedsReloadOnSelect { get; set; }
     }
 }

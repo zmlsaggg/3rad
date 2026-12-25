@@ -18,7 +18,10 @@ internal sealed class MobilePrivacyWebViewClient(WebViewHandler handler) : MauiW
             var settings = MobileBrowserSettings.Load();
             var requestUrl = request?.Url?.ToString();
             if (MobilePrivacyPolicy.IsBlockedTracker(requestUrl, view?.Url, settings))
+            {
+                MobilePrivacyPolicy.RecordBlocked();
                 return new WebResourceResponse("text/plain", "utf-8", new MemoryStream());
+            }
         }
         catch
         {

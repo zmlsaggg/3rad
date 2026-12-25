@@ -157,7 +157,11 @@ internal sealed class MobileSettingsPage : ContentPage
                 Card(
                     Toggle("Разрешить системные уведомления", "Управляется также настройками Android.", _notifications),
                     ActionButton("Проверить уведомления", TestNotificationsAsync, "#303849"),
-                    ActionButton("Очистить историю", ClearHistoryAsync, "#493039")),
+                    ActionButton("Очистить историю", ClearHistoryAsync, "#493039"),
+                    ActionButton("Очистка данных браузера…", OpenClearDataAsync, "#493039")),
+                Section("Сайты"),
+                Card(
+                    ActionButton("Настройки сайтов (камера, микрофон, pop-up)…", OpenSiteSettingsAsync, "#303849")),
                 Section("Ограничения мобильной версии"),
                 Card(
                     new Label
@@ -258,6 +262,18 @@ internal sealed class MobileSettingsPage : ContentPage
         await Navigation.PopModalAsync();
         if (SyncRequested is { } handler)
             await handler(masterPassword);
+    }
+
+    private async Task OpenClearDataAsync()
+    {
+        var page = new MobileClearDataPage(_history, _passwordVault);
+        page.Cleared += () => HistoryCleared?.Invoke(this, EventArgs.Empty);
+        await Navigation.PushAsync(page);
+    }
+
+    private async Task OpenSiteSettingsAsync()
+    {
+        await Navigation.PushAsync(new MobileSiteSettingsPage());
     }
 
     private async Task OpenPasswordManagerAsync()
