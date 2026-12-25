@@ -200,6 +200,8 @@
       <a href="#memory" title="Память" aria-label="Память"><svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0"/><path d="m12 15 4-5"/></svg><span>Память</span></a>
       <a href="#tabs" title="Вкладки" aria-label="Вкладки"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 5v4"/></svg><span>Вкладки</span></a>
       <a href="#import" title="Импорт данных" aria-label="Импорт данных"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M4 17v3h16v-3"/></svg><span>Импорт данных</span></a>
+      <a href="#bookmarks" title="Закладки" aria-label="Закладки"><svg viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg><span>Закладки</span></a>
+      <a href="#sync" title="Синхронизация" aria-label="Синхронизация"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2"/></svg><span>Синхронизация</span></a>
       <a href="#about" title="О браузере" aria-label="О браузере"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>О браузере</span></a>
     </nav>
 
@@ -218,6 +220,19 @@
       <section id="look">
         <h2>Оформление</h2>
         <div class="themes" id="themes"></div>
+        <div class="card matte">
+          <div class="row"><div><b>Размер интерфейса</b><span>Масштабирует панели и элементы управления 3rad, не изменяя масштаб содержимого сайтов.</span></div>
+            <select id="ui-scale" class="wide-input" aria-label="Размер интерфейса" style="max-width:180px">
+              <option value="0.85">Компактный · 85%</option>
+              <option value="0.9">Маленький · 90%</option>
+              <option value="1">Обычный · 100%</option>
+              <option value="1.1">Крупный · 110%</option>
+              <option value="1.2">Очень крупный · 120%</option>
+              <option value="1.25">Максимальный · 125%</option>
+            </select>
+          </div>
+          <label class="row"><div><b>Показывать панель закладок</b><span>Быстрые ссылки под адресной строкой.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="showBookmarksBar"><i></i></div></label>
+        </div>
         <div class="card matte">
           <label class="row"><div><b>Анимации интерфейса</b></div><div class="switch"><input type="checkbox" role="switch" data-key="animationsEnabled"><i></i></div></label>
           <div class="row"><div><b>Импорт оформления из других браузеров</b><span>Импорт цветовых палитр Chrome/Edge (.crx) и Firefox (.xpi). Скрипты и расширения из пакета не запускаются.</span></div><button class="button" id="import-theme" type="button">Импортировать тему</button></div>
@@ -302,6 +317,21 @@
             <div><b>История</b><span>Недавние и импортированные посещения.</span></div>
             <button class="button" id="open-history" type="button">Открыть</button>
           </div>
+        </div>
+      </section>
+
+      <section id="bookmarks">
+        <h2>Закладки</h2>
+        <div class="card matte">
+          <div class="row"><div><b>Управление закладками</b><span>Добавляйте страницы кнопкой со звездой в адресной строке, редактируйте названия и удаляйте ненужное.</span></div><button class="button" id="open-bookmarks" type="button">Открыть закладки</button></div>
+        </div>
+      </section>
+
+      <section id="sync">
+        <h2>Синхронизация устройств</h2>
+        <div class="card matte">
+          <div class="row"><div><b>Облачная синхронизация</b><span>Объединяет историю, пароли и cookies между Windows и Android через Google Drive. На обоих устройствах нужен один мастер-пароль.</span></div><button class="button primary" id="sync-devices" type="button">Синхронизировать</button></div>
+          <div class="row"><div><b>Приватное окно</b><span>Открывает отдельный временный профиль. История, cookies и данные сайта удаляются после закрытия окна.</span></div><button class="button" id="open-private-window" type="button">Новое окно инкогнито</button></div>
         </div>
       </section>
 
@@ -488,6 +518,7 @@
       renderThemes(state.themes, settings.themeId);
       renderAi(settings.aiEnabled ? state.aiServices : []);
       document.querySelectorAll('[data-key]').forEach(input => { input.checked = settings[input.dataset.key]; });
+      $('ui-scale').value = String(settings.uiScale ?? 1);
       $('trusted-sites').value = settings.trustedScriptSites || '';
       $('memory-saver-exclusions').value = settings.memorySaverExclusions || '';
       $('tor-bridges').value = settings.torBridges || '';
@@ -508,6 +539,7 @@
 
     document.querySelectorAll('[data-key]').forEach(input =>
       input.addEventListener('change', () => set(input.dataset.key, input.checked)));
+    $('ui-scale').addEventListener('change', () => set('uiScale', Number($('ui-scale').value)));
     $('engine-filter').addEventListener('input', () => {
       // Engine list is refreshed from the last native state without changing the saved selection.
       if (lastState) renderEngineList(lastState.engines, lastState.settings.searchEngine);
@@ -528,6 +560,9 @@
     $('open-extensions').addEventListener('click', () => post({ type: 'extensions' }));
     $('import-theme').addEventListener('click', () => post({ type: 'importTheme' }));
     $('open-password-manager').addEventListener('click', () => post({ type: 'openPasswordManager' }));
+    $('open-bookmarks').addEventListener('click', () => post({ type: 'openBookmarks' }));
+    $('sync-devices').addEventListener('click', () => post({ type: 'syncDevices' }));
+    $('open-private-window').addEventListener('click', () => post({ type: 'openPrivateWindow' }));
     $('import-browser-data').addEventListener('click', () => post({ type: 'importBrowserData' }));
     $('open-downloads').addEventListener('click', () => post({ type: 'openDownloads' }));
     $('open-history').addEventListener('click', () => post({ type: 'openHistory' }));
@@ -543,7 +578,7 @@
         // The first state changes the page height, so repeat the scroll to the linked section.
         if (!opened && location.hash) {
           const sectionId = location.hash.slice(1);
-          if (/^(?:search|look|ai|privacy|tor|memory|tabs|import|about)$/.test(sectionId))
+          if (/^(?:search|look|ai|privacy|tor|memory|tabs|import|bookmarks|sync|about)$/.test(sectionId))
             document.getElementById(sectionId)?.scrollIntoView({ behavior: 'instant' });
         }
         opened = true;
