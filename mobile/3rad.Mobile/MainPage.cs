@@ -1038,6 +1038,11 @@ public sealed class MainPage : ContentPage
             await Navigation.PopModalAsync();
             await OpenSiteSettingsAsync();
         };
+        page.ProtectionSettingsRequested += async () =>
+        {
+            await Navigation.PopModalAsync();
+            await OpenProtectionSettingsAsync();
+        };
 #endif
         page.BookmarksRequested += async () =>
         {
@@ -1136,6 +1141,17 @@ public sealed class MainPage : ContentPage
         public void OnReceiveValue(Java.Lang.Object? value) => completion.TrySetResult(true);
     }
 #endif
+
+#if ANDROID
+    private async Task OpenProtectionSettingsAsync()
+    {
+        var page = new MobileProtectionPage(_settings, () =>
+        {
+            ApplySettingsToTabs();
+            return Task.CompletedTask;
+        });
+        await Navigation.PushModalAsync(CreateStyledNavigationPage(page));
+    }
 
 #if ANDROID
     private async Task OpenSiteSettingsAsync()
