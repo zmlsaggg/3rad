@@ -113,9 +113,10 @@ internal sealed class MobileSettingsPage : ContentPage
                     },
                     Field("Доверенные домены · один на строку", _trustedSites),
                     ActionButton("Сохранить доверенные домены", SaveTrustedSitesAsync, "#303849"),
-                    Toggle("Только HTTPS", "Автоматически повышать обычные HTTP-ссылки до HTTPS.", _httpsOnly),
+                    Toggle("Только HTTPS", "Автоматически повышать обычные HTTP-ссылки до HTTPS.", _httpsOnly)
 #if ANDROID
-                    Toggle("Блокировать сторонние cookie", "Ограничивает сторонние cookie в Android WebView.", _thirdPartyCookies),
+                    ,
+                    Toggle("Блокировать сторонние cookie", "Ограничивает сторонние cookie в Android WebView.", _thirdPartyCookies)
 #endif
                 ),
                 Section("Пароли и закладки"),
