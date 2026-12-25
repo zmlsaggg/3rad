@@ -507,10 +507,14 @@ internal static class MobileFilterListService
         return true;
     }
 
-    private static bool IsValidFilterDomain(string host) =>
-        host.Length is > 2 and <= 253 &&
-        Uri.CheckHostName(host) == UriHostNameType.Dns &&
-        host.Contains('.');
+    private static bool IsValidFilterDomain(string host)
+    {
+        if (host.Length is < 2 or > 253)
+            return false;
+        var kind = Uri.CheckHostName(host);
+        return kind == UriHostNameType.IPv4 ||
+               (kind == UriHostNameType.Dns && host.Contains('.'));
+    }
 
     private static string NormalizeHost(string? host)
     {
@@ -523,6 +527,8 @@ internal static class MobileFilterListService
     {
         if (host.Length == 0)
             return false;
+        if (Uri.CheckHostName(host) == UriHostNameType.IPv4)
+            return domains.Contains(host);
 
         var current = host;
         while (true)
@@ -561,6 +567,10 @@ internal static class MobileFilterListService
 
     private static bool IsSameSite(string first, string second)
     {
+        if (Uri.CheckHostName(first) == UriHostNameType.IPv4 ||
+            Uri.CheckHostName(second) == UriHostNameType.IPv4)
+            return first.Equals(second, StringComparison.OrdinalIgnoreCase);
+
         static string Registrable(string host)
         {
             var labels = host.Split('.');
