@@ -46,28 +46,41 @@ public sealed class MainPage : ContentPage
         var settings = CreateToolbarButton("⚙", "Настройки");
         var store = CreateToolbarButton("▦", "Магазин приложений и игр");
 
-        var toolbar = new Grid
+        // Mirror the desktop browser hierarchy while adapting its controls to touch:
+        // navigation controls first, then a rounded address field and secondary actions.
+        var navigationRow = new Grid
         {
-            Padding = new Thickness(8, 8),
-            ColumnSpacing = 3,
-            BackgroundColor = Color.FromArgb("#1b1e25")
+            Padding = new Thickness(12, 8, 12, 4),
+            ColumnSpacing = 8,
+            BackgroundColor = Color.FromArgb("#191b22")
         };
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        toolbar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        toolbar.Add(_backButton, 0, 0);
-        toolbar.Add(_forwardButton, 1, 0);
-        toolbar.Add(reload, 2, 0);
-        toolbar.Add(_address, 3, 0);
-        toolbar.Add(newTab, 4, 0);
-        toolbar.Add(history, 5, 0);
-        toolbar.Add(settings, 6, 0);
-        toolbar.Add(store, 7, 0);
+        navigationRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        navigationRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        navigationRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        navigationRow.Add(_backButton, 0, 0);
+        navigationRow.Add(_forwardButton, 1, 0);
+        navigationRow.Add(reload, 2, 0);
+
+        var addressRow = new Grid
+        {
+            Padding = new Thickness(12, 4, 12, 8),
+            ColumnSpacing = 7,
+            BackgroundColor = Color.FromArgb("#191b22")
+        };
+        addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        _address.BackgroundColor = Color.FromArgb("#252832");
+        _address.HeightRequest = 44;
+        _address.Margin = 0;
+        _address.TextColor = Colors.White;
+        addressRow.Add(_address, 0, 0);
+        addressRow.Add(newTab, 1, 0);
+        addressRow.Add(history, 2, 0);
+        addressRow.Add(settings, 3, 0);
+        addressRow.Add(store, 4, 0);
 
         _tabsStrip = new HorizontalStackLayout { Spacing = 6, Padding = new Thickness(8, 5) };
         var tabsScroller = new ScrollView
@@ -91,12 +104,14 @@ public sealed class MainPage : ContentPage
         var root = new Grid { RowSpacing = 0 };
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        root.Add(toolbar, 0, 0);
-        root.Add(tabsScroller, 0, 1);
-        root.Add(_browserHost, 0, 2);
-        root.Add(_status, 0, 3);
+        root.Add(navigationRow, 0, 0);
+        root.Add(addressRow, 0, 1);
+        root.Add(tabsScroller, 0, 2);
+        root.Add(_browserHost, 0, 3);
+        root.Add(_status, 0, 4);
         Content = root;
 
         _backButton.Clicked += (_, _) =>
@@ -131,11 +146,11 @@ public sealed class MainPage : ContentPage
     private static Button CreateToolbarButton(string text, string hint) => new()
     {
         Text = text,
-        FontSize = 16,
-        WidthRequest = 32,
-        HeightRequest = 38,
+        FontSize = 18,
+        WidthRequest = 40,
+        HeightRequest = 40,
         Padding = 0,
-        CornerRadius = 11,
+        CornerRadius = 13,
         BackgroundColor = Color.FromArgb("#2b2f39"),
         TextColor = Colors.White,
     };
@@ -247,7 +262,7 @@ public sealed class MainPage : ContentPage
                 CornerRadius = 10,
                 BackgroundColor = tab == _activeTab
                     ? Color.FromArgb("#343a48")
-                    : Color.FromArgb("#20232b"),
+                    : Color.FromArgb("#222630"),
                 TextColor = Colors.White
             };
             select.Clicked += (_, _) => SelectTab(tab);
