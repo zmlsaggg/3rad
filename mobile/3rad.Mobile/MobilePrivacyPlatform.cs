@@ -104,6 +104,7 @@ internal static class MobilePrivacyPlatform
                 native.Settings.JavaScriptCanOpenWindowsAutomatically = false;
                 native.Settings.SetSupportMultipleWindows(false);
                 native.Settings.SetGeolocationEnabled(true);
+                native.Settings.MediaPlaybackRequiresUserGesture = true;
                 native.Settings.DomStorageEnabled = true;
                 if (OperatingSystem.IsAndroidVersionAtLeast(26))
                     native.Settings.SafeBrowsingEnabled = true;
