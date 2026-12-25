@@ -1102,8 +1102,12 @@ public sealed class MainPage : ContentPage
         {
             if (tab.Browser?.Handler?.PlatformView is not Android.Webkit.WebView native)
                 continue;
+            if (options.ClearHistory)
+                native.ClearHistory();
             if (options.ClearCache)
                 native.ClearCache(true);
+            if (options.ClearSiteData)
+                native.ClearFormData();
         }
 
         if (options.ClearSiteData)
