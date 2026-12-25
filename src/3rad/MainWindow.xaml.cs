@@ -3212,6 +3212,7 @@ public partial class MainWindow : Window
         Deactivated += (_, _) => SoftMenu.CloseOpen();
 
         AddItem(MenuUpdate, () => _ = InstallUpdateAsync());
+        MenuCheckUpdates.Click += async (_, _) => await CheckForUpdatesAsync(force: true);
         AddItem(MenuNewTab, () => _ = CreateTabAsync(InternalPages.StartUrl));
         AddItem(MenuDownloads, () => _ = OpenDownloadsAsync());
         AddItem(MenuHistory, () => _ = OpenHistoryAsync());
@@ -3243,7 +3244,9 @@ public partial class MainWindow : Window
         MenuUpdate.Visibility = _availableUpdate is null && _legacyUpdate is null ? Visibility.Collapsed : Visibility.Visible;
         var version = _availableUpdate?.TargetFullRelease.Version.ToString() ?? _legacyUpdate?.Version;
         MenuUpdate.Content = _updateBusy ? _updateStatus : "Обновить до " + version;
-        MenuUpdate.IsEnabled = !_updateBusy;
+        MenuUpdate.IsEnabled = !_updateBusy && (_availableUpdate is not null || _legacyUpdate is not null);
+        MenuCheckUpdates.IsEnabled = !_updateBusy;
+        MenuCheckUpdates.ToolTip = _updateBusy ? _updateStatus : "Повторно проверить обновления";
         MenuTracking.IsChecked = _settings.TrackingProtectionEnabled;
         MenuMemory.IsChecked = _settings.MemorySaverEnabled;
 
