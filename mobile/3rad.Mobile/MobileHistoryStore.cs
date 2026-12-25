@@ -62,6 +62,27 @@ internal sealed class MobileHistoryStore
         finally { _gate.Release(); }
     }
 
+    public async Task<IReadOnlyList<MobileHistoryEntry>> SearchAsync(string query, int count = 6)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+            return [];
+
+        var terms = query.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        await _gate.WaitAsync();
+        try
+        {
+            var entries = await ReadCoreAsync();
+            return entries
+                .Where(entry => terms.All(term =>
+                    entry.Url.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    entry.Title.Contains(term, StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(entry => entry.VisitedAt)
+                .Take(Math.Clamp(count, 1, 12))
+                .ToArray();
+        }
+        finally { _gate.Release(); }
+    }
+
     public async Task<IReadOnlyList<MobileHistoryEntry>> GetRecentAsync(int count = 100)
     {
         await _gate.WaitAsync();
