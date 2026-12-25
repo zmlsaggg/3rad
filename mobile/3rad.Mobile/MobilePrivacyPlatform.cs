@@ -14,6 +14,9 @@ namespace ThreeRad.Mobile;
 
 internal static class MobilePrivacyPlatform
 {
+    private static MobileBrowserSettings _currentSettings = MobileBrowserSettings.Load();
+    public static MobileBrowserSettings CurrentSettings => Volatile.Read(ref _currentSettings);
+
 #if IOS || MACCATALYST
     private const string AppleTrackerRuleIdentifier = "3rad-known-trackers-v1";
     private static readonly Lazy<Task<WKContentRuleList?>> AppleTrackerRules =
@@ -77,7 +80,9 @@ internal static class MobilePrivacyPlatform
 
     public static Task PrepareAsync()
     {
-#if IOS || MACCATALYST
+#if ANDROID
+        return MobileFilterListService.PrepareAsync();
+#elif IOS || MACCATALYST
         return AppleTrackerRules.Value;
 #else
         return Task.CompletedTask;
@@ -110,6 +115,7 @@ internal static class MobilePrivacyPlatform
                     native.Settings.SafeBrowsingEnabled = true;
 
                 var initialSettings = MobileBrowserSettings.Load();
+                Volatile.Write(ref _currentSettings, initialSettings);
                 CookieManager.Instance?.SetAcceptThirdPartyCookies(native, !initialSettings.BlockThirdPartyCookies);
 
                 native.SetWebViewClient(new MobilePrivacyWebViewClient(nativeHandler));
@@ -146,6 +152,7 @@ internal static class MobilePrivacyPlatform
     public static void Apply(Microsoft.Maui.Controls.WebView view, string? address)
     {
         var settings = MobileBrowserSettings.Load();
+        Volatile.Write(ref _currentSettings, settings);
         var javascriptEnabled = settings.IsJavaScriptEnabledFor(address);
 #if ANDROID
         try
