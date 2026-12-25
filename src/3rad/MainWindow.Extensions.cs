@@ -87,7 +87,7 @@ public partial class MainWindow
                 await SendStoreDetailsAsync(core, id);
                 break;
             case "install":
-                await InstallExtensionAsync(core.Profile, id);
+                await InstallExtensionAsync(core.Profile, id, pinAfterInstall: true);
                 break;
             case "enable":
                 var enabled = root.GetProperty("value").GetBoolean();
@@ -148,11 +148,22 @@ public partial class MainWindow
         }
     }
 
-    private Task InstallExtensionAsync(CoreWebView2Profile profile, string id) =>
-        RunExtensionJobAsync(id, "Загрузка…", () => _extensions.InstallAsync(
-            profile, _extensionStore, id, _environment!.BrowserVersionString.Split(' ')[0],
-            percent => SetExtensionJob(id, new ExtensionJob(
-                percent < 100 ? $"Загрузка {percent} %" : "Проверяем подпись…", Busy: true))));
+    private Task InstallExtensionAsync(CoreWebView2Profile profile, string id, bool pinAfterInstall = false) =>
+        RunExtensionJobAsync(id, "Загрузка…", async () =>
+        {
+            await _extensions.InstallAsync(
+                profile, _extensionStore, id, _environment!.BrowserVersionString.Split(' ')[0],
+                percent => SetExtensionJob(id, new ExtensionJob(
+                    percent < 100 ? $"Загрузка {percent} %" : "Проверяем подпись…", Busy: true)));
+
+            if (pinAfterInstall && !_isPrivateBrowsing)
+            {
+                if (!_settings.PinnedExtensions.Contains(id, StringComparer.OrdinalIgnoreCase))
+                    _settings.PinnedExtensions.Add(id);
+                _settings.Save(SettingsPath);
+                RefreshPinnedExtensions();
+            }
+        });
 
     private async Task RunExtensionJobAsync(string id, string text, Func<Task> action)
     {
