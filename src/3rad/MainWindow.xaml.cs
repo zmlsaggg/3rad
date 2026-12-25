@@ -728,7 +728,7 @@ public partial class MainWindow : Window
                 "Поиск по картинке", null, CoreWebView2ContextMenuItemKind.Command);
             searchItem.CustomItemSelected += (_, _) => Dispatcher.BeginInvoke(() =>
             {
-                var target = "https://lens.google.com/uploadbyurl?url=" + Uri.EscapeDataString(imageUrl);
+                var target = "https://lens.google.com/upload?url=" + Uri.EscapeDataString(imageUrl);
                 _ = CreateTabAsync(target);
             });
             args.MenuItems.Insert(0, searchItem);
