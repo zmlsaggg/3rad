@@ -4,6 +4,7 @@ using Android.App;
 using Android.Content;
 using Android.Net;
 using Android.OS;
+using Android.Provider;
 using Android.Webkit;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Storage;
@@ -79,10 +80,9 @@ internal static class MobileDownloadService
                 var downloaded = ReadLong(cursor, DownloadManager.ColumnBytesDownloadedSoFar);
                 var total = ReadLong(cursor, DownloadManager.ColumnTotalSizeBytes);
                 var localUri = ReadString(cursor, DownloadManager.ColumnLocalUri);
-                var displayTitle = ReadString(cursor, DownloadManager.ColumnTitle);
                 results.Add(new MobileDownloadEntry(
                     item.Id,
-                    string.IsNullOrWhiteSpace(displayTitle) ? item.Title : displayTitle,
+                    item.Title,
                     item.Url,
                     item.MimeType,
                     status,
@@ -96,6 +96,97 @@ internal static class MobileDownloadService
             }
         }
         return results;
+    }
+
+    public static void CancelAndDelete(long id)
+    {
+        var manager = GetManager() ?? throw new InvalidOperationException("Системный диспетчер загрузок недоступен.");
+        manager.Remove(id);
+        Forget(id);
+    }
+
+    /// <summary>Removes the entry from 3rad without touching the downloaded file.</summary>
+    public static void Forget(long id)
+    {
+        var tracked = LoadTracked();
+        tracked.RemoveAll(item => item.Id == id);
+        SaveTracked(tracked);
+    }
+
+    public static void Retry(long id)
+    {
+        var tracked = LoadTracked();
+        var item = tracked.FirstOrDefault(entry => entry.Id == id)
+            ?? throw new InvalidOperationException("Запись загрузки больше не найдена.");
+        Forget(id);
+        Enqueue(item.Url, null, null, item.MimeType);
+    }
+
+    public static void Rename(long id, string requestedName)
+    {
+        var safeName = SanitizeFileName(requestedName);
+        if (string.IsNullOrWhiteSpace(safeName))
+            throw new InvalidOperationException("Укажи корректное имя файла.");
+
+        var downloads = GetDownloads();
+        var entry = downloads.FirstOrDefault(item => item.Id == id)
+            ?? throw new InvalidOperationException("Загрузка не найдена.");
+        if (!entry.IsComplete)
+            throw new InvalidOperationException("Переименовать можно только завершённый файл.");
+
+        var source = entry.LocalUri;
+        if (string.IsNullOrWhiteSpace(source))
+            throw new InvalidOperationException("Android не сообщил расположение файла.");
+
+        var uri = Android.Net.Uri.Parse(source);
+        var renamed = false;
+        if (uri is not null && string.Equals(uri.Scheme, "content", StringComparison.OrdinalIgnoreCase))
+        {
+            using var values = new ContentValues();
+            values.Put("_display_name", safeName);
+            var count = Platform.AppContext.ContentResolver?.Update(uri, values, null, null) ?? 0;
+            renamed = count > 0;
+        }
+        else if (uri is not null && string.Equals(uri.Scheme, "file", StringComparison.OrdinalIgnoreCase))
+        {
+            var oldPath = uri.Path;
+            if (string.IsNullOrWhiteSpace(oldPath) || !File.Exists(oldPath))
+                throw new FileNotFoundException("Исходный файл не найден.");
+            var directory = Path.GetDirectoryName(oldPath)
+                ?? throw new InvalidOperationException("Не удалось определить папку файла.");
+            var newPath = Path.Combine(directory, safeName);
+            if (File.Exists(newPath))
+                throw new IOException("Файл с таким именем уже существует.");
+            File.Move(oldPath, newPath);
+            renamed = true;
+        }
+
+        if (!renamed)
+            throw new InvalidOperationException("Android не разрешил переименование этого файла.");
+
+        var tracked = LoadTracked();
+        var index = tracked.FindIndex(item => item.Id == id);
+        if (index >= 0)
+        {
+            tracked[index] = tracked[index] with { Title = safeName };
+            SaveTracked(tracked);
+        }
+    }
+
+    private static string SanitizeFileName(string? value)
+    {
+        var name = Path.GetFileName((value ?? string.Empty).Trim())
+            .Replace('/', '_')
+            .Replace('\\', '_');
+        if (name.Length > 180)
+        {
+            var extension = Path.GetExtension(name);
+            var stem = Path.GetFileNameWithoutExtension(name);
+            name = stem[..Math.Min(stem.Length, 180 - extension.Length)] + extension;
+        }
+        if (name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            return string.Empty;
+        return name;
     }
 
     public static void Open(long id, string mimeType)
@@ -140,9 +231,13 @@ internal static class MobileDownloadService
 
             var manager = GetManager() ?? throw new InvalidOperationException("Системный диспетчер загрузок недоступен.");
             var fileName = URLUtil.GuessFileName(url, contentDisposition, mimeType);
-            fileName = Path.GetFileName(fileName);
-            if (string.IsNullOrWhiteSpace(fileName) || fileName is "." or "..")
+            fileName = SanitizeFileName(fileName);
+            if (string.IsNullOrWhiteSpace(fileName))
                 fileName = "download-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
+
+            var settings = MobileBrowserSettings.Load();
+            var folder = MobileBrowserSettings.NormalizeDownloadsSubfolder(settings.DownloadsSubfolder);
+            fileName = FindAvailableFileName(fileName, folder);
 
             var request = new DownloadManager.Request(Android.Net.Uri.Parse(url));
             request.SetTitle(fileName);
@@ -158,9 +253,9 @@ internal static class MobileDownloadService
                 request.AddRequestHeader("Cookie", cookies);
 
             if (Build.VERSION.SdkInt >= BuildVersionCodes.Q)
-                request.SetDestinationInExternalPublicDir(Android.OS.Environment.DirectoryDownloads, fileName);
+                request.SetDestinationInExternalPublicDir(Android.OS.Environment.DirectoryDownloads, folder + "/" + fileName);
             else
-                request.SetDestinationInExternalFilesDir(Platform.AppContext, Android.OS.Environment.DirectoryDownloads, fileName);
+                request.SetDestinationInExternalFilesDir(Platform.AppContext, Android.OS.Environment.DirectoryDownloads, folder + "/" + fileName);
 
             var id = manager.Enqueue(request);
             var tracked = LoadTracked();
@@ -176,6 +271,49 @@ internal static class MobileDownloadService
         {
             DownloadFailed?.Invoke(ex.Message);
         }
+    }
+
+    private static string FindAvailableFileName(string fileName, string folder)
+    {
+        var extension = Path.GetExtension(fileName);
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        var trackedNames = LoadTracked()
+            .Select(item => item.Title)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var context = Platform.AppContext;
+
+        for (var index = 0; index < 500; index++)
+        {
+            var candidate = index == 0 ? fileName : $"{stem} ({index}){extension}";
+            if (trackedNames.Contains(candidate))
+                continue;
+
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.Q)
+            {
+                var collection = Android.Net.Uri.Parse("content://media/external/downloads");
+                using var cursor = context.ContentResolver?.Query(
+                    collection,
+                    ["_id"],
+                    "relative_path = ? AND _display_name = ?",
+                    [$"{Android.OS.Environment.DirectoryDownloads}/{folder}/", candidate],
+                    null);
+                if (cursor?.MoveToFirst() == true)
+                    continue;
+            }
+            else
+            {
+#pragma warning disable CA1416
+                var root = Android.OS.Environment.GetExternalStoragePublicDirectory(Android.OS.Environment.DirectoryDownloads);
+#pragma warning restore CA1416
+                var path = Path.Combine(root?.AbsolutePath ?? string.Empty, folder, candidate);
+                if (File.Exists(path))
+                    continue;
+            }
+
+            return candidate;
+        }
+
+        throw new IOException("Не удалось подобрать свободное имя файла.");
     }
 
     private static DownloadManager? GetManager() =>
