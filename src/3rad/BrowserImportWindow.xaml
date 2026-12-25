@@ -75,8 +75,11 @@
                             <Button x:Name="ExportCookiesJsonButton" Content="Экспорт JSON" Padding="15,8"
                                     Click="ExportCookiesJson_Click" />
                         </WrapPanel>
-                        <TextBlock Text="JSON поддерживает domain, name, value, path, expirationDate, secure, httpOnly, hostOnly и sameSite. Файл содержит активные сессии — не отправляйте его посторонним."
+                        <TextBlock Text="JSON поддерживает domain, name, value, path, expirationDate, secure, httpOnly, hostOnly и sameSite. Если Chrome/Edge пропустил App-Bound cookies, экспортируйте cookies нужного сайта (например, twitch.tv) в JSON через Cookie-Editor или аналогичное расширение и импортируйте файл сюда."
                                    Margin="0,10,0,0" FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource MutedForeground}" />
+                        <TextBlock Text="Файл содержит активные сессии — не отправляйте его посторонним и удалите после переноса."
+                                   Margin="0,7,0,0" FontSize="11" TextWrapping="Wrap"
                                    Foreground="{DynamicResource MutedForeground}" />
                     </StackPanel>
                 </Border>
