@@ -8,7 +8,8 @@ internal sealed record BrowserBookmark(
     string Title,
     string Url,
     DateTime CreatedUtc,
-    DateTime ModifiedUtc);
+    DateTime ModifiedUtc,
+    bool IsDeleted = false);
 
 /// <summary>Local bookmark collection protected by the same DPAPI-bound encrypted JSON store as browser settings.</summary>
 internal sealed class BookmarkStore
@@ -27,13 +28,13 @@ internal sealed class BookmarkStore
     public IReadOnlyList<BrowserBookmark> GetAll()
     {
         lock (_gate)
-            return _items.OrderBy(item => item.Title, StringComparer.OrdinalIgnoreCase).ToArray();
+            return _items.Where(item => !item.IsDeleted).OrderBy(item => item.Title, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     public BrowserBookmark? FindForUrl(string url)
     {
         lock (_gate)
-            return _items.FirstOrDefault(item => item.Url.Equals(url, StringComparison.OrdinalIgnoreCase));
+            return _items.FirstOrDefault(item => !item.IsDeleted && item.Url.Equals(url, StringComparison.OrdinalIgnoreCase));
     }
 
     public BrowserBookmark AddOrUpdate(string title, string url)
@@ -52,7 +53,7 @@ internal sealed class BookmarkStore
             BrowserBookmark bookmark;
             if (index >= 0)
             {
-                bookmark = _items[index] with { Title = normalizedTitle, ModifiedUtc = now };
+                bookmark = _items[index] with { Title = normalizedTitle, ModifiedUtc = now, IsDeleted = false };
                 _items[index] = bookmark;
             }
             else
@@ -108,7 +109,9 @@ internal sealed class BookmarkStore
     {
         lock (_gate)
         {
-            _items.RemoveAll(item => item.Id == id);
+            var index = _items.FindIndex(item => item.Id == id && !item.IsDeleted);
+            if (index >= 0)
+                _items[index] = _items[index] with { IsDeleted = true, ModifiedUtc = DateTime.UtcNow };
             Persist();
         }
     }
