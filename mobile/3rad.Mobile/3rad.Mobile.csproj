@@ -19,7 +19,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <MauiIcon Include="..\..\web\logo-badge.png" />
+    <MauiIcon Include="Resources/AppIcon/appicon.svg" />
     <MauiSplashScreen Include="Resources/Splash/splash.svg" Color="#111216" BaseSize="128,128" />
     <Compile Include="..\..\src\3rad\Shared\SearchEngineCatalog.cs" Link="Shared\SearchEngineCatalog.cs" />
   </ItemGroup>
