@@ -112,7 +112,7 @@ internal sealed class MobileStorePage : ContentPage
             {
                 Text = "Открыть каталог",
                 FontSize = 11,
-                FontAttributes = FontAttributes.SemiBold,
+                FontAttributes = FontAttributes.Bold,
                 Padding = new Thickness(13, 8),
                 CornerRadius = 12,
                 BackgroundColor = Color.FromArgb("#40377d"),
