@@ -3064,9 +3064,19 @@ public partial class MainWindow : Window
     {
         _updateStatus = status;
         _updateBusy = busy;
-        UpdateButton.Visibility = _availableUpdate is null && _legacyUpdate is null ? Visibility.Collapsed : Visibility.Visible;
+        var hasUpdate = _availableUpdate is not null || _legacyUpdate is not null;
+        var version = _availableUpdate?.TargetFullRelease.Version.ToString() ?? _legacyUpdate?.Version;
+
+        UpdateButton.Visibility = hasUpdate ? Visibility.Visible : Visibility.Collapsed;
         UpdateButton.IsEnabled = !busy;
         UpdateButton.ToolTip = status;
+
+        // Keep the drop-down row in sync while a manual re-check is running.
+        MenuUpdate.Visibility = hasUpdate ? Visibility.Visible : Visibility.Collapsed;
+        MenuUpdate.Content = busy ? status : "Обновить до " + version;
+        MenuUpdate.IsEnabled = !busy && hasUpdate;
+        MenuCheckUpdates.IsEnabled = !busy;
+        MenuCheckUpdates.ToolTip = busy ? status : "Повторно проверить обновления";
         SendSettingsState();
     }
 
