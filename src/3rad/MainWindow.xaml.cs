@@ -1712,7 +1712,7 @@ public partial class MainWindow : Window
                     new SyncCredential(item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)).ToList(),
                 Cookies = cookieTracker.Stamp(localCookies).ToList(),
                 Bookmarks = _bookmarkStore.GetAll().Select(item =>
-                    new SyncBookmark(item.Id, item.Title, item.Url, item.ModifiedUtc)).ToList()
+                    new SyncBookmark(item.Id, item.Title, item.Url, item.ModifiedUtc, item.IsDeleted)).ToList()
             };
 
             var coordinator = new SyncCoordinator(_dataRoot);
@@ -1723,7 +1723,7 @@ public partial class MainWindow : Window
                 new SavedCredential(item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)));
             cookieTracker.RememberMerged(merged.Cookies);
             _bookmarkStore.Import(merged.Bookmarks.Select(item =>
-                new BrowserBookmark(item.Id, item.Title, item.Url, item.UpdatedUtc, item.UpdatedUtc)));
+                new BrowserBookmark(item.Id, item.Title, item.Url, item.UpdatedUtc, item.UpdatedUtc, item.IsDeleted)));
             RefreshBookmarksBar();
             SendBookmarksState();
 
