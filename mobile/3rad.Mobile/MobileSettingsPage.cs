@@ -24,6 +24,7 @@ internal sealed class MobileSettingsPage : ContentPage
     public event EventHandler? SettingsChanged;
     public event EventHandler? HistoryCleared;
     public event EventHandler? FillPasswordRequested;
+    public event Func<Task>? BookmarksRequested;
     public event Func<string, Task>? SyncRequested;
 
     public MobileSettingsPage(MobileBrowserSettings settings, MobileHistoryStore history, MobilePasswordVault passwordVault)
@@ -104,6 +105,7 @@ internal sealed class MobileSettingsPage : ContentPage
                 Toggle("Экономия памяти · закрывать фоновые WebView", _memorySaver),
                 Section("Удобство"),
                 Field("Размер интерфейса", _uiScale),
+                MakeButton("Закладки", RequestBookmarksAsync),
                 Toggle("Восстанавливать вкладки при запуске", _restoreTabs),
                 Section("Уведомления"),
                 Toggle("Разрешить системные уведомления", _notifications),
@@ -163,6 +165,12 @@ internal sealed class MobileSettingsPage : ContentPage
             _settings.TrustedScriptSites = ParseTrustedSites(e.NewTextValue);
             _settings.Save();
         };
+    }
+
+    private async Task RequestBookmarksAsync()
+    {
+        if (BookmarksRequested is { } handler)
+            await handler();
     }
 
     private async Task RequestSyncAsync()
