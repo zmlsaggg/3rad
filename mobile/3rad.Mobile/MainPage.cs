@@ -14,6 +14,7 @@ public sealed class MainPage : ContentPage
     private readonly HorizontalStackLayout _tabsStrip;
     private readonly Grid _browserHost;
     private readonly Label _status;
+    private readonly List<View> _scalableChrome = [];
     private readonly Button _backButton;
     private readonly Button _forwardButton;
     private readonly List<MobileBrowserTab> _tabs = [];
@@ -118,7 +119,8 @@ public sealed class MainPage : ContentPage
         root.Add(tabsScroller, 0, 2);
         root.Add(_browserHost, 0, 3);
         root.Add(_status, 0, 4);
-        root.Scale = Math.Clamp(_settings.UiScale, 0.85, 1.25);
+        _scalableChrome.AddRange([navigationRow, addressRow, tabsScroller, _status]);
+        ApplyUiScale();
         Content = root;
 
         _backButton.Clicked += (_, _) =>
@@ -697,8 +699,7 @@ public sealed class MainPage : ContentPage
     private void ApplySettingsToTabs()
     {
         _settings = MobileBrowserSettings.Load();
-        if (Content is View root)
-            root.Scale = Math.Clamp(_settings.UiScale, 0.85, 1.25);
+        ApplyUiScale();
         foreach (var tab in _tabs)
         {
             if (tab.Browser is null || (_settings.MemorySaverEnabled && tab != _activeTab))
@@ -710,6 +711,13 @@ public sealed class MainPage : ContentPage
             TrimInactiveBrowsers(active);
         _status.Text = $"Защита: {_settings.TrackingProtectionLevel}" +
                        (_settings.NoScriptEnabled ? " · NoScript" : "");
+    }
+
+    private void ApplyUiScale()
+    {
+        var scale = Math.Clamp(_settings.UiScale, 0.85, 1.25);
+        foreach (var view in _scalableChrome)
+            view.Scale = scale;
     }
 
     private void SaveSession()
