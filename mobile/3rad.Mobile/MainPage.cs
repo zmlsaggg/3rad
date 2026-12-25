@@ -1122,14 +1122,12 @@ public sealed class MainPage : ContentPage
                     _ => "устройство"
                 };
                 var choice = await DisplayActionSheetAsync(
-                    "Разрешение сайта",
+                    $"{new Uri(normalized).Host} запрашивает доступ к функции «{feature}»",
                     "Отмена",
                     null,
-                    $"{normalized} запрашивает доступ: {feature}.",
                     "Разрешить один раз",
                     "Всегда разрешать",
                     "Блокировать");
-                // The explanatory message is not a button; use only the explicit actions below.
                 if (choice == "Разрешить один раз")
                 {
                     decision = MobileSitePermissionDecision.Allow;
