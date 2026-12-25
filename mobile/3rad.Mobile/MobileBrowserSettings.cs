@@ -12,6 +12,7 @@ internal sealed class MobileBrowserSettings
     private const string StorageKey = "3rad.mobile.browser-settings.v1";
 
     public string SearchEngine { get; set; } = "duckduckgo";
+    public string DownloadsSubfolder { get; set; } = "3rad";
     public string TrackingProtectionLevel { get; set; } = "balanced";
     public bool NoScriptEnabled { get; set; }
     public string NoScriptMode { get; set; } = "strict";
@@ -40,6 +41,7 @@ internal sealed class MobileBrowserSettings
             if (settings.NoScriptMode is not ("balanced" or "strict"))
                 settings.NoScriptMode = "strict";
             settings.TrustedScriptSites ??= [];
+            settings.DownloadsSubfolder = NormalizeDownloadsSubfolder(settings.DownloadsSubfolder);
             if (settings.DefaultCameraPermission is not ("ask" or "allow" or "block"))
                 settings.DefaultCameraPermission = "ask";
             if (settings.DefaultMicrophonePermission is not ("ask" or "allow" or "block"))
@@ -58,6 +60,15 @@ internal sealed class MobileBrowserSettings
     public void Save()
     {
         Preferences.Default.Set(StorageKey, JsonSerializer.Serialize(this));
+    }
+
+    internal static string NormalizeDownloadsSubfolder(string? value)
+    {
+        var safe = new string((value ?? string.Empty)
+            .Where(character => char.IsLetterOrDigit(character) || character is '-' or '_')
+            .Take(32)
+            .ToArray());
+        return string.IsNullOrWhiteSpace(safe) ? "3rad" : safe;
     }
 
     public bool IsTrustedScriptSite(string host)
