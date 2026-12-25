@@ -66,7 +66,7 @@ internal sealed class MobileClearBrowsingDataPage : ContentPage
             Section("Данные сайтов"),
             Toggle("Cookies и авторизации", "Выйдет из аккаунтов на сайтах. Очищается для всего профиля WebView.", _cookies),
             Toggle("Кэш и временные файлы", "Удаляет HTTP-кэш WebView для всех сайтов.", _cache),
-            Toggle("Данные сайтов и LocalStorage", "Удаляет WebStorage/DOM storage и данные локальных сайтов для всего профиля.", _siteData),
+            Toggle("Данные сайтов и LocalStorage", "Удаляет HTML5 Web Storage и legacy WebSQL для всего профиля. IndexedDB и OPFS системный WebView не очищает этим API.", _siteData),
             Toggle("Разрешения сайтов", "Сбрасывает сохранённые решения камеры, микрофона и геолокации.", _permissions));
 
         var personalOptions = Card(
@@ -81,7 +81,7 @@ internal sealed class MobileClearBrowsingDataPage : ContentPage
 
         var note = new Label
         {
-            Text = "Важно: Android WebView не умеет удалять cookies, кэш и LocalStorage по возрасту. Для этих пунктов удаляются все данные выбранной категории независимо от периода. Период применяется только к истории посещений.",
+            Text = "Важно: Android WebView очищает cookies, кэш и WebStorage только целиком, без фильтра по возрасту. WebStorage включает HTML5 Web Storage и legacy WebSQL, но не гарантирует удаление IndexedDB/OPFS. Период применяется только к истории посещений.",
             FontSize = 11,
             TextColor = Color.FromArgb("#c8b7ff"),
             Margin = new Thickness(4, 2, 4, 4)
