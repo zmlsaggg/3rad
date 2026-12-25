@@ -266,9 +266,9 @@ internal static class BrowserCookieTransferService
         var text = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
         return text?.Trim().ToLowerInvariant() switch
         {
-            "none" or "no_restriction" or "unspecified" or "no-restriction" or "0" => 0,
+            "none" or "no_restriction" or "no-restriction" or "0" => 0,
             "strict" or "2" => 2,
-            "lax" or "1" => 1,
+            "lax" or "1" or "unspecified" => 1,
             _ => 1
         };
     }
