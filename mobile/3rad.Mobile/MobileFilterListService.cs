@@ -307,7 +307,7 @@ internal static class MobileFilterListService
                 }
 
                 var text = Encoding.UTF8.GetString(buffer.ToArray());
-                if (text.Length < 100 || text.AsSpan(0, Math.Min(text.Length, 512)).Contains("<html".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                if (text.Length < 100 || text.AsSpan(0, Math.Min(text.Length, 512)).IndexOf("<html".AsSpan(), StringComparison.OrdinalIgnoreCase) >= 0)
                     throw new InvalidDataException("Источник вернул пустой файл или HTML-страницу вместо списка фильтров.");
 
                 var parsed = ParseList(text, source.Malware);
@@ -597,9 +597,9 @@ internal static class MobileFilterListService
             var labels = host.Split('.');
             if (labels.Length <= 2)
                 return host;
-            var suffix = string.Join('.', labels[^2], labels[^1]);
+            var suffix = string.Join(".", labels[^2], labels[^1]);
             var count = MultiLabelPublicSuffixes.Contains(suffix) ? 3 : 2;
-            return string.Join('.', labels.TakeLast(Math.Min(count, labels.Length)));
+            return string.Join(".", labels.TakeLast(Math.Min(count, labels.Length)));
         }
         return Registrable(first).Equals(Registrable(second), StringComparison.OrdinalIgnoreCase);
     }
