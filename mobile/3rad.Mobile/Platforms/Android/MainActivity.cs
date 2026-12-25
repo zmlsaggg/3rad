@@ -22,7 +22,6 @@ public sealed class MainActivity : MauiAppCompatActivity
 {
     private const int DriveAuthorizationRequestCode = 0x3A7;
     private TaskCompletionSource<string>? _authorizationCompletion;
-    private IAuthorizationClient? _authorizationClient;
 
     public static MainActivity? Current { get; private set; }
 
@@ -47,8 +46,8 @@ public sealed class MainActivity : MauiAppCompatActivity
             })
             .Build();
 
-        _authorizationClient = Identity.GetAuthorizationClient(this);
-        var result = await _authorizationClient.Authorize(request).AsAsync<AuthorizationResult>();
+        var authorizationClient = Identity.GetAuthorizationClient(this);
+        var result = await authorizationClient.Authorize(request).AsAsync<AuthorizationResult>();
         if (!result.HasResolution)
             return RequireAccessToken(result.AccessToken);
 
@@ -82,7 +81,7 @@ public sealed class MainActivity : MauiAppCompatActivity
         if (requestCode != DriveAuthorizationRequestCode || _authorizationCompletion is null)
             return;
 
-        if (resultCode != Result.Ok || data is null || _authorizationClient is null)
+        if (resultCode != Result.Ok || data is null)
         {
             _authorizationCompletion.TrySetCanceled();
             _authorizationCompletion = null;
@@ -91,7 +90,7 @@ public sealed class MainActivity : MauiAppCompatActivity
 
         try
         {
-            var result = _authorizationClient.GetAuthorizationResultFromIntent(data);
+            var result = Identity.GetAuthorizationClient(this).GetAuthorizationResultFromIntent(data);
             _authorizationCompletion.TrySetResult(RequireAccessToken(result.AccessToken));
         }
         catch (Exception ex)
