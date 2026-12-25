@@ -15,10 +15,52 @@ public partial class MainWindow
     private async Task HandleStoreMessageAsync(CoreWebView2 core, string json)
     {
         using var message = System.Text.Json.JsonDocument.Parse(json);
-        if (!message.RootElement.TryGetProperty("type", out var type) || type.GetString() != "importTheme")
+        if (!message.RootElement.TryGetProperty("type", out var typeElement) || typeElement.GetString() is not { } type)
             return;
-        await System.Windows.Threading.Dispatcher.Yield();
-        await ImportBrowserThemeAsync();
+
+        switch (type)
+        {
+            case "ready":
+                core.PostWebMessageAsJson(BuildStoreState());
+                break;
+            case "applyTheme":
+                if (message.RootElement.TryGetProperty("id", out var idElement) && idElement.GetString() is { } id &&
+                    ThemeCatalog.GetAll(_settings.ImportedThemes).Any(theme => theme.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _settings.ThemeId = id;
+                    SaveAndApplySettings();
+                    core.PostWebMessageAsJson(BuildStoreState());
+                }
+                break;
+            case "importTheme":
+                await System.Windows.Threading.Dispatcher.Yield();
+                await ImportBrowserThemeAsync();
+                break;
+        }
+    }
+
+    private string BuildStoreState() => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        type = "state",
+        themeId = Theme.Id,
+        themes = ThemeCatalog.GetAll(_settings.ImportedThemes).Select(theme => new
+        {
+            id = theme.Id,
+            name = theme.Name,
+            page = ThemeColors.Css(theme.Page),
+            strip = ThemeColors.Css(theme.TabStrip),
+            toolbar = ThemeColors.Css(theme.Toolbar),
+            address = ThemeColors.Css(theme.Address),
+            text = ThemeColors.Css(theme.Text)
+        })
+    }, System.Text.Json.JsonSerializerOptions.Web);
+
+    private void SendStoreState()
+    {
+        var json = BuildStoreState();
+        foreach (var tab in _tabs)
+            if (tab.View?.CoreWebView2 is { } core && InternalPages.IsStore(core.Source))
+                core.PostWebMessageAsJson(json);
     }
 
     private async Task ImportBrowserThemeAsync()
@@ -41,6 +83,7 @@ public partial class MainWindow
             _settings.ThemeId = imported.Id;
             SaveAndApplySettings();
             SendSettingsState();
+            SendStoreState();
             MessageBox.Show(this,
                 $"Тема «{imported.Name}» импортирована и применена. Прочитана только цветовая палитра; код расширения не запускался.",
                 "Импорт оформления", MessageBoxButton.OK, MessageBoxImage.Information);
