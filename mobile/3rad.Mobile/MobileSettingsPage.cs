@@ -28,6 +28,7 @@ internal sealed class MobileSettingsPage : ContentPage
     public event Func<Task>? DownloadsRequested;
     public event Func<Task>? SiteSettingsRequested;
     public event Func<Task>? ClearBrowsingDataRequested;
+    public event Func<Task>? ProtectionSettingsRequested;
     public event Func<Task>? DataTransferRequested;
     public event Func<string, Task>? SyncRequested;
 
@@ -119,7 +120,8 @@ internal sealed class MobileSettingsPage : ContentPage
 #if ANDROID
                     ,
                     Toggle("Блокировать сторонние cookie", "Ограничивает сторонние cookie в Android WebView.", _thirdPartyCookies),
-                    ActionButton("Настройки сайтов и разрешения", RequestSiteSettingsAsync, "#453b8d")
+                    ActionButton("Настройки сайтов и разрешения", RequestSiteSettingsAsync, "#453b8d"),
+                    ActionButton("Защита и фильтры", RequestProtectionSettingsAsync, "#453b8d")
 #endif
                 ),
                 Section("Пароли и закладки"),
@@ -242,6 +244,12 @@ internal sealed class MobileSettingsPage : ContentPage
     private async Task RequestClearBrowsingDataAsync()
     {
         if (ClearBrowsingDataRequested is { } handler)
+            await handler();
+    }
+
+    private async Task RequestProtectionSettingsAsync()
+    {
+        if (ProtectionSettingsRequested is { } handler)
             await handler();
     }
 
