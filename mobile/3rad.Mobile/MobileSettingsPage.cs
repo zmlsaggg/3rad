@@ -27,6 +27,7 @@ internal sealed class MobileSettingsPage : ContentPage
     public event Func<Task>? BookmarksRequested;
     public event Func<Task>? DownloadsRequested;
     public event Func<Task>? SiteSettingsRequested;
+    public event Func<Task>? ClearBrowsingDataRequested;
     public event Func<Task>? DataTransferRequested;
     public event Func<string, Task>? SyncRequested;
 
@@ -159,7 +160,7 @@ internal sealed class MobileSettingsPage : ContentPage
                 Card(
                     Toggle("Разрешить системные уведомления", "Управляется также настройками Android.", _notifications),
                     ActionButton("Проверить уведомления", TestNotificationsAsync, "#303849"),
-                    ActionButton("Очистить историю", ClearHistoryAsync, "#493039")),
+                    ActionButton("Очистить данные браузера", RequestClearBrowsingDataAsync, "#493039")),
                 Section("Ограничения мобильной версии"),
                 Card(
                     new Label
@@ -232,6 +233,12 @@ internal sealed class MobileSettingsPage : ContentPage
             _settings.TrustedScriptSites = ParseTrustedSites(e.NewTextValue);
             _settings.Save();
         };
+    }
+
+    private async Task RequestClearBrowsingDataAsync()
+    {
+        if (ClearBrowsingDataRequested is { } handler)
+            await handler();
     }
 
     private async Task RequestSiteSettingsAsync()
