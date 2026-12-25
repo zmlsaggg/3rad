@@ -1084,6 +1084,17 @@ public sealed class MainPage : ContentPage
         await Task.CompletedTask;
     }
 
+    private async Task OpenNewTabFromPageAsync(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+            !string.IsNullOrEmpty(uri.UserInfo) ||
+            uri.Host.EndsWith(".onion", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        await CreateTabAsync(uri.AbsoluteUri);
+    }
+
     private async Task<MobileSitePermissionGrant> RequestSitePermissionAsync(
         string origin, MobileSitePermissionType type)
     {
@@ -1326,7 +1337,8 @@ public sealed class MainPage : ContentPage
         MobilePasswordCapture.Attach(
             browser,
             (host, username, password) => OfferSaveCredentialAsync(tab, host, username, password),
-            hasPassword => _ = UpdateAutofillButtonAsync(tab, hasPassword));
+            hasPassword => _ = UpdateAutofillButtonAsync(tab, hasPassword),
+            OpenNewTabFromPageAsync);
 #endif
         var navigationStarted = false;
         void StartNavigation()
