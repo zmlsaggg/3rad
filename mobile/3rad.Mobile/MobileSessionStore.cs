@@ -85,6 +85,7 @@ internal sealed class MobileSessionStore
             using var aes = new AesGcm(key, TagSize);
             aes.Decrypt(nonce, ciphertext, tag, plaintext, Magic);
             var urls = JsonSerializer.Deserialize<List<string>>(plaintext) ?? [];
+            Preferences.Default.Remove(LegacyPreferenceKey);
             return Normalize(urls);
         }
         catch (CryptographicException ex)
