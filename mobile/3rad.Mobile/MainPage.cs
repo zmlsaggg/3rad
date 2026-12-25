@@ -3,6 +3,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Storage;
 using ThreeRad.Shared;
+using ThreeRad.Sync;
 
 namespace ThreeRad.Mobile;
 
@@ -17,6 +18,7 @@ public sealed class MainPage : ContentPage
     private readonly Button _forwardButton;
     private readonly List<MobileBrowserTab> _tabs = [];
     private readonly MobileHistoryStore _historyStore = new();
+    private readonly MobilePasswordVault _passwordVault = new();
     private MobileBrowserSettings _settings = MobileBrowserSettings.Load();
     private MobileBrowserTab? _activeTab;
     private bool _restoring;
@@ -363,6 +365,10 @@ public sealed class MainPage : ContentPage
             tab.Url = uri.AbsoluteUri;
             tab.Title = uri.Host;
             await _historyStore.RecordVisitAsync(tab.Url, tab.Title);
+#if ANDROID
+            if (tab.Browser is { } currentBrowser)
+                await MobilePasswordCapture.InjectAsync(currentBrowser);
+#endif
             SaveSession();
         }
 
@@ -374,6 +380,156 @@ public sealed class MainPage : ContentPage
             _status.Text = args.Result == WebNavigationResult.Success ? tab.Title : "Не удалось открыть страницу";
         }
         RefreshTabsStrip();
+    }
+
+    private async Task SyncDevicesAsync(string masterPassword)
+    {
+#if ANDROID
+        try
+        {
+            var history = await _historyStore.ExportAllAsync();
+            var passwords = await _passwordVault.GetAllAsync();
+            var urls = history.Select(item => item.Url)
+                .Append(_activeTab?.Url ?? string.Empty)
+                .Where(url => !string.IsNullOrWhiteSpace(url))
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+            var cookieTracker = new MobileCookieSyncTracker();
+            var localCookies = cookieTracker.Stamp(MobileCookieSync.Export(urls));
+            var now = DateTime.UtcNow;
+            var local = new SyncPayload
+            {
+                DeviceId = SyncDeviceIdentity.GetOrCreate(FileSystem.AppDataDirectory),
+                UpdatedUtc = now,
+                History = history.Select(item => new SyncHistoryEntry(
+                    item.Url, item.Title, item.VisitedAt.UtcDateTime, 1)).ToList(),
+                Credentials = passwords.Select(item => new SyncCredential(
+                    item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)).ToList(),
+                Cookies = localCookies.ToList()
+            };
+
+            var coordinator = new MobileSyncCoordinator(
+                cancellationToken => MainActivity.RequestDriveAccessAsync(cancellationToken));
+            var merged = await coordinator.SynchronizeAsync(local, masterPassword);
+            await _historyStore.ImportAsync(merged.History.Select(item =>
+                new MobileHistoryEntry(item.Url, item.Title,
+                    new DateTimeOffset(DateTime.SpecifyKind(item.LastVisitedUtc, DateTimeKind.Utc)))));
+            await _passwordVault.ImportAsync(merged.Credentials.Select(item =>
+                new MobilePasswordEntry(item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)));
+            cookieTracker.RememberMerged(merged.Cookies);
+            MobileCookieSync.Import(merged.Cookies);
+
+            await DisplayAlertAsync(
+                "Синхронизация завершена",
+                $"Устройства объединены. История: {merged.History.Count:N0}; пароли: {merged.Credentials.Count:N0}; cookies: {merged.Cookies.Count:N0}.\n" +
+                "Ограничение Android: системный WebView не раскрывает исходные cookie-атрибуты. Cookies переносятся по посещённым URL с безопасными значениями HttpOnly/Session; отдельные сайты могут попросить войти повторно.",
+                "Готово");
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlertAsync("Не удалось синхронизировать устройства", ex.Message, "Понятно");
+        }
+#else
+        await DisplayAlertAsync(
+            "Синхронизация",
+            "Google Drive Sync на мобильных устройствах сейчас доступен в Android-сборке.",
+            "Понятно");
+#endif
+    }
+
+    private async Task OfferSaveCredentialAsync(
+        MobileBrowserTab tab, string submittedHost, string username, string password)
+    {
+        if (tab.Browser is null || string.IsNullOrWhiteSpace(password) ||
+            !Uri.TryCreate(tab.Url, UriKind.Absolute, out var currentUri) ||
+            (currentUri.Scheme != Uri.UriSchemeHttp && currentUri.Scheme != Uri.UriSchemeHttps))
+            return;
+
+        if (!string.Equals(currentUri.IdnHost, submittedHost.Trim().TrimEnd('.'), StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var accepted = await DisplayAlertAsync(
+            "Сохранить пароль?",
+            $"Сохранить учётные данные для {currentUri.IdnHost}? Пароль останется в зашифрованном хранилище 3rad.",
+            "Сохранить",
+            "Не сейчас");
+        if (!accepted)
+            return;
+
+        try
+        {
+            await _passwordVault.SaveAsync(new MobilePasswordEntry(
+                currentUri.IdnHost,
+                username.Trim(),
+                password,
+                currentUri.IdnHost,
+                DateTime.UtcNow));
+            _status.Text = "Пароль сохранён";
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlertAsync("Не удалось сохранить пароль", ex.Message, "Понятно");
+        }
+    }
+
+    private async Task FillSavedCredentialAsync()
+    {
+        var activeTab = _activeTab;
+        if (activeTab?.Browser is null ||
+            !Uri.TryCreate(activeTab.Url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return;
+
+        var matches = await _passwordVault.FindForHostAsync(uri.IdnHost);
+        if (matches.Count == 0)
+        {
+            await DisplayAlertAsync("Пароли", $"Для {uri.IdnHost} сохранённых паролей нет.", "Понятно");
+            return;
+        }
+
+        MobilePasswordEntry selected;
+        if (matches.Count == 1)
+        {
+            selected = matches[0];
+        }
+        else
+        {
+            var labels = matches.Select(item =>
+                string.IsNullOrWhiteSpace(item.Username) ? "(без имени)" : item.Username).ToArray();
+            var choice = await DisplayActionSheetAsync("Выберите учётную запись", "Отмена", null, labels);
+            var index = Array.IndexOf(labels, choice);
+            if (index < 0)
+                return;
+            selected = matches[index];
+        }
+
+        var usernameJson = JsonSerializer.Serialize(selected.Username);
+        var passwordJson = JsonSerializer.Serialize(selected.Password);
+        var script = $"""
+            (() => {{
+              const user = document.querySelector('input[autocomplete="username"], input[type="email"], input[type="text"]');
+              const pass = document.querySelector('input[type="password"]');
+              if (!pass) return 'no-password-field';
+              if (user) {{
+                user.value = {usernameJson};
+                user.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                user.dispatchEvent(new Event('change', {{ bubbles: true }}));
+              }}
+              pass.value = {passwordJson};
+              pass.dispatchEvent(new Event('input', {{ bubbles: true }}));
+              pass.dispatchEvent(new Event('change', {{ bubbles: true }}));
+              return 'filled';
+            }})();
+            """;
+        try
+        {
+            var result = await activeTab.Browser.EvaluateJavaScriptAsync(script);
+            if (result.Contains("no-password-field", StringComparison.Ordinal))
+                await DisplayAlertAsync("Пароли", "На странице не найдено поле пароля.", "Понятно");
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlertAsync("Не удалось заполнить пароль", ex.Message, "Понятно");
+        }
     }
 
     private async Task OpenStoreAsync()
@@ -389,8 +545,10 @@ public sealed class MainPage : ContentPage
 
     private async Task OpenSettingsAsync()
     {
-        var page = new MobileSettingsPage(_settings, _historyStore);
+        var page = new MobileSettingsPage(_settings, _historyStore, _passwordVault);
         page.SettingsChanged += (_, _) => ApplySettingsToTabs();
+        page.FillPasswordRequested += async (_, _) => await FillSavedCredentialAsync();
+        page.SyncRequested += async password => await SyncDevicesAsync(password);
         await Navigation.PushModalAsync(new NavigationPage(page));
     }
 
@@ -461,6 +619,10 @@ public sealed class MainPage : ContentPage
             if (_activeTab == tab)
                 _status.Text = "Процесс страницы завершился · обновите вкладку";
         };
+#if ANDROID
+        MobilePasswordCapture.Attach(browser, (host, username, password) =>
+            OfferSaveCredentialAsync(tab, host, username, password));
+#endif
         _browserHost.Add(browser);
         browser.IsVisible = true;
         MobilePrivacyPlatform.Apply(browser, tab.Url);

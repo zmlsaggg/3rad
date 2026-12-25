@@ -71,7 +71,10 @@ internal sealed class PasswordVault
             var host = NormalizeHost(item.Host);
             if (host.Length == 0)
                 continue;
-            merged[MakeKey(host, item.Username)] = item with { Host = host };
+            var key = MakeKey(host, item.Username);
+            var normalized = item with { Host = host };
+            if (!merged.TryGetValue(key, out var current) || normalized.UpdatedUtc > current.UpdatedUtc)
+                merged[key] = normalized;
         }
 
         data.Credentials = merged.Values

@@ -124,6 +124,12 @@ internal sealed class BrowserHistoryStore
         }
     }
 
+    internal IReadOnlyList<BrowserHistoryEntry> ExportAll()
+    {
+        lock (_gate)
+            return _entries.ToArray();
+    }
+
     public IReadOnlyList<BrowserHistoryEntry> Search(string? query = null, int limit = 500)
     {
         lock (_gate)

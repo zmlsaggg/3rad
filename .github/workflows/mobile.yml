@@ -34,7 +34,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-
       - name: Select Xcode 27.3 toolchain
         run: |
           sudo xcode-select --switch /Applications/Xcode_27.3_Release_Candidate.app/Contents/Developer
@@ -77,6 +76,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      - name: Generate OAuth build configuration
+        shell: pwsh
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_ANDROID_CLIENT_ID: ${{ secrets.GOOGLE_ANDROID_CLIENT_ID }}
+        run: ./scripts/Generate-Secrets.ps1
 
       - name: Select Xcode 27.3 toolchain
         run: |

@@ -21,6 +21,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      - name: Generate OAuth build configuration
+        shell: pwsh
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: ./scripts/Generate-Secrets.ps1
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v6
@@ -59,7 +65,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v6
         with:
@@ -74,8 +79,34 @@ jobs:
       - name: Install Android workload
         run: dotnet workload install maui-android
 
+      - name: Prepare Android signing key
+        shell: pwsh
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./scripts/Prepare-Android-Signing.ps1
+
       - name: Build Android APK
-        run: dotnet publish ./mobile/3rad.Mobile/3rad.Mobile.csproj -f net10.0-android -c Release -p:TargetFrameworks=net10.0-android -p:AndroidPackageFormats=apk
+        shell: pwsh
+        run: |
+          $publishArgs = @(
+            "publish", "./mobile/3rad.Mobile/3rad.Mobile.csproj",
+            "-f", "net10.0-android", "-c", "Release",
+            "-p:TargetFrameworks=net10.0-android",
+            "-p:AndroidPackageFormats=apk"
+          )
+          if ($env:ANDROID_KEYSTORE_PATH) {
+            $publishArgs += @(
+              "-p:AndroidKeyStore=true",
+              "-p:AndroidSigningKeyStore=$env:ANDROID_KEYSTORE_PATH",
+              "-p:AndroidSigningStorePass=$env:ANDROID_KEYSTORE_PASSWORD",
+              "-p:AndroidSigningKeyAlias=$env:ANDROID_KEY_ALIAS",
+              "-p:AndroidSigningKeyPass=$env:ANDROID_KEY_PASSWORD"
+            )
+          }
+          dotnet @publishArgs
 
       - name: Collect APK
         shell: bash

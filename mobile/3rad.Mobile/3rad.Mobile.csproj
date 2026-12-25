@@ -22,9 +22,15 @@
     <MauiIcon Include="Resources/AppIcon/appicon.svg" />
     <MauiSplashScreen Include="Resources/Splash/splash.svg" Color="#111216" BaseSize="128,128" />
     <Compile Include="..\..\src\3rad\Shared\SearchEngineCatalog.cs" Link="Shared\SearchEngineCatalog.cs" />
+    <Compile Include="..\..\src\3rad\Sync\SyncModels.cs" Link="Sync\SyncModels.cs" />
+    <Compile Include="..\..\src\3rad\Sync\SyncCrypto.cs" Link="Sync\SyncCrypto.cs" />
+    <Compile Include="..\..\src\3rad\Sync\SyncDeviceIdentity.cs" Link="Sync\SyncDeviceIdentity.cs" />
+    <Compile Include="..\..\src\3rad\Sync\GoogleDriveAppDataClient.cs" Link="Sync\GoogleDriveAppDataClient.cs" />
+    <Compile Include="..\..\src\3rad\Sync\MobileSyncCoordinator.cs" Link="Sync\MobileSyncCoordinator.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.130" />
+    <PackageReference Include="Xamarin.GooglePlayServices.Auth" Version="122.0.0.1" Condition="'$(TargetFramework)' == 'net10.0-android'" />
   </ItemGroup>
 </Project>
