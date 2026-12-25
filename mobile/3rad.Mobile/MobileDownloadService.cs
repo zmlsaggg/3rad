@@ -101,7 +101,7 @@ internal static class MobileDownloadService
     public static void CancelAndDelete(long id)
     {
         var manager = GetManager() ?? throw new InvalidOperationException("Системный диспетчер загрузок недоступен.");
-        manager.Remove(id);
+        manager.Remove(new[] { id });
         Forget(id);
     }
 
