@@ -27,7 +27,9 @@ internal sealed class MobilePrivacyWebViewClient(WebViewHandler handler) : MauiW
                 settings);
             if (decision.Blocked)
             {
-                MobileFilterListService.RecordBlocked(pageUrl ?? requestUrl, decision.Source);
+                MobileFilterListService.RecordBlocked(
+                    request?.IsForMainFrame == true ? requestUrl : pageUrl ?? requestUrl,
+                    decision.Source);
                 if (decision.IsMalware && request?.IsForMainFrame == true &&
                     Uri.TryCreate(requestUrl, UriKind.Absolute, out var blockedUri))
                 {
