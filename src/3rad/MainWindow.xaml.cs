@@ -1720,7 +1720,6 @@ public partial class MainWindow : Window
             if (string.IsNullOrWhiteSpace(dataUrl) || core.Source != pageUrl)
                 return;
 
-            _bookmarkStore.SetIconForUrl(pageUrl, dataUrl);
             if (Dispatcher.HasShutdownStarted)
                 return;
 
