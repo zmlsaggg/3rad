@@ -1,4 +1,6 @@
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Android.Runtime;
 using Android.Webkit;
 using Java.Interop;
@@ -9,7 +11,8 @@ namespace ThreeRad.Mobile;
 
 internal static class MobilePasswordCapture
 {
-    private static readonly ConditionalWeakTable<Android.Webkit.WebView, MobilePasswordJsBridge> Bridges = new();
+    private sealed record BridgeState(MobilePasswordJsBridge Bridge, string NewTabToken);
+    private static readonly ConditionalWeakTable<Android.Webkit.WebView, BridgeState> Bridges = new();
 
     private const string CaptureScript = """
         (() => {
@@ -70,14 +73,14 @@ internal static class MobilePasswordCapture
             if (!url || !window.ThreeRad?.openNewTab) return;
             event.preventDefault();
             event.stopImmediatePropagation();
-            try { window.ThreeRad.openNewTab(url); } catch (_) {}
+            try { window.ThreeRad.openNewTab(url, newTabToken); } catch (_) {}
           }, true);
-          const nativeOpen = window.open;
+          const newTabToken = __3RAD_NEW_TAB_TOKEN__;
           window.open = function(rawUrl, target, ...rest) {
             if (rawUrl && performance.now() - lastTrustedGesture < 2000) {
               const url = safeWebUrl(rawUrl);
               if (url && window.ThreeRad?.openNewTab) {
-                try { window.ThreeRad.openNewTab(url); } catch (_) {}
+                try { window.ThreeRad.openNewTab(url, newTabToken); } catch (_) {}
                 return null;
               }
             }
@@ -118,8 +121,9 @@ internal static class MobilePasswordCapture
                 return;
             try
             {
-                var bridge = new MobilePasswordJsBridge(onCredential, onPasswordFormDetected, onNewTab);
-                Bridges.Add(native, bridge);
+                var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+                var bridge = new MobilePasswordJsBridge(onCredential, onPasswordFormDetected, onNewTab, token);
+                Bridges.Add(native, new BridgeState(bridge, token));
                 native.AddJavascriptInterface(bridge, "ThreeRad");
             }
             catch
@@ -132,15 +136,26 @@ internal static class MobilePasswordCapture
         AttachNative();
     }
 
-    public static Task<string> InjectAsync(MauiWebView webView) =>
-        webView.EvaluateJavaScriptAsync(CaptureScript);
+    public static Task<string> InjectAsync(MauiWebView webView)
+    {
+        if (webView.Handler?.PlatformView is not Android.Webkit.WebView native ||
+            !Bridges.TryGetValue(native, out var state))
+            return Task.FromResult(string.Empty);
+
+        var script = CaptureScript.Replace(
+            "__3RAD_NEW_TAB_TOKEN__",
+            JsonSerializer.Serialize(state.NewTabToken),
+            StringComparison.Ordinal);
+        return webView.EvaluateJavaScriptAsync(script);
+    }
 
 }
 
 public sealed class MobilePasswordJsBridge(
     Func<string, string, string, Task> onCredential,
     Action<bool> onPasswordFormDetected,
-    Func<string, Task>? onNewTab = null) : Java.Lang.Object
+    Func<string, Task>? onNewTab = null,
+    string newTabToken = "") : Java.Lang.Object
 {
     [JavascriptInterface]
     [Export("onPasswordFormDetected")]
@@ -155,9 +170,13 @@ public sealed class MobilePasswordJsBridge(
 
     [JavascriptInterface]
     [Export("openNewTab")]
-    public void OpenNewTab(string? url)
+    public void OpenNewTab(string? url, string? token)
     {
-        if (string.IsNullOrWhiteSpace(url) || url.Length > 8192 || onNewTab is null)
+        if (string.IsNullOrWhiteSpace(url) || url.Length > 8192 || onNewTab is null ||
+            string.IsNullOrEmpty(token) ||
+            !CryptographicOperations.FixedTimeEquals(
+                System.Text.Encoding.UTF8.GetBytes(newTabToken),
+                System.Text.Encoding.UTF8.GetBytes(token)))
             return;
         MainThread.BeginInvokeOnMainThread(async () =>
         {
