@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using Microsoft.Web.WebView2.Core;
 using ThreeRad.Services;
@@ -74,7 +75,7 @@ public partial class MainWindow
             var title = string.IsNullOrWhiteSpace(_activeTab.Title)
                 ? new Uri(url).IdnHost
                 : _activeTab.Title;
-            _bookmarkStore.AddOrUpdate(title, url);
+            _bookmarkStore.AddOrUpdate(title, url, _faviconStore.GetDataUrl(url));
         }
 
         RefreshBookmarksBar();
@@ -139,10 +140,44 @@ public partial class MainWindow
         var bookmarks = _bookmarkStore.GetAll();
         foreach (var bookmark in bookmarks.Take(30))
         {
+            var buttonContent = new StackPanel { Orientation = Orientation.Horizontal };
+            var iconPath = _faviconStore.GetFilePath(bookmark.Url);
+            if (iconPath is not null)
+            {
+                try
+                {
+                    var icon = new BitmapImage();
+                    icon.BeginInit();
+                    icon.UriSource = new Uri(iconPath, UriKind.Absolute);
+                    icon.CacheOption = BitmapCacheOption.OnLoad;
+                    icon.DecodePixelWidth = 24;
+                    icon.EndInit();
+                    buttonContent.Children.Add(new Image
+                    {
+                        Source = icon,
+                        Width = 16,
+                        Height = 16,
+                        Margin = new Thickness(0, 0, 6, 0),
+                        Stretch = Stretch.Uniform,
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                }
+                catch
+                {
+                    // Show the bookmark title if the cached icon cannot be decoded.
+                }
+            }
+
+            buttonContent.Children.Add(new TextBlock
+            {
+                Text = bookmark.Title,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            });
             var button = new Button
             {
                 Style = (Style)FindResource("ToolbarButton"),
-                Content = bookmark.Title,
+                Content = buttonContent,
                 ToolTip = bookmark.Url,
                 Height = 28,
                 MaxWidth = 190,
@@ -175,7 +210,10 @@ public partial class MainWindow
     private string BuildBookmarksState() => JsonSerializer.Serialize(new
     {
         type = "state",
-        items = _bookmarkStore.GetAll()
+        items = _bookmarkStore.GetAll().Select(bookmark => bookmark with
+        {
+            IconDataUrl = bookmark.IconDataUrl ?? _faviconStore.GetDataUrl(bookmark.Url)
+        }).ToArray()
     }, JsonSerializerOptions.Web);
 
     private void SendBookmarksState()
