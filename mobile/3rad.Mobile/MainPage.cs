@@ -21,11 +21,13 @@ public sealed class MainPage : ContentPage
     private readonly Button _bookmarkButton;
     private readonly List<MobileBrowserTab> _tabs = [];
     private readonly MobileHistoryStore _historyStore = new();
+    private readonly MobileSessionStore _sessionStore = new();
     private readonly MobilePasswordVault _passwordVault = new();
     private readonly MobileBookmarkStore _bookmarkStore = new();
     private MobileBrowserSettings _settings = MobileBrowserSettings.Load();
     private MobileBrowserTab? _activeTab;
     private bool _restoring;
+    private bool _sessionRestoreBlocked;
     private bool _bookmarksReady;
     private string? _bookmarkStoreError;
 
@@ -241,12 +243,17 @@ public sealed class MainPage : ContentPage
             {
                 try
                 {
-                    var json = Preferences.Default.Get("3rad.mobile.session.v1", string.Empty);
-                    urls = string.IsNullOrWhiteSpace(json)
-                        ? []
-                        : JsonSerializer.Deserialize<List<string>>(json) ?? [];
+                    urls = (await _sessionStore.LoadAsync()).ToList();
                 }
-                catch { urls = []; }
+                catch (Exception sessionError)
+                {
+                    // Never overwrite an unreadable encrypted session with a fresh empty session.
+                    _sessionRestoreBlocked = true;
+                    await DisplayAlertAsync(
+                        "Сессия вкладок недоступна",
+                        sessionError.Message + "\n\nФайл сессии сохранён без изменений. Вы можете продолжить просмотр, но текущая сессия не будет перезаписана.",
+                        "Понятно");
+                }
             }
 
             urls = urls.Where(IsRestorableUrl)
@@ -292,7 +299,7 @@ public sealed class MainPage : ContentPage
         if (activate)
             await SelectTabAsync(tab);
 
-        SaveSession();
+        await SaveSessionAsync();
     }
 
     private async Task SelectTabAsync(MobileBrowserTab tab)
@@ -426,7 +433,7 @@ public sealed class MainPage : ContentPage
         if (_activeTab == tab)
             await SelectTabAsync(_tabs[Math.Min(index, _tabs.Count - 1)]);
         RefreshTabsStrip();
-        SaveSession();
+        await SaveSessionAsync();
     }
 
     private void NavigateAddress()
@@ -512,7 +519,7 @@ public sealed class MainPage : ContentPage
                     catch { /* Password capture must not interrupt page navigation. */ }
                 }
 #endif
-                SaveSession();
+                await SaveSessionAsync();
             }
 
             if (_activeTab == tab)
@@ -1065,7 +1072,7 @@ public sealed class MainPage : ContentPage
                         EnsureBrowser(_activeTab);
                     else
                         _activeTab.Browser.Source = item.Url;
-                    SaveSession();
+                    await SaveSessionAsync();
                 }
             },
             (item, title) =>
@@ -1142,15 +1149,18 @@ public sealed class MainPage : ContentPage
             view.Scale = scale;
     }
 
-    private void SaveSession()
+    private async Task SaveSessionAsync()
     {
+        if (_sessionRestoreBlocked)
+            return;
+
         try
         {
             var urls = _tabs.Select(tab => tab.Url)
                 .Where(IsRestorableUrl)
                 .Take(MaximumTabs)
                 .ToList();
-            Preferences.Default.Set("3rad.mobile.session.v1", JsonSerializer.Serialize(urls));
+            await _sessionStore.SaveAsync(urls);
         }
         catch { }
     }
