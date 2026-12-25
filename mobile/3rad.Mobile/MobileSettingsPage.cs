@@ -120,7 +120,7 @@ internal sealed class MobileSettingsPage : ContentPage
             {
                 _settings.NotificationsEnabled = false;
                 _notifications.IsToggled = false;
-                await DisplayAlert("Уведомления", "Системное разрешение не выдано. Его можно включить в настройках ОС.", "Понятно");
+                await DisplayAlertAsync("Уведомления", "Системное разрешение не выдано. Его можно включить в настройках ОС.", "Понятно");
             }
             SaveSettings();
         };
@@ -148,16 +148,16 @@ internal sealed class MobileSettingsPage : ContentPage
     {
         var shown = await MobileNotificationService.ShowAsync("3rad", "Системные уведомления работают.");
         if (!shown)
-            await DisplayAlert("Уведомления", "Не удалось отправить уведомление. Проверьте разрешение в настройках ОС.", "Понятно");
+            await DisplayAlertAsync("Уведомления", "Не удалось отправить уведомление. Проверьте разрешение в настройках ОС.", "Понятно");
     }
 
     private async Task ClearHistoryAsync()
     {
-        var accepted = await DisplayAlert("Очистить историю?", "История посещённых сайтов будет удалена с устройства.", "Очистить", "Отмена");
+        var accepted = await DisplayAlertAsync("Очистить историю?", "История посещённых сайтов будет удалена с устройства.", "Очистить", "Отмена");
         if (!accepted) return;
         await _history.ClearAsync();
         HistoryCleared?.Invoke(this, EventArgs.Empty);
-        await DisplayAlert("История", "История очищена.", "OK");
+        await DisplayAlertAsync("История", "История очищена.", "OK");
     }
 
     private static List<string> ParseTrustedSites(string? text) =>
