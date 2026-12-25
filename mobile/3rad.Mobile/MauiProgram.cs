@@ -7,7 +7,8 @@ public static class MauiProgram
 {
     public static MauiApp CreateMauiApp()
     {
-        MobilePrivacyPlatform.Register();
+        try { MobilePrivacyPlatform.Register(); }
+        catch { /* Optional privacy hooks must never prevent the mobile app from launching. */ }
         return MauiApp.CreateBuilder()
             .UseMauiApp<App>()
             .Build();
