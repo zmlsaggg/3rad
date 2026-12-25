@@ -19,6 +19,7 @@ public sealed class MainPage : ContentPage
     private readonly List<MobileBrowserTab> _tabs = [];
     private readonly MobileHistoryStore _historyStore = new();
     private readonly MobilePasswordVault _passwordVault = new();
+    private readonly MobileBookmarkStore _bookmarkStore = new();
     private MobileBrowserSettings _settings = MobileBrowserSettings.Load();
     private MobileBrowserTab? _activeTab;
     private bool _restoring;
@@ -481,7 +482,9 @@ public sealed class MainPage : ContentPage
                     item.Url, item.Title, item.VisitedAt.UtcDateTime, 1)).ToList(),
                 Credentials = passwords.Select(item => new SyncCredential(
                     item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)).ToList(),
-                Cookies = localCookies.ToList()
+                Cookies = localCookies.ToList(),
+                Bookmarks = _bookmarkStore.ExportForSync().Select(item =>
+                    new SyncBookmark(item.Id, item.Title, item.Url, item.UpdatedUtc, item.IsDeleted)).ToList()
             };
 
             var coordinator = new MobileSyncCoordinator(
@@ -494,6 +497,8 @@ public sealed class MainPage : ContentPage
                 new MobilePasswordEntry(item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)));
             cookieTracker.RememberMerged(merged.Cookies);
             MobileCookieSync.Import(merged.Cookies);
+            _bookmarkStore.Import(merged.Bookmarks.Select(item =>
+                new MobileBookmarkEntry(item.Id, item.Title, item.Url, item.UpdatedUtc, item.IsDeleted)));
 
             await DisplayAlertAsync(
                 "Синхронизация завершена",
@@ -626,8 +631,44 @@ public sealed class MainPage : ContentPage
     {
         var page = new MobileSettingsPage(_settings, _historyStore, _passwordVault);
         page.SettingsChanged += (_, _) => ApplySettingsToTabs();
+        page.BookmarksRequested += async () =>
+        {
+            await Navigation.PopModalAsync();
+            await OpenBookmarksAsync();
+        };
         page.FillPasswordRequested += async (_, _) => await FillSavedCredentialAsync();
         page.SyncRequested += async password => await SyncDevicesAsync(password);
+        await Navigation.PushModalAsync(new NavigationPage(page));
+    }
+
+    private async Task OpenBookmarksAsync()
+    {
+        var page = new MobileBookmarksPage(
+            () => _bookmarkStore.GetAll(),
+            () =>
+            {
+                var url = _activeTab?.Browser?.Source?.ToString() ?? _activeTab?.Url ?? string.Empty;
+                if (Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+                    (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                    _bookmarkStore.AddOrUpdate(_activeTab?.Title ?? uri.Host, url);
+                return Task.CompletedTask;
+            },
+            async item =>
+            {
+                await Navigation.PopModalAsync();
+                if (_activeTab is null)
+                    await CreateTabAsync(item.Url);
+                else
+                {
+                    EnsureBrowser(_activeTab);
+                    _activeTab.Browser!.Source = item.Url;
+                }
+            },
+            item =>
+            {
+                _bookmarkStore.Delete(item.Id);
+                return Task.CompletedTask;
+            });
         await Navigation.PushModalAsync(new NavigationPage(page));
     }
 
