@@ -4,7 +4,6 @@ using Microsoft.Maui.ApplicationModel;
 using Android.App;
 using AndroidX.Core.App;
 using Android.Content;
-using Android.OS;
 #endif
 #if IOS || MACCATALYST
 using UserNotifications;
@@ -91,7 +90,7 @@ internal static class MobileNotificationService
             var trigger = UNTimeIntervalNotificationTrigger.CreateTrigger(1, false);
             var request = UNNotificationRequest.FromIdentifier(
                 Guid.NewGuid().ToString("N"), content, trigger);
-            var tcs = new TaskCompletionSource<bool>();
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             UNUserNotificationCenter.Current.AddNotificationRequest(
                 request, error => tcs.TrySetResult(error is null));
             return await tcs.Task;
