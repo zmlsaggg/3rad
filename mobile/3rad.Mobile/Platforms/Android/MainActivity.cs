@@ -25,11 +25,24 @@ public sealed class MainActivity : MauiAppCompatActivity
     private TaskCompletionSource<string>? _authorizationCompletion;
 
     public static MainActivity? Current { get; private set; }
+    public static event Action<bool>? BrowserAppActiveChanged;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
         Current = this;
+    }
+
+    protected override void OnPause()
+    {
+        BrowserAppActiveChanged?.Invoke(false);
+        base.OnPause();
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        BrowserAppActiveChanged?.Invoke(true);
     }
 
     public static Task<string> RequestDriveAccessAsync(CancellationToken cancellationToken = default)

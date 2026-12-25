@@ -21,11 +21,13 @@ public sealed class MainPage : ContentPage
     private readonly Button _bookmarkButton;
     private readonly List<MobileBrowserTab> _tabs = [];
     private readonly MobileHistoryStore _historyStore = new();
+    private readonly MobileSessionStore _sessionStore = new();
     private readonly MobilePasswordVault _passwordVault = new();
     private readonly MobileBookmarkStore _bookmarkStore = new();
     private MobileBrowserSettings _settings = MobileBrowserSettings.Load();
     private MobileBrowserTab? _activeTab;
     private bool _restoring;
+    private bool _sessionRestoreBlocked;
     private bool _bookmarksReady;
     private string? _bookmarkStoreError;
 
@@ -200,6 +202,9 @@ public sealed class MainPage : ContentPage
             if (_tabs.Count == 0)
                 await RestoreSessionAsync();
         };
+#if ANDROID
+        MainActivity.BrowserAppActiveChanged += OnApplicationActivityChanged;
+#endif
     }
 
     private static Button CreateToolbarButton(string text, string hint) => new()
@@ -238,12 +243,17 @@ public sealed class MainPage : ContentPage
             {
                 try
                 {
-                    var json = Preferences.Default.Get("3rad.mobile.session.v1", string.Empty);
-                    urls = string.IsNullOrWhiteSpace(json)
-                        ? []
-                        : JsonSerializer.Deserialize<List<string>>(json) ?? [];
+                    urls = (await _sessionStore.LoadAsync()).ToList();
                 }
-                catch { urls = []; }
+                catch (Exception sessionError)
+                {
+                    // Never overwrite an unreadable encrypted session with a fresh empty session.
+                    _sessionRestoreBlocked = true;
+                    await DisplayAlertAsync(
+                        "Сессия вкладок недоступна",
+                        sessionError.Message + "\n\nФайл сессии сохранён без изменений. Вы можете продолжить просмотр, но текущая сессия не будет перезаписана.",
+                        "Понятно");
+                }
             }
 
             urls = urls.Where(IsRestorableUrl)
@@ -259,7 +269,7 @@ public sealed class MainPage : ContentPage
             // Let the first MAUI frame settle before creating the native Chromium view.
             await Task.Delay(200);
             if (_tabs.Count > 0)
-                SelectTab(_tabs[^1]);
+                await SelectTabAsync(_tabs[^1]);
         }
         catch (Exception ex)
         {
@@ -287,12 +297,12 @@ public sealed class MainPage : ContentPage
         RefreshTabsStrip();
 
         if (activate)
-            SelectTab(tab);
+            await SelectTabAsync(tab);
 
-        SaveSession();
+        await SaveSessionAsync();
     }
 
-    private void SelectTab(MobileBrowserTab tab)
+    private async Task SelectTabAsync(MobileBrowserTab tab)
     {
         if (!_tabs.Contains(tab))
             return;
@@ -304,11 +314,14 @@ public sealed class MainPage : ContentPage
             _status.Text = "Не удалось создать WebView: " + ex.Message;
             return;
         }
+
+#if ANDROID
+        await RefreshAndroidTabLifecycleAsync(appInBackground: false);
+#endif
         foreach (var item in _tabs)
             if (item.Browser is not null)
                 item.Browser.IsVisible = item == tab;
 
-        TrimInactiveBrowsers(tab);
         _address.Text = tab.Url;
         _backButton.IsEnabled = tab.Browser?.CanGoBack == true;
         _forwardButton.IsEnabled = tab.Browser?.CanGoForward == true;
@@ -395,7 +408,10 @@ public sealed class MainPage : ContentPage
                 StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 13 },
                 Content = content
             };
-            item.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => SelectTab(tab)) });
+            item.GestureRecognizers.Add(new TapGestureRecognizer
+            {
+                Command = new Command(async () => await SelectTabAsync(tab))
+            });
             _tabsStrip.Children.Add(item);
         }
     }
@@ -415,9 +431,9 @@ public sealed class MainPage : ContentPage
         }
 
         if (_activeTab == tab)
-            SelectTab(_tabs[Math.Min(index, _tabs.Count - 1)]);
+            await SelectTabAsync(_tabs[Math.Min(index, _tabs.Count - 1)]);
         RefreshTabsStrip();
-        SaveSession();
+        await SaveSessionAsync();
     }
 
     private void NavigateAddress()
@@ -503,7 +519,7 @@ public sealed class MainPage : ContentPage
                     catch { /* Password capture must not interrupt page navigation. */ }
                 }
 #endif
-                SaveSession();
+                await SaveSessionAsync();
             }
 
             if (_activeTab == tab)
@@ -515,6 +531,9 @@ public sealed class MainPage : ContentPage
                 _status.Text = args.Result == WebNavigationResult.Success ? tab.Title : "Не удалось открыть страницу";
             }
             RefreshTabsStrip();
+#if ANDROID
+            await RefreshAndroidTabLifecycleAsync(appInBackground: false);
+#endif
         }
         catch (Exception ex)
         {
@@ -1053,7 +1072,7 @@ public sealed class MainPage : ContentPage
                         EnsureBrowser(_activeTab);
                     else
                         _activeTab.Browser.Source = item.Url;
-                    SaveSession();
+                    await SaveSessionAsync();
                 }
             },
             (item, title) =>
@@ -1112,14 +1131,13 @@ public sealed class MainPage : ContentPage
         _settings = MobileBrowserSettings.Load();
         ApplyUiScale();
         foreach (var tab in _tabs)
-        {
-            if (tab.Browser is null || (_settings.MemorySaverEnabled && tab != _activeTab))
-                continue;
-            MobilePrivacyPlatform.Apply(tab.Browser, tab.Url);
-            tab.Browser.Reload();
-        }
-        if (_activeTab is { } active)
-            TrimInactiveBrowsers(active);
+            if (tab.Browser is not null)
+                MobilePrivacyPlatform.Apply(tab.Browser, tab.Url);
+
+#if ANDROID
+        if (_activeTab is not null)
+            _ = RefreshAndroidTabLifecycleAsync(appInBackground: false);
+#endif
         _status.Text = $"Защита: {_settings.TrackingProtectionLevel}" +
                        (_settings.NoScriptEnabled ? " · NoScript" : "");
     }
@@ -1131,22 +1149,24 @@ public sealed class MainPage : ContentPage
             view.Scale = scale;
     }
 
-    private void SaveSession()
+    private async Task SaveSessionAsync()
     {
+        if (_sessionRestoreBlocked)
+            return;
+
         try
         {
             var urls = _tabs.Select(tab => tab.Url)
                 .Where(IsRestorableUrl)
                 .Take(MaximumTabs)
                 .ToList();
-            Preferences.Default.Set("3rad.mobile.session.v1", JsonSerializer.Serialize(urls));
+            await _sessionStore.SaveAsync(urls);
         }
         catch { }
     }
 
-    // A WebView owns a Chromium/WebKit renderer and can consume substantial native
-    // memory even when hidden. Tabs therefore keep metadata only until selected.
-    // Memory saver keeps only the active renderer; disabling it retains one background renderer.
+    // Keep each tab's WebView alive during ordinary tab switching. Hiding a tab
+    // does not preserve its DOM/runtime if the native view is disposed.
     private WebView EnsureBrowser(MobileBrowserTab tab)
     {
         if (tab.Browser is not null)
@@ -1196,22 +1216,86 @@ public sealed class MainPage : ContentPage
         return browser;
     }
 
-    private void TrimInactiveBrowsers(MobileBrowserTab active)
+#if ANDROID
+    private void OnApplicationActivityChanged(bool isActive)
     {
-        var inactiveToKeep = MobileBrowserSettings.Load().MemorySaverEnabled ? 0 : 1;
-        var retained = _tabs.Where(t => t.Browser is not null && t != active)
-            .TakeLast(inactiveToKeep)
-            .ToHashSet();
-        foreach (var tab in _tabs)
-            if (tab != active && tab.Browser is not null && !retained.Contains(tab))
-                ReleaseBrowser(tab);
+        Dispatcher.Dispatch(async () =>
+            await RefreshAndroidTabLifecycleAsync(appInBackground: !isActive));
     }
+
+    private async Task RefreshAndroidTabLifecycleAsync(bool appInBackground)
+    {
+        foreach (var tab in _tabs)
+        {
+            var browser = tab.Browser;
+            if (browser is null ||
+                browser.Handler?.PlatformView is not Android.Webkit.WebView native)
+                continue;
+
+            var shouldPause = appInBackground ||
+                              (_settings.MemorySaverEnabled && tab != _activeTab);
+            if (!shouldPause)
+            {
+                if (tab.IsPaused)
+                {
+                    native.OnResume();
+                    tab.IsPaused = false;
+                }
+                continue;
+            }
+
+            // Do not suspend a tab while it is actively playing audio or video.
+            // If script evaluation is unavailable, keep the page running rather than
+            // risk interrupting media or losing work.
+            var mediaState = await GetMediaPlaybackStateAsync(browser);
+            if (mediaState is null || mediaState.Value)
+            {
+                if (tab.IsPaused)
+                {
+                    native.OnResume();
+                    tab.IsPaused = false;
+                }
+                continue;
+            }
+
+            if (!tab.IsPaused)
+            {
+                native.OnPause();
+                tab.IsPaused = true;
+            }
+        }
+    }
+
+    private static async Task<bool?> GetMediaPlaybackStateAsync(WebView browser)
+    {
+        try
+        {
+            var result = await browser.EvaluateJavaScriptAsync(
+                "(()=>{const m=[...document.querySelectorAll('audio,video')];" +
+                "return m.some(x=>!x.paused&&!x.ended&&x.readyState>2)?'playing':'idle';})()");
+            if (result?.Contains("playing", StringComparison.OrdinalIgnoreCase) == true)
+                return true;
+            if (result?.Contains("idle", StringComparison.OrdinalIgnoreCase) == true)
+                return false;
+        }
+        catch { }
+        return null;
+    }
+#endif
 
     private void ReleaseBrowser(MobileBrowserTab tab)
     {
         var browser = tab.Browser;
         if (browser is null)
             return;
+#if ANDROID
+        try
+        {
+            if (browser.Handler?.PlatformView is Android.Webkit.WebView native)
+                native.OnPause();
+        }
+        catch { }
+#endif
         try { _browserHost.Children.Remove(browser); }
         catch { }
         try { browser.Handler?.DisconnectHandler(); }
@@ -1224,5 +1308,6 @@ public sealed class MainPage : ContentPage
         public WebView? Browser { get; set; }
         public string Url { get; set; } = url;
         public string Title { get; set; } = string.Empty;
+        public bool IsPaused { get; set; }
     }
 }
