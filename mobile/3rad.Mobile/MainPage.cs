@@ -17,6 +17,8 @@ public sealed class MainPage : ContentPage
     private readonly List<View> _scalableChrome = [];
     private readonly Button _backButton;
     private readonly Button _forwardButton;
+    private readonly Button _autofillButton;
+    private readonly Button _bookmarkButton;
     private readonly List<MobileBrowserTab> _tabs = [];
     private readonly MobileHistoryStore _historyStore = new();
     private readonly MobilePasswordVault _passwordVault = new();
@@ -28,7 +30,8 @@ public sealed class MainPage : ContentPage
     public MainPage()
     {
         Title = "3rad";
-        BackgroundColor = Color.FromArgb("#111216");
+        NavigationPage.SetHasNavigationBar(this, false);
+        BackgroundColor = Color.FromArgb("#101116");
 
         _address = new Entry
         {
@@ -46,13 +49,18 @@ public sealed class MainPage : ContentPage
         _forwardButton = CreateToolbarButton("›", "Вперёд");
         var reload = CreateToolbarButton("↻", "Обновить");
         var newTab = CreateToolbarButton("+", "Новая вкладка");
-        var history = CreateToolbarButton("◷", "История");
-        var settings = CreateToolbarButton("⚙", "Настройки");
-        var sync = CreateToolbarButton("☁", "Синхронизация");
+        _autofillButton = CreateToolbarButton("⚿", "Заполнить сохранённый пароль");
+        _autofillButton.IsVisible = false;
+        _bookmarkButton = CreateToolbarButton("☆", "Добавить закладку");
+        var history = CreateActionButton("◷", "История");
+        var downloads = CreateActionButton("↓", "Загрузки");
+        var settings = CreateActionButton("⚙", "Настройки");
+        var sync = CreateActionButton("☁", "Синхронизация");
 #if !ANDROID
         sync.IsVisible = false;
 #endif
-        var store = CreateToolbarButton("▦", "Магазин приложений и игр");
+        var store = CreateActionButton("▦", "Приложения");
+        var import = CreateActionButton("⇄", "Перенос данных");
 
         // Mirror the desktop browser hierarchy while adapting its controls to touch:
         // navigation controls first, then a rounded address field and secondary actions.
@@ -71,7 +79,7 @@ public sealed class MainPage : ContentPage
 
         var addressRow = new Grid
         {
-            Padding = new Thickness(12, 4, 12, 8),
+            Padding = new Thickness(12, 5, 12, 7),
             ColumnSpacing = 7,
             BackgroundColor = Color.FromArgb("#191b22")
         };
@@ -79,18 +87,41 @@ public sealed class MainPage : ContentPage
         addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        _address.BackgroundColor = Color.FromArgb("#252832");
-        _address.HeightRequest = 44;
+        _address.BackgroundColor = Colors.Transparent;
+        _address.HeightRequest = 42;
         _address.Margin = 0;
         _address.TextColor = Colors.White;
-        addressRow.Add(_address, 0, 0);
-        addressRow.Add(newTab, 1, 0);
-        addressRow.Add(history, 2, 0);
-        addressRow.Add(settings, 3, 0);
-        addressRow.Add(sync, 4, 0);
-        addressRow.Add(store, 5, 0);
+        _address.FontSize = 14;
+        var addressPill = new Border
+        {
+            Padding = new Thickness(11, 0),
+            Stroke = Color.FromArgb("#363c4a"),
+            StrokeThickness = 1,
+            BackgroundColor = Color.FromArgb("#20242e"),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 16 },
+            Content = _address
+        };
+        addressRow.Add(addressPill, 0, 0);
+        addressRow.Add(_autofillButton, 1, 0);
+        addressRow.Add(_bookmarkButton, 2, 0);
+        addressRow.Add(newTab, 3, 0);
+
+        var actions = new HorizontalStackLayout { Spacing = 7, Padding = new Thickness(12, 5) };
+        actions.Children.Add(history);
+        actions.Children.Add(downloads);
+        actions.Children.Add(store);
+        actions.Children.Add(import);
+        actions.Children.Add(sync);
+        actions.Children.Add(settings);
+        var actionsScroller = new ScrollView
+        {
+            Orientation = ScrollOrientation.Horizontal,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Never,
+            Content = actions,
+            BackgroundColor = Color.FromArgb("#14171e"),
+            HeightRequest = 64
+        };
 
         _tabsStrip = new HorizontalStackLayout { Spacing = 6, Padding = new Thickness(8, 5) };
         var tabsScroller = new ScrollView
@@ -115,14 +146,16 @@ public sealed class MainPage : ContentPage
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.Add(navigationRow, 0, 0);
         root.Add(addressRow, 0, 1);
-        root.Add(tabsScroller, 0, 2);
-        root.Add(_browserHost, 0, 3);
-        root.Add(_status, 0, 4);
-        _scalableChrome.AddRange([navigationRow, addressRow, tabsScroller, _status]);
+        root.Add(actionsScroller, 0, 2);
+        root.Add(tabsScroller, 0, 3);
+        root.Add(_browserHost, 0, 4);
+        root.Add(_status, 0, 5);
+        _scalableChrome.AddRange([navigationRow, addressRow, actionsScroller, tabsScroller, _status]);
         ApplyUiScale();
         Content = root;
 
@@ -145,7 +178,11 @@ public sealed class MainPage : ContentPage
             _address.SelectionLength = _address.Text?.Length ?? 0;
         };
         history.Clicked += async (_, _) => await OpenHistoryAsync();
+        downloads.Clicked += async (_, _) => await OpenDownloadsAsync();
         settings.Clicked += async (_, _) => await OpenSettingsAsync();
+        import.Clicked += async (_, _) => await OpenDataTransferAsync();
+        _autofillButton.Clicked += async (_, _) => await FillSavedCredentialAsync();
+        _bookmarkButton.Clicked += (_, _) => ToggleCurrentBookmark();
         sync.Clicked += async (_, _) =>
         {
             var masterPassword = await MobileSyncPasswordPage.ShowAsync(this);
@@ -153,6 +190,8 @@ public sealed class MainPage : ContentPage
                 await SyncDevicesAsync(masterPassword);
         };
         store.Clicked += async (_, _) => await OpenStoreAsync();
+        MobileDownloadService.DownloadFailed += message =>
+            Dispatcher.Dispatch(async () => await DisplayAlertAsync("Загрузка не началась", message, "Понятно"));
 
         Appearing += async (_, _) =>
         {
@@ -181,6 +220,7 @@ public sealed class MainPage : ContentPage
         try
         {
             await MobilePrivacyPlatform.PrepareAsync();
+            await _bookmarkStore.InitializeAsync();
             var urls = new List<string>();
             if (_settings.RestoreTabsOnStartup)
             {
@@ -261,6 +301,8 @@ public sealed class MainPage : ContentPage
         _backButton.IsEnabled = tab.Browser?.CanGoBack == true;
         _forwardButton.IsEnabled = tab.Browser?.CanGoForward == true;
         _status.Text = string.IsNullOrWhiteSpace(tab.Title) ? "3rad" : tab.Title;
+        UpdateBookmarkButton(tab);
+        _autofillButton.IsVisible = false;
         RefreshTabsStrip();
     }
 
@@ -426,7 +468,10 @@ public sealed class MainPage : ContentPage
         }
 
         if (_activeTab == tab)
+        {
+            _autofillButton.IsVisible = false;
             _status.Text = "Загрузка…";
+        }
     }
 
     private async Task OnNavigatedAsync(MobileBrowserTab tab, WebNavigatedEventArgs args)
@@ -452,6 +497,7 @@ public sealed class MainPage : ContentPage
             if (_activeTab == tab)
             {
                 _address.Text = tab.Url;
+                UpdateBookmarkButton(tab);
                 _backButton.IsEnabled = tab.Browser?.CanGoBack == true;
                 _forwardButton.IsEnabled = tab.Browser?.CanGoForward == true;
                 _status.Text = args.Result == WebNavigationResult.Success ? tab.Title : "Не удалось открыть страницу";
@@ -621,6 +667,292 @@ public sealed class MainPage : ContentPage
         }
     }
 
+    private static Button CreateActionButton(string icon, string label) => new()
+    {
+        Text = icon + "\n" + label,
+        FontSize = 11,
+        FontAttributes = FontAttributes.SemiBold,
+        WidthRequest = 74,
+        HeightRequest = 54,
+        Padding = new Thickness(4, 3),
+        CornerRadius = 14,
+        BackgroundColor = Color.FromArgb("#20242e"),
+        TextColor = Color.FromArgb("#e8e4f2"),
+        LineBreakMode = LineBreakMode.TailTruncation
+    };
+
+    private void UpdateBookmarkButton(MobileBrowserTab? tab)
+    {
+        if (tab is null || !Uri.TryCreate(tab.Url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            _bookmarkButton.IsVisible = false;
+            return;
+        }
+
+        _bookmarkButton.IsVisible = true;
+        var saved = _bookmarkStore.FindForUrl(tab.Url) is not null;
+        _bookmarkButton.Text = saved ? "★" : "☆";
+        _bookmarkButton.TextColor = saved ? Color.FromArgb("#d5c7ff") : Colors.White;
+        _bookmarkButton.ToolTip = saved ? "Удалить закладку" : "Добавить закладку";
+    }
+
+    private void ToggleCurrentBookmark()
+    {
+        if (_activeTab is null || !Uri.TryCreate(_activeTab.Url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return;
+
+        var existing = _bookmarkStore.FindForUrl(_activeTab.Url);
+        if (existing is not null)
+            _bookmarkStore.Delete(existing.Id);
+        else
+            _bookmarkStore.AddOrUpdate(_activeTab.Title, _activeTab.Url);
+
+        UpdateBookmarkButton(_activeTab);
+    }
+
+    private async Task UpdateAutofillButtonAsync(MobileBrowserTab tab, bool hasPasswordForm)
+    {
+        if (!hasPasswordForm || _isPrivateTab(tab) ||
+            !Uri.TryCreate(tab.Url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            if (_activeTab == tab)
+                _autofillButton.IsVisible = false;
+            return;
+        }
+
+        try
+        {
+            var matches = await _passwordVault.FindForHostAsync(uri.IdnHost);
+            await MainThread.InvokeOnMainThreadAsync(() =>
+            {
+                if (_activeTab == tab)
+                    _autofillButton.IsVisible = matches.Count > 0;
+            });
+        }
+        catch
+        {
+            if (_activeTab == tab)
+                _autofillButton.IsVisible = false;
+        }
+    }
+
+    private static bool _isPrivateTab(MobileBrowserTab tab) => false;
+
+    private async Task<int> ImportBookmarksFileAsync()
+    {
+        var file = await PickDataFileAsync("Выберите HTML-файл закладок", ".html", ".htm");
+        if (file is null)
+            return 0;
+
+        await using var stream = await file.OpenReadAsync();
+        if (stream.Length > 10 * 1024 * 1024)
+            throw new InvalidDataException("Файл закладок слишком большой (максимум 10 МБ).");
+        using var reader = new StreamReader(stream);
+        var html = await reader.ReadToEndAsync();
+        var imported = ParseBookmarksHtml(html);
+        foreach (var item in imported)
+            _bookmarkStore.AddOrUpdate(item.Title, item.Url);
+        return imported.Count;
+    }
+
+    private async Task<int> ImportPasswordsFileAsync()
+    {
+        var accepted = await DisplayAlertAsync(
+            "Импорт паролей",
+            "CSV-экспорт браузера содержит пароли в открытом виде. Продолжайте только для файла, которому доверяете. После импорта удалите CSV из Downloads и корзины.",
+            "Выбрать CSV", "Отмена");
+        if (!accepted)
+            return 0;
+
+        var file = await PickDataFileAsync("Выберите CSV с паролями", ".csv");
+        if (file is null)
+            return 0;
+
+        await using var stream = await file.OpenReadAsync();
+        if (stream.Length > 5 * 1024 * 1024)
+            throw new InvalidDataException("CSV-файл слишком большой (максимум 5 МБ).");
+        using var reader = new StreamReader(stream);
+        var csv = await reader.ReadToEndAsync();
+        var imported = ParsePasswordsCsv(csv);
+        if (imported.Count == 0)
+            return 0;
+        await _passwordVault.ImportAsync(imported);
+        return imported.Count;
+    }
+
+    private async Task ExportBookmarksFileAsync()
+    {
+        var bookmarks = _bookmarkStore.GetAll();
+        if (bookmarks.Count == 0)
+        {
+            await DisplayAlertAsync("Экспорт закладок", "Сначала добавьте хотя бы одну закладку.", "Понятно");
+            return;
+        }
+
+        var html = new System.Text.StringBuilder();
+        html.AppendLine("<!DOCTYPE NETSCAPE-Bookmark-file-1>");
+        html.AppendLine("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">");
+        html.AppendLine("<TITLE>3rad Bookmarks</TITLE><H1>Bookmarks</H1><DL><p>");
+        foreach (var item in bookmarks)
+        {
+            var title = System.Net.WebUtility.HtmlEncode(item.Title);
+            var url = System.Net.WebUtility.HtmlEncode(item.Url);
+            html.Append("<DT><A HREF=\"").Append(url).Append("\">").Append(title).AppendLine("</A>");
+        }
+        html.AppendLine("</DL><p>");
+
+        var path = Path.Combine(FileSystem.CacheDirectory, "3rad-bookmarks.html");
+        await File.WriteAllTextAsync(path, html.ToString(), System.Text.Encoding.UTF8);
+        await Share.Default.RequestAsync(new ShareFileRequest(
+            "Экспорт закладок 3rad",
+            new ShareFile(path, "text/html")));
+    }
+
+    private static async Task<FileResult?> PickDataFileAsync(string title, params string[] extensions)
+    {
+        var file = await FilePicker.Default.PickAsync(new PickOptions { PickerTitle = title });
+        if (file is null)
+            return null;
+        var extension = Path.GetExtension(file.FileName);
+        if (!extensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidDataException("Выберите файл с расширением " + string.Join(", ", extensions) + ".");
+        return file;
+    }
+
+    private static List<(string Title, string Url)> ParseBookmarksHtml(string html)
+    {
+        const string pattern = @"<A\\b[^>]*?HREF\\s*=\\s*(?:""(?<url>[^""]*)""|'(?<url>[^']*)'|(?<url>[^\\s>]+))[^>]*>(?<title>.*?)</A>";
+        var matches = System.Text.RegularExpressions.Regex.Matches(
+            html, pattern,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+            System.Text.RegularExpressions.RegexOptions.Singleline |
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        var results = new List<(string Title, string Url)>();
+        foreach (System.Text.RegularExpressions.Match match in matches)
+        {
+            var urlText = System.Net.WebUtility.HtmlDecode(match.Groups["url"].Value.Trim());
+            if (!Uri.TryCreate(urlText, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+                !string.IsNullOrEmpty(uri.UserInfo))
+                continue;
+            var rawTitle = System.Text.RegularExpressions.Regex.Replace(match.Groups["title"].Value, "<[^>]+>", string.Empty);
+            var title = System.Net.WebUtility.HtmlDecode(rawTitle).Trim();
+            if (string.IsNullOrWhiteSpace(title))
+                title = uri.Host;
+            if (title.Length > 512)
+                title = title[..512];
+            results.Add((title, uri.AbsoluteUri));
+            if (results.Count >= 5000)
+                break;
+        }
+        return results
+            .GroupBy(item => item.Url, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First())
+            .ToList();
+    }
+
+    private static List<MobilePasswordEntry> ParsePasswordsCsv(string csv)
+    {
+        var rows = ParseCsvRows(csv);
+        if (rows.Count < 2)
+            return [];
+
+        var headers = rows[0].Select(value => value.Trim().TrimStart('\\uFEFF').ToLowerInvariant()).ToArray();
+        var urlIndex = FindHeader(headers, "url", "origin", "website", "hostname");
+        var usernameIndex = FindHeader(headers, "username", "user name", "login", "user");
+        var passwordIndex = FindHeader(headers, "password", "pass");
+        var nameIndex = FindHeader(headers, "name", "title", "site");
+        if (urlIndex < 0 || usernameIndex < 0 || passwordIndex < 0)
+            throw new InvalidDataException("CSV не похож на экспорт паролей Chrome/Edge/Firefox: нужны столбцы URL, username и password.");
+
+        var now = DateTime.UtcNow;
+        var results = new List<MobilePasswordEntry>();
+        foreach (var row in rows.Skip(1))
+        {
+            if (row.Count <= Math.Max(urlIndex, Math.Max(usernameIndex, passwordIndex)))
+                continue;
+            var urlText = row[urlIndex].Trim();
+            if (!Uri.TryCreate(urlText.Contains("://", StringComparison.Ordinal) ? urlText : "https://" + urlText,
+                    UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+                string.IsNullOrWhiteSpace(row[passwordIndex]))
+                continue;
+            var username = row[usernameIndex].Trim();
+            var title = nameIndex >= 0 && row.Count > nameIndex && !string.IsNullOrWhiteSpace(row[nameIndex])
+                ? row[nameIndex].Trim()
+                : uri.IdnHost;
+            results.Add(new MobilePasswordEntry(uri.IdnHost, username, row[passwordIndex], title, now));
+            if (results.Count >= 5000)
+                break;
+        }
+        return results
+            .GroupBy(item => item.Host + "\\n" + item.Username, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First())
+            .ToList();
+    }
+
+    private static int FindHeader(IReadOnlyList<string> headers, params string[] candidates)
+    {
+        for (var index = 0; index < headers.Count; index++)
+            if (candidates.Contains(headers[index], StringComparer.OrdinalIgnoreCase))
+                return index;
+        return -1;
+    }
+
+    private static List<List<string>> ParseCsvRows(string input)
+    {
+        var rows = new List<List<string>>();
+        var row = new List<string>();
+        var field = new System.Text.StringBuilder();
+        var quoted = false;
+        for (var index = 0; index < input.Length; index++)
+        {
+            var character = input[index];
+            if (quoted)
+            {
+                if (character == '"' && index + 1 < input.Length && input[index + 1] == '"')
+                {
+                    field.Append('"');
+                    index++;
+                }
+                else if (character == '"')
+                    quoted = false;
+                else
+                    field.Append(character);
+            }
+            else if (character == '"' && field.Length == 0)
+                quoted = true;
+            else if (character == ',')
+            {
+                row.Add(field.ToString());
+                field.Clear();
+            }
+            else if (character is '\\r' or '\\n')
+            {
+                row.Add(field.ToString());
+                field.Clear();
+                if (row.Any(value => value.Length > 0))
+                    rows.Add(row);
+                row = [];
+                if (character == '\\r' && index + 1 < input.Length && input[index + 1] == '\\n')
+                    index++;
+            }
+            else
+                field.Append(character);
+        }
+        if (quoted)
+            throw new InvalidDataException("CSV содержит незакрытое поле в кавычках.");
+        if (field.Length > 0 || row.Count > 0)
+        {
+            row.Add(field.ToString());
+            rows.Add(row);
+        }
+        return rows;
+    }
+
     private async Task OpenStoreAsync()
     {
         var page = new MobileStorePage(async url =>
@@ -678,8 +1010,28 @@ public sealed class MainPage : ContentPage
                 _bookmarkStore.Delete(item.Id);
                 return Task.CompletedTask;
             });
-        await Navigation.PushModalAsync(new NavigationPage(page));
+        await Navigation.PushModalAsync(CreateStyledNavigationPage(page));
     }
+
+    private async Task OpenDownloadsAsync()
+    {
+        await Navigation.PushModalAsync(CreateStyledNavigationPage(new MobileDownloadsPage()));
+    }
+
+    private async Task OpenDataTransferAsync()
+    {
+        var page = new MobileDataTransferPage(
+            ImportBookmarksFileAsync,
+            ImportPasswordsFileAsync,
+            ExportBookmarksFileAsync);
+        await Navigation.PushModalAsync(CreateStyledNavigationPage(page));
+    }
+
+    private NavigationPage CreateStyledNavigationPage(Page page) => new(page)
+    {
+        BarBackgroundColor = Color.FromArgb("#151820"),
+        BarTextColor = Colors.White
+    };
 
     private async Task OpenHistoryAsync()
     {
