@@ -321,7 +321,7 @@ internal sealed class MobileSettingsPage : ContentPage
         Spacing = 6,
         Children =
         {
-            new Label { Text = label, FontSize = 11, FontAttributes = FontAttributes.SemiBold, TextColor = Color.FromArgb("#aab2c0") },
+            new Label { Text = label, FontSize = 11, FontAttributes = FontAttributes.Bold, TextColor = Color.FromArgb("#aab2c0") },
             input
         }
     };
@@ -338,7 +338,7 @@ internal sealed class MobileSettingsPage : ContentPage
             Spacing = 3,
             Children =
             {
-                new Label { Text = title, FontSize = 13, FontAttributes = FontAttributes.SemiBold, TextColor = Colors.White },
+                new Label { Text = title, FontSize = 13, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
                 new Label { Text = description, FontSize = 10.5, TextColor = Color.FromArgb("#929baa") }
             }
         }, 0, 0);
@@ -383,7 +383,7 @@ internal sealed class MobileSettingsPage : ContentPage
             HeightRequest = 43,
             Padding = new Thickness(14, 8),
             FontSize = 12,
-            FontAttributes = FontAttributes.SemiBold,
+            FontAttributes = FontAttributes.Bold,
             HorizontalOptions = LayoutOptions.Fill
         };
         button.Clicked += async (_, _) => await action();
