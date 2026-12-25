@@ -48,6 +48,12 @@ internal sealed class MobileSiteSettingsPage : ContentPage
                 Text = "Даже при разрешении сайта Android отдельно запросит системный доступ. Оба уровня должны быть разрешены.",
                 FontSize = 11,
                 TextColor = Color.FromArgb("#9ca4b4")
+            },
+            new Label
+            {
+                Text = "Ограничения Android WebView: web-push уведомления сайтам не предоставляются; всплывающие окна перенаправляются в текущую вкладку; автозапуск медиа требует действия пользователя. Загрузки обрабатываются отдельным менеджером.",
+                FontSize = 11,
+                TextColor = Color.FromArgb("#929baa")
             });
 
         _sites.Children.Add(new Label
