@@ -9,6 +9,8 @@ internal sealed class BrowserSettings
     public string ThemeId { get; set; } = "chrome";
     public List<ImportedBrowserTheme> ImportedThemes { get; set; } = [];
     public bool AnimationsEnabled { get; set; } = true;
+    public double UiScale { get; set; } = 1.0;
+    public bool ShowBookmarksBar { get; set; } = true;
     public bool TrackingProtectionEnabled { get; set; } = true;
     // Empty means follow the legacy boolean until the user chooses a new explicit level.
     public string TrackingProtectionLevel { get; set; } = "";
@@ -39,8 +41,14 @@ internal sealed class BrowserSettings
     public string? AvailableUpdateVersion { get; set; }
     public string? AvailableUpdateSha256 { get; set; }
 
-    public static BrowserSettings Load(string path) =>
-        EncryptedJsonStore.LoadOrMigrate(path, static () => new BrowserSettings());
+    public static BrowserSettings Load(string path)
+    {
+        var settings = EncryptedJsonStore.LoadOrMigrate(path, static () => new BrowserSettings());
+        settings.UiScale = double.IsFinite(settings.UiScale) ? Math.Clamp(settings.UiScale, 0.85, 1.25) : 1.0;
+        settings.PinnedExtensions ??= [];
+        settings.Extensions ??= [];
+        return settings;
+    }
 
     public void Save(string path) => EncryptedJsonStore.Save(path, this);
 }

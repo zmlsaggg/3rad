@@ -56,7 +56,7 @@
 <body>
   <main>
     <header>
-      <div><h1>Загрузки</h1><p class="subtitle">Все файлы, загруженные через 3rad. Файлы остаются в стандартной папке Windows.</p></div>
+      <div><h1>Загрузки</h1><p class="subtitle" id="folder-path">Папка загрузок</p></div>
       <button class="button" id="open-folder">Открыть папку</button>
     </header>
     <div class="tools">
@@ -72,7 +72,6 @@
     </div>
     <section id="list" aria-live="polite"></section>
     <div class="empty" id="empty" hidden><b>Загрузок пока нет</b>Когда сайт загрузит файл, он появится здесь.</div>
-    <footer><span>История хранит только загрузки из 3rad.</span><span>Очистка списка не удаляет файлы с диска.</span></footer>
   </main>
   <script>
     const host = window.chrome?.webview;
@@ -137,6 +136,8 @@
     host?.addEventListener('message',({data})=>{
       if(data?.type!=='state')return;
       items=data.items||[];
+      const folder = document.getElementById('folder-path');
+      if (folder && data.downloadsPath) folder.textContent = data.downloadsPath;
       render();
     });
     post({type:'ready'});

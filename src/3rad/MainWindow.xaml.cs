@@ -63,6 +63,9 @@ public partial class MainWindow : Window
     private readonly Task<CoreWebView2Environment> _environmentTask;
     private BrowserTab? _activeTab;
     private readonly HashSet<string> _signedInAiServices = new();
+    private readonly string _downloadsPath = ResolveDownloadsFolder();
+    private readonly DispatcherTimer _zoomToastTimer = new() { Interval = TimeSpan.FromMilliseconds(1150) };
+    private readonly BookmarkStore _bookmarkStore;
     private bool _pageAskedToClose;
     private bool _restartForUpdate;
     private bool _closeConfirmed;
@@ -72,10 +75,34 @@ public partial class MainWindow : Window
     private CoreWebView2Profile? _webViewProfile;
     private string? _pendingStartupNavigation;
 
+    private static string ResolveDownloadsFolder()
+    {
+        const string downloadsKnownFolder = "{374DE290-123F-4565-9164-39C4925E467B}";
+        try
+        {
+            using var userShellFolders = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders");
+            var configured = userShellFolders?.GetValue(
+                downloadsKnownFolder, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+            if (!string.IsNullOrWhiteSpace(configured))
+            {
+                var expanded = Environment.ExpandEnvironmentVariables(configured.Trim());
+                var fullPath = Path.GetFullPath(expanded);
+                if (Path.IsPathRooted(fullPath))
+                    return fullPath;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+            // Fall back to the conventional profile folder if the per-user Known Folder value is unavailable.
+        }
+
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+    }
+
     private string SettingsPath => Path.Combine(_dataRoot, "settings.json");
     private string ProfilePath => _privateProfilePath ?? Path.Combine(_dataRoot, "Profile");
-    private string DownloadsPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+    private string DownloadsPath => _downloadsPath;
     private string DownloadsHistoryPath => Path.Combine(_dataRoot, "downloads.json");
     private string SessionPath => Path.Combine(_dataRoot, "session.json");
 
@@ -101,6 +128,7 @@ public partial class MainWindow : Window
         _adultSiteFilter = new AdultSiteFilter(_dataRoot);
         var privateDataRoot = _privateProfilePath ?? _dataRoot;
         _historyStore = new BrowserHistoryStore(Path.Combine(privateDataRoot, "history.db"));
+        _bookmarkStore = new BookmarkStore(Path.Combine(privateDataRoot, "bookmarks.json"));
         _passwordVault = new PasswordVault(Path.Combine(privateDataRoot, "passwords.json"));
         _extensions = new ExtensionManager(
             Path.Combine(AppContext.BaseDirectory, "extensions"), Path.Combine(privateDataRoot, "Extensions"),
@@ -115,6 +143,8 @@ public partial class MainWindow : Window
         {
             _memoryTimer.Stop();
             _updateCheckTimer.Stop();
+            _zoomToastTimer.Stop();
+            ZoomToastPopup.IsOpen = false;
             _torService.Dispose();
             if (_isPrivateBrowsing)
                 await CleanupPrivateProfileAsync();
@@ -133,6 +163,9 @@ public partial class MainWindow : Window
         AddressBox.KeyDown += OnAddressKeyDown;
         AddressBox.TextChanged += AddressBox_TextChanged;
         ShieldButton.Click += (_, _) => ToggleTrackingProtection();
+        SyncButton.Click += async (_, _) => await SyncDevicesAsync();
+        CredentialAutofillButton.Click += async (_, _) => await FillSavedCredentialAsync();
+        BookmarkCurrentButton.Click += (_, _) => ToggleCurrentBookmark();
         DownloadsButton.Click += async (_, _) => await OpenDownloadsAsync();
         StoreButton.Click += async (_, _) => await OpenStoreAsync();
         UpdateButton.Click += async (_, _) => await InstallUpdateAsync();
@@ -144,6 +177,14 @@ public partial class MainWindow : Window
         UpdateWindowControls();
         InitializeMenu();
         InitializeAi();
+        _zoomToastTimer.Tick += (_, _) =>
+        {
+            _zoomToastTimer.Stop();
+            ZoomToastPopup.IsOpen = false;
+        };
+        ApplyUiScale();
+        RefreshBookmarksBar();
+        UpdateCurrentBookmarkButton();
         // Begin WebView2/Chromium startup while the WPF window and controls are still being built.
         // OnLoaded can then use the ready environment instead of starting the browser cold.
         _environmentTask = StartBrowserEnvironmentAsync();
@@ -337,6 +378,8 @@ public partial class MainWindow : Window
         UpdateSelectedTabHeaders();
         tab.Header.BringIntoView();
         AddressBox.Text = tab.AddressOverride ?? InternalPages.GetAddress(tab.Url);
+        CredentialAutofillButton.Visibility = Visibility.Collapsed;
+        UpdateCurrentBookmarkButton();
         UpdateWindowTitle();
 
         if (tab.View is null)
@@ -345,7 +388,7 @@ public partial class MainWindow : Window
             {
                 // Keep the native child hidden until its first document is ready. This prevents
                 // the white/empty WebView2 surface from flashing over the browser background.
-                Visibility = Visibility.Hidden
+                Visibility = Visibility.Collapsed
             };
             var pageColor = (FindResource("PageBackground") as SolidColorBrush)?.Color ?? Colors.Black;
             if (pageColor.A != byte.MaxValue)
@@ -409,6 +452,8 @@ public partial class MainWindow : Window
         // The user may have signed in to an AI service in another tab.
         if (InternalPages.IsSettings(tab.Url))
             await RefreshAiAccountsAsync(tab.View.CoreWebView2);
+        if (!_isPrivateBrowsing)
+            _ = tab.View.CoreWebView2.ExecuteScriptAsync("window.__3radScanPasswordForm?.();");
     }
 
     private void InitializeNativeProfilePrivacy(CoreWebView2 core)
@@ -481,6 +526,39 @@ public partial class MainWindow : Window
                 (() => {
                   if (window.top !== window || window.__3radPasswordCaptureInstalled) return;
                   window.__3radPasswordCaptureInstalled = true;
+                  const visiblePassword = () => [...document.querySelectorAll('input[type="password"]:not([disabled])')]
+                    .some(field => field.getClientRects().length && getComputedStyle(field).visibility !== 'hidden');
+                  let lastPasswordState = null;
+                  let scanScheduled = false;
+                  const scanPasswordForm = () => {
+                    if (scanScheduled) return;
+                    scanScheduled = true;
+                    requestAnimationFrame(() => {
+                      scanScheduled = false;
+                      const hasPassword = visiblePassword();
+                      if (hasPassword === lastPasswordState) return;
+                      lastPasswordState = hasPassword;
+                      window.chrome?.webview?.postMessage({
+                        type: 'credentialFormDetected', hasPassword
+                      });
+                    });
+                  };
+                  window.__3radScanPasswordForm = scanPasswordForm;
+                  const installObserver = () => {
+                    if (document.documentElement && !window.__3radPasswordObserver) {
+                      window.__3radPasswordObserver = new MutationObserver(scanPasswordForm);
+                      window.__3radPasswordObserver.observe(document.documentElement, {
+                        childList: true, subtree: true, attributes: true,
+                        attributeFilter: ['type', 'disabled', 'class', 'style']
+                      });
+                    }
+                    scanPasswordForm();
+                  };
+                  if (document.readyState === 'loading')
+                    document.addEventListener('DOMContentLoaded', installObserver, { once: true });
+                  else installObserver();
+                  document.addEventListener('focusin', scanPasswordForm, true);
+                  document.addEventListener('input', scanPasswordForm, true);
                   document.addEventListener('submit', event => {
                     const form = event.target;
                     if (!(form instanceof HTMLFormElement)) return;
@@ -595,6 +673,8 @@ public partial class MainWindow : Window
                 await HandleHistoryMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsStore(args.Source))
                 await HandleStoreMessageAsync(core, args.WebMessageAsJson);
+            else if (InternalPages.IsBookmarks(args.Source))
+                await HandleBookmarksMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsStart(args.Source))
                 await HandleImageGenerationMessageAsync(core, args.WebMessageAsJson);
             else if (!_isPrivateBrowsing && BrowserHistoryStore.IsWebUrl(args.Source))
@@ -621,8 +701,13 @@ public partial class MainWindow : Window
             // switched off. WebView2 has no such page.
             if (tab.Url.StartsWith("chrome-search://", StringComparison.Ordinal))
                 core.Navigate(InternalPages.StartUrl);
-            if (_activeTab == tab && !AddressBox.IsKeyboardFocused)
-                AddressBox.Text = tab.AddressOverride ?? InternalPages.GetAddress(tab.Url);
+            if (_activeTab == tab)
+            {
+                CredentialAutofillButton.Visibility = Visibility.Collapsed;
+                UpdateCurrentBookmarkButton();
+                if (!AddressBox.IsKeyboardFocused)
+                    AddressBox.Text = tab.AddressOverride ?? InternalPages.GetAddress(tab.Url);
+            }
         };
         core.HistoryChanged += (_, _) =>
         {
@@ -630,6 +715,24 @@ public partial class MainWindow : Window
                 UpdateNavigationButtons();
         };
         core.DocumentTitleChanged += (_, _) => UpdateTitle(tab, core);
+        core.ContextMenuRequested += (_, args) =>
+        {
+            if (args.ContextMenuTarget.Kind != CoreWebView2ContextMenuTargetKind.Image ||
+                !args.ContextMenuTarget.HasSourceUri ||
+                !Uri.TryCreate(args.ContextMenuTarget.SourceUri, UriKind.Absolute, out var imageUri) ||
+                (imageUri.Scheme != Uri.UriSchemeHttps && imageUri.Scheme != Uri.UriSchemeHttp))
+                return;
+
+            var imageUrl = args.ContextMenuTarget.SourceUri;
+            var searchItem = core.Environment.CreateContextMenuItem(
+                "Поиск по картинке", null, CoreWebView2ContextMenuItemKind.Command);
+            searchItem.CustomItemSelected += (_, _) => Dispatcher.BeginInvoke(() =>
+            {
+                var target = "https://lens.google.com/upload?url=" + Uri.EscapeDataString(imageUrl);
+                _ = CreateTabAsync(target);
+            });
+            args.MenuItems.Insert(0, searchItem);
+        };
         core.DOMContentLoaded += (_, _) => RevealTabAfterFirstDocument(tab);
         core.NavigationCompleted += (_, _) =>
         {
@@ -1175,29 +1278,10 @@ public partial class MainWindow : Window
     private async Task OpenDownloadsAsync()
     {
         Directory.CreateDirectory(DownloadsPath);
-        var existing = _tabs.FirstOrDefault(tab => InternalPages.IsDownloads(tab.Url));
-        if (existing is not null)
-        {
-            await ActivateTabAsync(existing);
-            return;
-        }
-
-        // Downloads is a dedicated browser tab. Never replace the current page (including
-        // internal start/settings pages) when the toolbar button is used.
-        await CreateTabAsync(InternalPages.DownloadsUrl);
+        await OpenInternalPageAsync(InternalPages.DownloadsUrl);
     }
 
-    private async Task OpenHistoryAsync()
-    {
-        var existing = _tabs.FirstOrDefault(tab => InternalPages.IsHistory(tab.Url));
-        if (existing is not null)
-        {
-            await ActivateTabAsync(existing);
-            return;
-        }
-
-        await CreateTabAsync(InternalPages.HistoryUrl);
-    }
+    private Task OpenHistoryAsync() => OpenInternalPageAsync(InternalPages.HistoryUrl);
 
     private void TrackDownload(CoreWebView2DownloadStartingEventArgs args)
     {
@@ -1288,6 +1372,7 @@ public partial class MainWindow : Window
     private string BuildDownloadsState() => JsonSerializer.Serialize(new
     {
         type = "state",
+        downloadsPath = DownloadsPath,
         items = _downloadItems.Select((item, index) => new
         {
             index,
@@ -1637,7 +1722,9 @@ public partial class MainWindow : Window
                     new SyncHistoryEntry(item.Url, item.Title, item.LastVisitedUtc, item.VisitCount)).ToList(),
                 Credentials = _passwordVault.GetAll().Select(item =>
                     new SyncCredential(item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)).ToList(),
-                Cookies = cookieTracker.Stamp(localCookies).ToList()
+                Cookies = cookieTracker.Stamp(localCookies).ToList(),
+                Bookmarks = _bookmarkStore.ExportForSync().Select(item =>
+                    new SyncBookmark(item.Id, item.Title, item.Url, item.ModifiedUtc, item.IsDeleted)).ToList()
             };
 
             var coordinator = new SyncCoordinator(_dataRoot);
@@ -1647,6 +1734,10 @@ public partial class MainWindow : Window
             _passwordVault.Import(merged.Credentials.Select(item =>
                 new SavedCredential(item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)));
             cookieTracker.RememberMerged(merged.Cookies);
+            _bookmarkStore.Import(merged.Bookmarks.Select(item =>
+                new BrowserBookmark(item.Id, item.Title, item.Url, item.UpdatedUtc, item.UpdatedUtc, item.IsDeleted)));
+            RefreshBookmarksBar();
+            SendBookmarksState();
 
             var importedCookies = 0;
             foreach (var item in merged.Cookies)
@@ -1692,13 +1783,24 @@ public partial class MainWindow : Window
     {
         using var message = JsonDocument.Parse(json);
         var root = message.RootElement;
-        if (!root.TryGetProperty("type", out var type) || type.GetString() != "offerSaveCredential")
+        if (!root.TryGetProperty("type", out var type) || type.GetString() is not { } messageType)
             return;
 
         if (!Uri.TryCreate(source, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) ||
             !Uri.TryCreate(core.Source, UriKind.Absolute, out var currentUri) ||
             !string.Equals(currentUri.Host, uri.Host, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (messageType == "credentialFormDetected")
+        {
+            var hasPassword = root.TryGetProperty("hasPassword", out var formElement) && formElement.ValueKind == JsonValueKind.True;
+            if (!_isPrivateBrowsing && _passwordVault.HasStoredData && _activeTab?.View?.CoreWebView2 == core)
+                CredentialAutofillButton.Visibility = hasPassword ? Visibility.Visible : Visibility.Collapsed;
+            return;
+        }
+
+        if (messageType != "offerSaveCredential")
             return;
 
         var username = root.TryGetProperty("username", out var userElement)
@@ -1842,15 +1944,17 @@ public partial class MainWindow : Window
 
     private async Task OpenInternalPageAsync(string page, string section = "")
     {
-        var tab = _tabs.FirstOrDefault(IsOpenIn) ?? (InternalPages.IsInternal(_activeTab?.Url) ? _activeTab : null);
-        if (tab?.View?.CoreWebView2 is not { } core)
+        var tab = _tabs.FirstOrDefault(IsOpenIn) ??
+                  (InternalPages.IsInternal(_activeTab?.Url) ? _activeTab : null) ??
+                  _tabs.FirstOrDefault(item => InternalPages.IsInternal(item.Url));
+        if (tab is null)
         {
             await CreateTabAsync(page + section);
             return;
         }
 
         await ActivateTabAsync(tab);
-        if (section.Length > 0 || !IsOpenIn(tab))
+        if (tab.View?.CoreWebView2 is { } core && (section.Length > 0 || !IsOpenIn(tab)))
             core.Navigate(page + section);
 
         bool IsOpenIn(BrowserTab item) => item.Url.StartsWith(page, StringComparison.Ordinal);
@@ -1909,6 +2013,16 @@ public partial class MainWindow : Window
                 break;
             case "openDownloads":
                 await OpenDownloadsAsync();
+                break;
+            case "openBookmarks":
+                await OpenBookmarksAsync();
+                break;
+            case "syncDevices":
+                await Dispatcher.Yield();
+                await SyncDevicesAsync();
+                break;
+            case "openPrivateWindow":
+                OpenPrivateWindow();
                 break;
             case "openHistory":
                 await OpenHistoryAsync();
@@ -2146,6 +2260,12 @@ public partial class MainWindow : Window
             case "animationsEnabled":
                 _settings.AnimationsEnabled = value.GetBoolean();
                 break;
+            case "uiScale":
+                _settings.UiScale = Math.Clamp(value.GetDouble(), 0.85, 1.25);
+                break;
+            case "showBookmarksBar":
+                _settings.ShowBookmarksBar = value.GetBoolean();
+                break;
             case "aiEnabled":
                 _settings.AiEnabled = value.GetBoolean();
                 break;
@@ -2226,6 +2346,9 @@ public partial class MainWindow : Window
         ThemeService.Apply(Theme);
         WindowFrame.Apply(this, Theme.IsDark);
         Motion.Enabled = _settings.AnimationsEnabled;
+        ApplyUiScale();
+        RefreshBookmarksBar();
+        UpdateCurrentBookmarkButton();
         UpdateProtectionButton();
         UpdateAi();
 
@@ -2342,6 +2465,8 @@ public partial class MainWindow : Window
             searchEngine = _settings.SearchEngine,
             themeId = Theme.Id,
             animationsEnabled = _settings.AnimationsEnabled,
+            uiScale = _settings.UiScale,
+            showBookmarksBar = _settings.ShowBookmarksBar,
             aiEnabled = _settings.AiEnabled,
             trackingProtectionEnabled = _settings.TrackingProtectionEnabled,
             trackingProtectionLevel = TrackingLevel switch
@@ -2922,9 +3047,10 @@ public partial class MainWindow : Window
         AddItem(MenuNewTab, () => _ = CreateTabAsync(InternalPages.StartUrl));
         AddItem(MenuDownloads, () => _ = OpenDownloadsAsync());
         AddItem(MenuHistory, () => _ = OpenHistoryAsync());
-        AddItem(MenuPasswords, () => _ = FillSavedCredentialAsync());
         AddItem(MenuManagePasswords, () => _ = OpenPasswordManagerAsync());
+        AddItem(MenuBookmarks, () => _ = OpenBookmarksAsync());
         AddItem(MenuSync, () => _ = SyncDevicesAsync());
+        AddItem(MenuPrivateWindow, OpenPrivateWindow);
         AddItem(MenuAi, () => _ = _settings.AiEnabled ? OpenAiAsync(_settings.LastAiService) : OpenSettingsAsync("#ai"));
         AddItem(MenuExtensions, () => _ = OpenExtensionsAsync());
         AddItem(MenuThemes, () => _ = OpenSettingsAsync("#look"));
@@ -3041,6 +3167,25 @@ public partial class MainWindow : Window
             case (ModifierKeys.Control, Key.T):
                 e.Handled = true;
                 await CreateTabAsync(InternalPages.StartUrl);
+                break;
+            case (ModifierKeys.Control | ModifierKeys.Shift, Key.N):
+                e.Handled = true;
+                OpenPrivateWindow();
+                break;
+            case (ModifierKeys.Control, Key.OemPlus):
+            case (ModifierKeys.Control, Key.Add):
+                e.Handled = true;
+                ChangePageZoom(1);
+                break;
+            case (ModifierKeys.Control, Key.OemMinus):
+            case (ModifierKeys.Control, Key.Subtract):
+                e.Handled = true;
+                ChangePageZoom(-1);
+                break;
+            case (ModifierKeys.Control, Key.D0):
+            case (ModifierKeys.Control, Key.NumPad0):
+                e.Handled = true;
+                ChangePageZoom(0);
                 break;
             case (ModifierKeys.Control, Key.J):
                 e.Handled = true;

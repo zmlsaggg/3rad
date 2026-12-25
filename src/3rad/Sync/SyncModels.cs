@@ -1,6 +1,7 @@
 namespace ThreeRad.Sync;
 
 internal sealed record SyncHistoryEntry(string Url, string Title, DateTime LastVisitedUtc, int VisitCount);
+internal sealed record SyncBookmark(string Id, string Title, string Url, DateTime UpdatedUtc, bool IsDeleted = false);
 internal sealed record SyncCredential(string Host, string Username, string Password, string DisplayName, DateTime UpdatedUtc);
 
 internal sealed record SyncCookie(
@@ -24,6 +25,7 @@ internal sealed class SyncPayload
     public List<SyncHistoryEntry> History { get; set; } = [];
     public List<SyncCredential> Credentials { get; set; } = [];
     public List<SyncCookie> Cookies { get; set; } = [];
+    public List<SyncBookmark> Bookmarks { get; set; } = [];
 }
 
 internal static class SyncMerge
@@ -50,6 +52,14 @@ internal static class SyncMerge
             .ThenBy(item => item.Username, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        var bookmarks = sources.SelectMany(item => item.Bookmarks ?? [])
+            .Where(item => item is not null && !string.IsNullOrWhiteSpace(item.Id) &&
+                           !string.IsNullOrWhiteSpace(item.Title) && IsWebUrl(item.Url))
+            .GroupBy(item => item.Url, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.OrderByDescending(item => item.UpdatedUtc).First())
+            .OrderBy(item => item.Title, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
         var cookies = sources.SelectMany(item => item.Cookies ?? [])
             .Where(item => item is not null && !string.IsNullOrWhiteSpace(item.Name) &&
                            !string.IsNullOrWhiteSpace(item.Domain) && !string.IsNullOrWhiteSpace(item.Path))
@@ -64,7 +74,8 @@ internal static class SyncMerge
             UpdatedUtc = sources.Select(item => item.UpdatedUtc).DefaultIfEmpty(DateTime.UtcNow).Max(),
             History = history,
             Credentials = credentials,
-            Cookies = cookies
+            Cookies = cookies,
+            Bookmarks = bookmarks
         };
     }
 

@@ -14,11 +14,13 @@ public sealed class MainPage : ContentPage
     private readonly HorizontalStackLayout _tabsStrip;
     private readonly Grid _browserHost;
     private readonly Label _status;
+    private readonly List<View> _scalableChrome = [];
     private readonly Button _backButton;
     private readonly Button _forwardButton;
     private readonly List<MobileBrowserTab> _tabs = [];
     private readonly MobileHistoryStore _historyStore = new();
     private readonly MobilePasswordVault _passwordVault = new();
+    private readonly MobileBookmarkStore _bookmarkStore = new();
     private MobileBrowserSettings _settings = MobileBrowserSettings.Load();
     private MobileBrowserTab? _activeTab;
     private bool _restoring;
@@ -46,6 +48,10 @@ public sealed class MainPage : ContentPage
         var newTab = CreateToolbarButton("+", "Новая вкладка");
         var history = CreateToolbarButton("◷", "История");
         var settings = CreateToolbarButton("⚙", "Настройки");
+        var sync = CreateToolbarButton("☁", "Синхронизация");
+#if !ANDROID
+        sync.IsVisible = false;
+#endif
         var store = CreateToolbarButton("▦", "Магазин приложений и игр");
 
         // Mirror the desktop browser hierarchy while adapting its controls to touch:
@@ -74,6 +80,7 @@ public sealed class MainPage : ContentPage
         addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        addressRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _address.BackgroundColor = Color.FromArgb("#252832");
         _address.HeightRequest = 44;
         _address.Margin = 0;
@@ -82,7 +89,8 @@ public sealed class MainPage : ContentPage
         addressRow.Add(newTab, 1, 0);
         addressRow.Add(history, 2, 0);
         addressRow.Add(settings, 3, 0);
-        addressRow.Add(store, 4, 0);
+        addressRow.Add(sync, 4, 0);
+        addressRow.Add(store, 5, 0);
 
         _tabsStrip = new HorizontalStackLayout { Spacing = 6, Padding = new Thickness(8, 5) };
         var tabsScroller = new ScrollView
@@ -114,6 +122,8 @@ public sealed class MainPage : ContentPage
         root.Add(tabsScroller, 0, 2);
         root.Add(_browserHost, 0, 3);
         root.Add(_status, 0, 4);
+        _scalableChrome.AddRange([navigationRow, addressRow, tabsScroller, _status]);
+        ApplyUiScale();
         Content = root;
 
         _backButton.Clicked += (_, _) =>
@@ -136,6 +146,12 @@ public sealed class MainPage : ContentPage
         };
         history.Clicked += async (_, _) => await OpenHistoryAsync();
         settings.Clicked += async (_, _) => await OpenSettingsAsync();
+        sync.Clicked += async (_, _) =>
+        {
+            var masterPassword = await MobileSyncPasswordPage.ShowAsync(this);
+            if (!string.IsNullOrEmpty(masterPassword))
+                await SyncDevicesAsync(masterPassword);
+        };
         store.Clicked += async (_, _) => await OpenStoreAsync();
 
         Appearing += async (_, _) =>
@@ -471,7 +487,9 @@ public sealed class MainPage : ContentPage
                     item.Url, item.Title, item.VisitedAt.UtcDateTime, 1)).ToList(),
                 Credentials = passwords.Select(item => new SyncCredential(
                     item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)).ToList(),
-                Cookies = localCookies.ToList()
+                Cookies = localCookies.ToList(),
+                Bookmarks = _bookmarkStore.ExportForSync().Select(item =>
+                    new SyncBookmark(item.Id, item.Title, item.Url, item.UpdatedUtc, item.IsDeleted)).ToList()
             };
 
             var coordinator = new MobileSyncCoordinator(
@@ -484,6 +502,8 @@ public sealed class MainPage : ContentPage
                 new MobilePasswordEntry(item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)));
             cookieTracker.RememberMerged(merged.Cookies);
             MobileCookieSync.Import(merged.Cookies);
+            _bookmarkStore.Import(merged.Bookmarks.Select(item =>
+                new MobileBookmarkEntry(item.Id, item.Title, item.Url, item.UpdatedUtc, item.IsDeleted)));
 
             await DisplayAlertAsync(
                 "Синхронизация завершена",
@@ -616,8 +636,48 @@ public sealed class MainPage : ContentPage
     {
         var page = new MobileSettingsPage(_settings, _historyStore, _passwordVault);
         page.SettingsChanged += (_, _) => ApplySettingsToTabs();
+        page.BookmarksRequested += async () =>
+        {
+            await Navigation.PopModalAsync();
+            await OpenBookmarksAsync();
+        };
         page.FillPasswordRequested += async (_, _) => await FillSavedCredentialAsync();
         page.SyncRequested += async password => await SyncDevicesAsync(password);
+        await Navigation.PushModalAsync(new NavigationPage(page));
+    }
+
+    private async Task OpenBookmarksAsync()
+    {
+        var page = new MobileBookmarksPage(
+            () => _bookmarkStore.GetAll(),
+            () =>
+            {
+                var url = _activeTab?.Url ?? string.Empty;
+                if (Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+                    (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                    _bookmarkStore.AddOrUpdate(_activeTab?.Title ?? uri.Host, url);
+                return Task.CompletedTask;
+            },
+            async item =>
+            {
+                await Navigation.PopModalAsync();
+                if (_activeTab is null)
+                    await CreateTabAsync(item.Url);
+                else
+                {
+                    _activeTab.Url = item.Url;
+                    if (_activeTab.Browser is null)
+                        EnsureBrowser(_activeTab);
+                    else
+                        _activeTab.Browser.Source = item.Url;
+                    SaveSession();
+                }
+            },
+            item =>
+            {
+                _bookmarkStore.Delete(item.Id);
+                return Task.CompletedTask;
+            });
         await Navigation.PushModalAsync(new NavigationPage(page));
     }
 
@@ -642,6 +702,7 @@ public sealed class MainPage : ContentPage
     private void ApplySettingsToTabs()
     {
         _settings = MobileBrowserSettings.Load();
+        ApplyUiScale();
         foreach (var tab in _tabs)
         {
             if (tab.Browser is null || (_settings.MemorySaverEnabled && tab != _activeTab))
@@ -653,6 +714,13 @@ public sealed class MainPage : ContentPage
             TrimInactiveBrowsers(active);
         _status.Text = $"Защита: {_settings.TrackingProtectionLevel}" +
                        (_settings.NoScriptEnabled ? " · NoScript" : "");
+    }
+
+    private void ApplyUiScale()
+    {
+        var scale = Math.Clamp(_settings.UiScale, 0.85, 1.25);
+        foreach (var view in _scalableChrome)
+            view.Scale = scale;
     }
 
     private void SaveSession()

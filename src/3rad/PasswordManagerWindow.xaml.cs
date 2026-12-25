@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using ThreeRad.Services;
 
 namespace ThreeRad;
@@ -64,7 +65,7 @@ public partial class PasswordManagerWindow : Window
         UsernameBox.Clear();
         PasswordBox.Clear();
         PasswordTextBox.Clear();
-        StatusText.Text = "Новая запись";
+        StatusText.Text = "Новая запись — укажите сайт и учётные данные.";
         DeleteButton.IsEnabled = false;
         HostBox.Focus();
     }
@@ -85,7 +86,7 @@ public partial class PasswordManagerWindow : Window
                 CredentialsList.SelectedItem = CredentialsList.Items.Cast<SavedCredential>()
                     .FirstOrDefault(item => item.Host.Equals(savedHost.Host, StringComparison.OrdinalIgnoreCase) &&
                                             item.Username.Equals(savedHost.Username, StringComparison.OrdinalIgnoreCase));
-            StatusText.Text = "Запись сохранена.";
+            StatusText.Text = "Изменения сохранены.";
         }
         catch (Exception ex)
         {
@@ -97,8 +98,9 @@ public partial class PasswordManagerWindow : Window
     {
         if (_selected is null)
             return;
-        if (MessageBox.Show(this, $"Удалить пароль для {_selected.Host} ({_selected.Username})?",
-                "Удаление пароля", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        if (!DialogWindow.Show(this, "Удалить пароль?",
+                $"Удалить сохранённые данные для {_selected.Host} ({_selected.Username})?",
+                accept: "Удалить", cancel: "Оставить"))
             return;
 
         _vault.Delete(_selected.Host, _selected.Username);
@@ -146,5 +148,15 @@ public partial class PasswordManagerWindow : Window
         }
     }
 
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState == MouseButtonState.Pressed)
+        {
+            try { DragMove(); }
+            catch (InvalidOperationException) { }
+        }
+    }
+
+    private void CloseWindow_Click(object sender, RoutedEventArgs e) => Close();
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 }

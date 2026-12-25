@@ -12,6 +12,7 @@ internal sealed class MobileSettingsPage : ContentPage
     private readonly Picker _searchEngine = new();
     private readonly Picker _trackingLevel = new();
     private readonly Picker _scriptMode = new();
+    private readonly Picker _uiScale = new();
     private readonly Editor _trustedSites = new();
     private readonly Switch _noScript = new();
     private readonly Switch _httpsOnly = new();
@@ -23,6 +24,7 @@ internal sealed class MobileSettingsPage : ContentPage
     public event EventHandler? SettingsChanged;
     public event EventHandler? HistoryCleared;
     public event EventHandler? FillPasswordRequested;
+    public event Func<Task>? BookmarksRequested;
     public event Func<string, Task>? SyncRequested;
 
     public MobileSettingsPage(MobileBrowserSettings settings, MobileHistoryStore history, MobilePasswordVault passwordVault)
@@ -41,6 +43,12 @@ internal sealed class MobileSettingsPage : ContentPage
         _trackingLevel.SelectedIndex = settings.TrackingProtectionLevel switch
         {
             "off" => 0, "basic" => 1, "strict" => 3, _ => 2
+        };
+
+        _uiScale.ItemsSource = new[] { "85%", "90%", "100%", "110%", "120%", "125%" };
+        _uiScale.SelectedIndex = settings.UiScale switch
+        {
+            <= 0.87 => 0, <= 0.95 => 1, <= 1.04 => 2, <= 1.15 => 3, <= 1.22 => 4, _ => 5
         };
 
         _scriptMode.ItemsSource = new[] { "Сбалансированный", "Строгий" };
@@ -85,6 +93,7 @@ internal sealed class MobileSettingsPage : ContentPage
                     TextColor = Color.FromArgb("#9ca0ad"),
                     FontSize = 12
                 },
+#if ANDROID
                 Section("Синхронизация"),
                 MakeButton("Синхронизация устройств", RequestSyncAsync),
                 new Label
@@ -93,9 +102,12 @@ internal sealed class MobileSettingsPage : ContentPage
                     TextColor = Color.FromArgb("#9ca0ad"),
                     FontSize = 12
                 },
+#endif
                 Section("Производительность"),
                 Toggle("Экономия памяти · закрывать фоновые WebView", _memorySaver),
                 Section("Удобство"),
+                Field("Размер интерфейса", _uiScale),
+                MakeButton("Закладки", RequestBookmarksAsync),
                 Toggle("Восстанавливать вкладки при запуске", _restoreTabs),
                 Section("Уведомления"),
                 Toggle("Разрешить системные уведомления", _notifications),
@@ -155,6 +167,12 @@ internal sealed class MobileSettingsPage : ContentPage
             _settings.TrustedScriptSites = ParseTrustedSites(e.NewTextValue);
             _settings.Save();
         };
+    }
+
+    private async Task RequestBookmarksAsync()
+    {
+        if (BookmarksRequested is { } handler)
+            await handler();
     }
 
     private async Task RequestSyncAsync()
