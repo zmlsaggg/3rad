@@ -102,6 +102,9 @@ internal static class MobilePrivacyPlatform
                 native.Settings.AllowFileAccessFromFileURLs = false;
                 native.Settings.AllowUniversalAccessFromFileURLs = false;
                 native.Settings.JavaScriptCanOpenWindowsAutomatically = false;
+                native.Settings.SetSupportMultipleWindows(false);
+                native.Settings.SetGeolocationEnabled(true);
+                native.Settings.MediaPlaybackRequiresUserGesture = true;
                 native.Settings.DomStorageEnabled = true;
                 if (OperatingSystem.IsAndroidVersionAtLeast(26))
                     native.Settings.SafeBrowsingEnabled = true;
@@ -110,6 +113,7 @@ internal static class MobilePrivacyPlatform
                 CookieManager.Instance?.SetAcceptThirdPartyCookies(native, !initialSettings.BlockThirdPartyCookies);
 
                 native.SetWebViewClient(new MobilePrivacyWebViewClient(nativeHandler));
+                native.SetWebChromeClient(new MobilePrivacyWebChromeClient(nativeHandler));
                 MobileDownloadService.Attach(native);
                 Apply(mauiView, mauiView.Source is UrlWebViewSource urlSource ? urlSource.Url : null);
             }
