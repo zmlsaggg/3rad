@@ -9,6 +9,8 @@ internal static class MobileCookieSync
     public static IReadOnlyList<SyncCookie> Export(IEnumerable<string> urls)
     {
         var manager = CookieManager.Instance;
+        if (manager is null)
+            return [];
         var result = new List<SyncCookie>();
         var now = DateTime.UtcNow;
         foreach (var url in urls.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -53,6 +55,8 @@ internal static class MobileCookieSync
     public static void Import(IEnumerable<SyncCookie> cookies)
     {
         var manager = CookieManager.Instance;
+        if (manager is null)
+            return;
         foreach (var cookie in cookies)
         {
             var sourceUrl = !string.IsNullOrWhiteSpace(cookie.SourceUrl)
