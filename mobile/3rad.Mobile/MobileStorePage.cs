@@ -12,10 +12,11 @@ internal sealed class MobileStorePage : ContentPage
     private readonly List<Provider> _providers =
     [
         new("official", "Google Play", "Официальный магазин Android-приложений.", "Официальный каталог Google.", "https://play.google.com/store/apps"),
-        new("open", "F-Droid", "Каталог приложений с открытым исходным кодом.", "Сборки проходят проверку сопровождающими F-Droid; приложение должно соответствовать правилам каталога.", "https://f-droid.org/packages/"),
-        new("alternative", "Uptodown", "Независимый каталог Android-приложений.", "Проверяйте издателя, подпись и разрешения.", "https://en.uptodown.com/android"),
-        new("alternative", "Aptoide", "Альтернативный Android-магазин приложений.", "Проверяйте репутацию магазина и цифровую подпись APK.", "https://en.aptoide.com/"),
-        new("alternative", "APKPure", "Каталог Android APK и обновлений приложений.", "Сторонний источник. Сверяйте подпись и хэш с публикацией разработчика.", "https://apkpure.com/"),
+        new("open", "Uptodown", "Бесплатная самостоятельная публикация Android-приложений.", "Developer Console принимает APK от независимых авторов; публикация бесплатная.", "https://www.uptodown.dev/"),
+        new("official", "Samsung Galaxy Store", "Официальный магазин приложений Samsung Galaxy.", "Подача бесплатна, нужна регистрация в Seller Portal и коммерческий статус продавца.", "https://seller.samsungapps.com/"),
+        new("official", "Huawei AppGallery", "Официальный магазин приложений Huawei.", "Учётная запись разработчика бесплатна; требуется проверка личности и ревью приложения.", "https://developer.huawei.com/consumer/en/appgallery/"),
+        new("alternative", "APKPure", "Сторонний каталог Android APK и обновлений приложений.", "Условия загрузки зависят от аккаунта и проверки каталога; сверяйте подпись и SHA-256.", "https://apkpure.com/"),
+        new("alternative", "itch.io", "Бесплатная страница проекта с APK-файлом для Android.", "Самостоятельно загружаете файл и оформляете страницу; это не автоматический Android-магазин.", "https://itch.io/"),
         new("publisher", "GitHub Releases", "Оригинальные APK и контрольные суммы от автора проекта.", "Для 3rad используйте официальный репозиторий и SHA-256 релиза.", "https://github.com/zmlsaggg/3rad/releases")
     ];
     private string _category = "all";
