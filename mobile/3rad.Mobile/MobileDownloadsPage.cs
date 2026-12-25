@@ -30,7 +30,8 @@ internal sealed class MobileDownloadsPage : ContentPage
             Children =
             {
                 new Label { Text = "Загрузки", FontSize = 25, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
-                new Label { Text = "Файлы из 3rad сохраняются в системную папку Downloads.", FontSize = 12, TextColor = Color.FromArgb("#9ca4b4") }
+                new Label { Text = $"Файлы из 3rad сохраняются в Downloads/{MobileBrowserSettings.Load().DownloadsSubfolder}. Доступны поиск, отмена, повтор, переименование и удаление.", FontSize = 12, TextColor = Color.FromArgb("#9ca4b4") },
+                new Label { Text = "Пауза/возобновление не поддерживаются системным Android DownloadManager; для этого нужен отдельный движок загрузок.", FontSize = 10.5, TextColor = Color.FromArgb("#929baa") }
             }
         };
         var actions = new Grid
@@ -96,7 +97,7 @@ internal sealed class MobileDownloadsPage : ContentPage
                     {
                         new Label { Text = "↓", FontSize = 28, TextColor = Color.FromArgb("#b9a7ff") },
                         new Label { Text = "Пока нет загрузок", FontSize = 16, FontAttributes = FontAttributes.Bold, TextColor = Colors.White },
-                        new Label { Text = "Когда сайт предложит скачать файл, Android Download Manager начнёт загрузку и покажет уведомление.", FontSize = 12, TextColor = Color.FromArgb("#9ca4b4") }
+                        new Label { Text = "Когда сайт предложит скачать файл, Android Download Manager начнёт загрузку и покажет уведомление. В этом списке отображаются задания, созданные 3rad.", FontSize = 12, TextColor = Color.FromArgb("#9ca4b4") }
                     }
                 }
             });
