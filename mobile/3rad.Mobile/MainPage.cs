@@ -982,6 +982,16 @@ public sealed class MainPage : ContentPage
             await Navigation.PopModalAsync();
             await OpenBookmarksAsync();
         };
+        page.DownloadsRequested += async () =>
+        {
+            await Navigation.PopModalAsync();
+            await OpenDownloadsAsync();
+        };
+        page.DataTransferRequested += async () =>
+        {
+            await Navigation.PopModalAsync();
+            await OpenDataTransferAsync();
+        };
         page.SyncRequested += async password => await SyncDevicesAsync(password);
         await Navigation.PushModalAsync(CreateStyledNavigationPage(page));
     }
