@@ -223,12 +223,15 @@ public sealed class MainPage : ContentPage
             return;
 
         _activeTab = tab;
+        EnsureBrowser(tab);
         foreach (var item in _tabs)
-            item.Browser.IsVisible = item == tab;
+            if (item.Browser is not null)
+                item.Browser.IsVisible = item == tab;
 
+        TrimInactiveBrowsers(tab);
         _address.Text = tab.Url;
-        _backButton.IsEnabled = tab.Browser.CanGoBack;
-        _forwardButton.IsEnabled = tab.Browser.CanGoForward;
+        _backButton.IsEnabled = tab.Browser?.CanGoBack == true;
+        _forwardButton.IsEnabled = tab.Browser?.CanGoForward == true;
         _status.Text = string.IsNullOrWhiteSpace(tab.Title) ? "3rad" : tab.Title;
         RefreshTabsStrip();
     }
@@ -285,7 +288,7 @@ public sealed class MainPage : ContentPage
             return;
 
         _tabs.RemoveAt(index);
-        _browserHost.Children.Remove(tab.Browser);
+        ReleaseBrowser(tab);
         if (_tabs.Count == 0)
         {
             await CreateTabAsync("https://zmlsaggg.github.io/3rad/");
@@ -306,7 +309,7 @@ public sealed class MainPage : ContentPage
 
         var destination = ResolveAddress(value);
         _address.Unfocus();
-        _activeTab.Browser.Source = destination;
+        EnsureBrowser(_activeTab).Source = destination;
     }
 
     private string ResolveAddress(string value)
@@ -367,8 +370,8 @@ public sealed class MainPage : ContentPage
         if (_activeTab == tab)
         {
             _address.Text = tab.Url;
-            _backButton.IsEnabled = tab.Browser.CanGoBack;
-            _forwardButton.IsEnabled = tab.Browser.CanGoForward;
+            _backButton.IsEnabled = tab.Browser?.CanGoBack == true;
+            _forwardButton.IsEnabled = tab.Browser?.CanGoForward == true;
             _status.Text = args.Result == WebNavigationResult.Success ? tab.Title : "Не удалось открыть страницу";
         }
         RefreshTabsStrip();
@@ -380,7 +383,7 @@ public sealed class MainPage : ContentPage
         {
             await Navigation.PopModalAsync();
             if (_activeTab is null) await CreateTabAsync(url);
-            else _activeTab.Browser.Source = url;
+            else EnsureBrowser(_activeTab).Source = url;
         });
         await Navigation.PushModalAsync(new NavigationPage(page));
     }
@@ -401,7 +404,7 @@ public sealed class MainPage : ContentPage
             if (_activeTab is null)
                 await CreateTabAsync(entry.Url);
             else
-                _activeTab.Browser.Source = entry.Url;
+                EnsureBrowser(_activeTab).Source = entry.Url;
         }, async () =>
         {
             await _historyStore.ClearAsync();
@@ -415,8 +418,9 @@ public sealed class MainPage : ContentPage
         _settings = MobileBrowserSettings.Load();
         foreach (var tab in _tabs)
         {
+            if (tab.Browser is null)
+                continue;
             MobilePrivacyPlatform.Apply(tab.Browser, tab.Url);
-            // Recreate each document so JavaScript and content-blocking changes apply to every tab.
             tab.Browser.Reload();
         }
         _status.Text = $"Защита: {_settings.TrackingProtectionLevel}" +
@@ -436,9 +440,57 @@ public sealed class MainPage : ContentPage
         catch { }
     }
 
-    private sealed class MobileBrowserTab(WebView browser, string url)
+    // A WebView owns a Chromium/WebKit renderer and can consume substantial native
+    // memory even when hidden. Tabs therefore keep metadata only until selected.
+    // Keep at most two live renderers (active + most recently used background tab).
+    private void EnsureBrowser(MobileBrowserTab tab)
     {
-        public WebView Browser { get; } = browser;
+        if (tab.Browser is not null)
+            return;
+
+        var browser = new WebView
+        {
+            HorizontalOptions = LayoutOptions.Fill,
+            VerticalOptions = LayoutOptions.Fill,
+            BackgroundColor = Color.FromArgb("#101116")
+        };
+        tab.Browser = browser;
+        browser.Navigating += (_, e) => OnNavigating(tab, e);
+        browser.Navigated += async (_, e) => await OnNavigatedAsync(tab, e);
+        browser.ProcessTerminated += (_, _) =>
+        {
+            if (_activeTab == tab)
+                _status.Text = "Процесс страницы завершился · обновите вкладку";
+        };
+        _browserHost.Add(browser);
+        browser.IsVisible = true;
+        MobilePrivacyPlatform.Apply(browser, tab.Url);
+        browser.Source = tab.Url;
+    }
+
+    private void TrimInactiveBrowsers(MobileBrowserTab active)
+    {
+        var retained = _tabs.Where(t => t.Browser is not null && t != active)
+            .TakeLast(1)
+            .ToHashSet();
+        foreach (var tab in _tabs)
+            if (tab != active && tab.Browser is not null && !retained.Contains(tab))
+                ReleaseBrowser(tab);
+    }
+
+    private void ReleaseBrowser(MobileBrowserTab tab)
+    {
+        var browser = tab.Browser;
+        if (browser is null)
+            return;
+        _browserHost.Children.Remove(browser);
+        browser.Handler?.DisconnectHandler();
+        tab.Browser = null;
+    }
+
+    private sealed class MobileBrowserTab(string url)
+    {
+        public WebView? Browser { get; set; }
         public string Url { get; set; } = url;
         public string Title { get; set; } = string.Empty;
     }
