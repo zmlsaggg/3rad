@@ -80,7 +80,7 @@ internal sealed class MobileDownloadsPage : ContentPage
                            item.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                            item.Url.Contains(query, StringComparison.OrdinalIgnoreCase))
             .ToArray();
-        if (downloads.Count == 0)
+        if (downloads.Length == 0)
         {
             _items.Children.Add(new Border
             {
