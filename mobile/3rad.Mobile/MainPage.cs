@@ -26,6 +26,8 @@ public sealed class MainPage : ContentPage
     private MobileBrowserSettings _settings = MobileBrowserSettings.Load();
     private MobileBrowserTab? _activeTab;
     private bool _restoring;
+    private bool _bookmarksReady;
+    private string? _bookmarkStoreError;
 
     public MainPage()
     {
@@ -220,7 +222,17 @@ public sealed class MainPage : ContentPage
         try
         {
             await MobilePrivacyPlatform.PrepareAsync();
-            await _bookmarkStore.InitializeAsync();
+            try
+            {
+                await _bookmarkStore.InitializeAsync();
+                _bookmarksReady = true;
+            }
+            catch (Exception bookmarkError)
+            {
+                // A damaged/locked bookmark store must never prevent the browser itself from opening.
+                _bookmarkStoreError = bookmarkError.Message;
+                _bookmarksReady = false;
+            }
             var urls = new List<string>();
             if (_settings.RestoreTabsOnStartup)
             {
@@ -534,8 +546,10 @@ public sealed class MainPage : ContentPage
                 Credentials = passwords.Select(item => new SyncCredential(
                     item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)).ToList(),
                 Cookies = localCookies.ToList(),
-                Bookmarks = _bookmarkStore.ExportForSync().Select(item =>
-                    new SyncBookmark(item.Id, item.Title, item.Url, item.UpdatedUtc, item.IsDeleted)).ToList()
+                Bookmarks = _bookmarksReady
+                    ? _bookmarkStore.ExportForSync().Select(item =>
+                        new SyncBookmark(item.Id, item.Title, item.Url, item.UpdatedUtc, item.IsDeleted)).ToList()
+                    : []
             };
 
             var coordinator = new MobileSyncCoordinator(
@@ -548,8 +562,9 @@ public sealed class MainPage : ContentPage
                 new MobilePasswordEntry(item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)));
             cookieTracker.RememberMerged(merged.Cookies);
             MobileCookieSync.Import(merged.Cookies);
-            _bookmarkStore.Import(merged.Bookmarks.Select(item =>
-                new MobileBookmarkEntry(item.Id, item.Title, item.Url, item.UpdatedUtc, item.IsDeleted)));
+            if (_bookmarksReady)
+                _bookmarkStore.Import(merged.Bookmarks.Select(item =>
+                    new MobileBookmarkEntry(item.Id, item.Title, item.Url, item.UpdatedUtc, item.IsDeleted)));
 
             await DisplayAlertAsync(
                 "Синхронизация завершена",
@@ -691,6 +706,11 @@ public sealed class MainPage : ContentPage
         }
 
         _bookmarkButton.IsVisible = true;
+        if (!_bookmarksReady)
+        {
+            _bookmarkButton.IsVisible = false;
+            return;
+        }
         var saved = _bookmarkStore.FindForUrl(tab.Url) is not null;
         _bookmarkButton.Text = saved ? "★" : "☆";
         _bookmarkButton.TextColor = saved ? Color.FromArgb("#d5c7ff") : Colors.White;
@@ -703,6 +723,11 @@ public sealed class MainPage : ContentPage
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
             return;
 
+        if (!_bookmarksReady)
+        {
+            _ = DisplayAlertAsync("Закладки недоступны", _bookmarkStoreError ?? "Хранилище закладок не открыто.", "Понятно");
+            return;
+        }
         var existing = _bookmarkStore.FindForUrl(_activeTab.Url);
         if (existing is not null)
             _bookmarkStore.Delete(existing.Id);
@@ -741,6 +766,8 @@ public sealed class MainPage : ContentPage
 
     private async Task<int> ImportBookmarksFileAsync()
     {
+        if (!_bookmarksReady)
+            throw new InvalidOperationException(_bookmarkStoreError ?? "Хранилище закладок не открыто.");
         var file = await PickDataFileAsync("Выберите HTML-файл закладок", ".html", ".htm");
         if (file is null)
             return 0;
@@ -776,6 +803,8 @@ public sealed class MainPage : ContentPage
 
     private async Task ExportBookmarksFileAsync()
     {
+        if (!_bookmarksReady)
+            throw new InvalidOperationException(_bookmarkStoreError ?? "Хранилище закладок не открыто.");
         var bookmarks = _bookmarkStore.GetAll();
         if (bookmarks.Count == 0)
         {
@@ -998,6 +1027,11 @@ public sealed class MainPage : ContentPage
 
     private async Task OpenBookmarksAsync()
     {
+        if (!_bookmarksReady)
+        {
+            await DisplayAlertAsync("Закладки недоступны", _bookmarkStoreError ?? "Хранилище закладок не открыто.", "Понятно");
+            return;
+        }
         var page = new MobileBookmarksPage(
             () => _bookmarkStore.GetAll(),
             () =>
