@@ -2900,7 +2900,7 @@ public partial class MainWindow : Window
         }
 
         e.Cancel = true;
-        Dispatcher.BeginInvoke(() =>
+        await Dispatcher.InvokeAsync(() =>
         {
             if (_pageAskedToClose)
                 return;
