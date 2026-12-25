@@ -129,7 +129,12 @@ internal sealed class MobileHistoryStore
         {
             using var aes = new AesGcm(key, TagSize);
             aes.Decrypt(nonce, ciphertext, tag, plaintext, Magic);
-            return JsonSerializer.Deserialize<List<MobileHistoryEntry>>(plaintext) ?? [];
+            var entries = JsonSerializer.Deserialize<List<MobileHistoryEntry>>(plaintext) ?? [];
+            // A crash between writing the encrypted file and deleting the legacy copy must
+            // not leave the old plaintext history behind indefinitely.
+            if (File.Exists(_legacyPath))
+                File.Delete(_legacyPath);
+            return entries;
         }
         catch (CryptographicException ex)
         {
