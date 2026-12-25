@@ -38,7 +38,13 @@ internal static class MobileDownloadService
     private const string StorageKey = "3rad.mobile.downloads.v1";
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Android.Webkit.WebView, DownloadListener> Listeners = new();
 
-    private sealed record TrackedDownload(long Id, string Title, string Url, string MimeType, string? UserAgent = null);
+    private sealed record TrackedDownload(
+        long Id,
+        string Title,
+        string Url,
+        string MimeType,
+        string? UserAgent = null,
+        string? Subfolder = null);
 
     public static event Action<string>? DownloadFailed;
 
@@ -118,10 +124,11 @@ internal static class MobileDownloadService
         var tracked = LoadTracked();
         var item = tracked.FirstOrDefault(entry => entry.Id == id)
             ?? throw new InvalidOperationException("Запись загрузки больше не найдена.");
+        GetManager()?.Remove(new[] { id });
         Forget(id);
         var disposition = "attachment; filename=\"" +
                           item.Title.Replace("\\", "_").Replace("\"", "_") + "\"";
-        Enqueue(item.Url, item.UserAgent, disposition, item.MimeType);
+        Enqueue(item.Url, item.UserAgent, disposition, item.MimeType, item.Subfolder);
     }
 
     public static void Rename(long id, string requestedName)
@@ -136,6 +143,9 @@ internal static class MobileDownloadService
         if (!entry.IsComplete)
             throw new InvalidOperationException("Переименовать можно только завершённый файл.");
 
+        if (entry.Title.Equals(safeName, StringComparison.Ordinal))
+            return;
+
         var source = entry.LocalUri;
         if (string.IsNullOrWhiteSpace(source))
             throw new InvalidOperationException("Android не сообщил расположение файла.");
@@ -144,9 +154,19 @@ internal static class MobileDownloadService
         var renamed = false;
         if (uri is not null && string.Equals(uri.Scheme, "content", StringComparison.OrdinalIgnoreCase))
         {
+            var trackedItem = LoadTracked().FirstOrDefault(item => item.Id == id);
+            var folder = MobileBrowserSettings.NormalizeDownloadsSubfolder(
+                trackedItem?.Subfolder ?? MobileBrowserSettings.Load().DownloadsSubfolder);
+            var existing = FindMediaStoreDownloadUri(entry.Title, folder);
+            var conflict = FindMediaStoreDownloadUri(safeName, folder);
+            if (conflict is not null)
+                throw new IOException("Файл с таким именем уже существует в этой папке.");
+            if (existing is null)
+                throw new FileNotFoundException("Не удалось найти файл в системном каталоге загрузок.");
+
             using var values = new ContentValues();
             values.Put("_display_name", safeName);
-            var count = Platform.AppContext.ContentResolver?.Update(uri, values, null, null) ?? 0;
+            var count = Platform.AppContext.ContentResolver?.Update(existing, values, null, null) ?? 0;
             renamed = count > 0;
         }
         else if (uri is not null && string.Equals(uri.Scheme, "file", StringComparison.OrdinalIgnoreCase))
@@ -223,7 +243,12 @@ internal static class MobileDownloadService
         Preferences.Default.Remove(StorageKey);
     }
 
-    private static void Enqueue(string url, string? userAgent, string? contentDisposition, string? mimeType)
+    private static void Enqueue(
+        string url,
+        string? userAgent,
+        string? contentDisposition,
+        string? mimeType,
+        string? subfolderOverride = null)
     {
         try
         {
@@ -238,7 +263,8 @@ internal static class MobileDownloadService
                 fileName = "download-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
 
             var settings = MobileBrowserSettings.Load();
-            var folder = MobileBrowserSettings.NormalizeDownloadsSubfolder(settings.DownloadsSubfolder);
+            var folder = MobileBrowserSettings.NormalizeDownloadsSubfolder(
+                subfolderOverride ?? settings.DownloadsSubfolder);
             fileName = FindAvailableFileName(fileName, folder);
 
             var request = new DownloadManager.Request(Android.Net.Uri.Parse(url));
@@ -269,13 +295,33 @@ internal static class MobileDownloadService
                 fileName,
                 url,
                 string.IsNullOrWhiteSpace(mimeType) ? "application/octet-stream" : mimeType,
-                userAgent));
+                userAgent,
+                folder));
             SaveTracked(tracked);
         }
         catch (Exception ex)
         {
             DownloadFailed?.Invoke(ex.Message);
         }
+    }
+
+    private static Android.Net.Uri? FindMediaStoreDownloadUri(string fileName, string folder)
+    {
+        if (Build.VERSION.SdkInt < BuildVersionCodes.Q)
+            return null;
+
+        var collection = Android.Net.Uri.Parse("content://media/external/downloads");
+        using var cursor = Platform.AppContext.ContentResolver?.Query(
+            collection,
+            ["_id"],
+            "relative_path = ? AND _display_name = ?",
+            [$"{Android.OS.Environment.DirectoryDownloads}/{folder}/", fileName],
+            null);
+        if (cursor?.MoveToFirst() != true)
+            return null;
+
+        var id = cursor.GetLong(0);
+        return Android.Content.ContentUris.WithAppendedId(collection, id);
     }
 
     private static string FindAvailableFileName(string fileName, string folder)
