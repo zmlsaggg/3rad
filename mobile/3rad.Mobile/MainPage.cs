@@ -12,6 +12,7 @@ public sealed class MainPage : ContentPage
 {
     private const int MaximumTabs = 12;
     private readonly Entry _address;
+    private readonly VerticalStackLayout _addressSuggestions;
     private readonly HorizontalStackLayout _tabsStrip;
     private readonly Grid _browserHost;
     private readonly Label _status;
@@ -32,6 +33,8 @@ public sealed class MainPage : ContentPage
     private bool _sessionRestoreBlocked;
     private bool _bookmarksReady;
     private string? _bookmarkStoreError;
+    private CancellationTokenSource? _addressSuggestionCancellation;
+    private bool _suppressAddressSuggestions;
 
     public MainPage()
     {
@@ -112,6 +115,20 @@ public sealed class MainPage : ContentPage
         addressRow.Add(_bookmarkButton, 2, 0);
         addressRow.Add(newTab, 3, 0);
 
+        _addressSuggestions = new VerticalStackLayout
+        {
+            IsVisible = false,
+            Spacing = 2,
+            Padding = new Thickness(12, 0, 12, 8),
+            BackgroundColor = Color.FromArgb("#191b22")
+        };
+        var addressSection = new VerticalStackLayout
+        {
+            Spacing = 0,
+            BackgroundColor = Color.FromArgb("#191b22"),
+            Children = { addressRow, _addressSuggestions }
+        };
+
         var actions = new HorizontalStackLayout { Spacing = 7, Padding = new Thickness(12, 5) };
         actions.Children.Add(history);
         actions.Children.Add(downloads);
@@ -156,12 +173,12 @@ public sealed class MainPage : ContentPage
         root.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         root.Add(navigationRow, 0, 0);
-        root.Add(addressRow, 0, 1);
+        root.Add(addressSection, 0, 1);
         root.Add(actionsScroller, 0, 2);
         root.Add(tabsScroller, 0, 3);
         root.Add(_browserHost, 0, 4);
         root.Add(_status, 0, 5);
-        _scalableChrome.AddRange([navigationRow, addressRow, actionsScroller, tabsScroller, _status]);
+        _scalableChrome.AddRange([navigationRow, addressSection, actionsScroller, tabsScroller, _status]);
         ApplyUiScale();
         Content = root;
 
@@ -178,10 +195,22 @@ public sealed class MainPage : ContentPage
         reload.Clicked += (_, _) => _activeTab?.Browser?.Reload();
         newTab.Clicked += async (_, _) => await CreateTabAsync("https://zmlsaggg.github.io/3rad/");
         _address.Completed += (_, _) => NavigateAddress();
-        _address.Focused += (_, _) =>
+        _address.TextChanged += async (_, e) =>
+        {
+            if (!_suppressAddressSuggestions)
+                await RefreshAddressSuggestionsAsync(e.NewTextValue);
+        };
+        _address.Focused += async (_, _) =>
         {
             _address.CursorPosition = 0;
             _address.SelectionLength = _address.Text?.Length ?? 0;
+            if (!_suppressAddressSuggestions)
+                await RefreshAddressSuggestionsAsync(_address.Text);
+        };
+        _address.Unfocused += (_, _) =>
+        {
+            CancelAddressSuggestions();
+            _addressSuggestions.IsVisible = false;
         };
         history.Clicked += async (_, _) => await OpenHistoryAsync();
         downloads.Clicked += async (_, _) => await OpenDownloadsAsync();
@@ -445,8 +474,10 @@ public sealed class MainPage : ContentPage
         if (string.IsNullOrWhiteSpace(value) || _activeTab is null)
             return;
 
-        var destination = ResolveAddress(value);
+        CancelAddressSuggestions();
+        _addressSuggestions.IsVisible = false;
         _address.Unfocus();
+        var destination = ResolveAddress(value);
         try
         {
             EnsureBrowser(_activeTab).Source = destination;
@@ -455,6 +486,140 @@ public sealed class MainPage : ContentPage
         {
             _status.Text = "Не удалось перейти: " + ex.Message;
         }
+    }
+
+    private async Task RefreshAddressSuggestionsAsync(string? input)
+    {
+        var query = input?.Trim() ?? string.Empty;
+        CancelAddressSuggestions();
+
+        if (!_address.IsFocused || query.Length < 2)
+        {
+            _addressSuggestions.IsVisible = false;
+            return;
+        }
+
+        var looksLikeAddress = MobileAddressSuggestionService.LooksLikeAddress(query);
+        var cancellation = new CancellationTokenSource();
+        _addressSuggestionCancellation = cancellation;
+        try
+        {
+            await Task.Delay(180, cancellation.Token);
+            var results = new List<MobileAddressSuggestion>();
+            var history = await _historyStore.SearchAsync(query, 5);
+            foreach (var entry in history)
+            {
+                if (!Uri.TryCreate(entry.Url, UriKind.Absolute, out var uri))
+                    continue;
+
+                var detail = uri.Host + uri.AbsolutePath;
+                results.Add(new MobileAddressSuggestion(
+                    string.IsNullOrWhiteSpace(entry.Title) ? uri.Host : entry.Title,
+                    detail,
+                    entry.Url,
+                    true,
+                    entry.VisitedAt));
+            }
+
+            // Remote suggestions are opt-in and are never requested for URL-like input.
+            if (_settings.RemoteSearchSuggestionsEnabled && !looksLikeAddress)
+            {
+                var remote = await MobileAddressSuggestionService.GetRemoteAsync(
+                    _settings.SearchEngine,
+                    query,
+                    cancellation.Token);
+                foreach (var suggestion in remote)
+                {
+                    if (results.Any(item => !item.IsHistory &&
+                                            item.Value.Equals(suggestion.Value, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+                    results.Add(suggestion);
+                }
+            }
+
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (!_address.IsFocused ||
+                !string.Equals(_address.Text?.Trim(), query, StringComparison.Ordinal))
+                return;
+
+            _addressSuggestions.Children.Clear();
+            foreach (var suggestion in results.Take(9))
+                _addressSuggestions.Children.Add(CreateAddressSuggestionView(suggestion));
+
+            _addressSuggestions.IsVisible = results.Count > 0;
+        }
+        catch (OperationCanceledException) { }
+        catch
+        {
+            _addressSuggestions.IsVisible = false;
+        }
+        finally
+        {
+            if (ReferenceEquals(_addressSuggestionCancellation, cancellation))
+                _addressSuggestionCancellation = null;
+            cancellation.Dispose();
+        }
+    }
+
+    private View CreateAddressSuggestionView(MobileAddressSuggestion suggestion)
+    {
+        var detail = suggestion.IsHistory
+            ? "История · " + suggestion.Detail
+            : suggestion.Detail;
+        var card = new Border
+        {
+            Padding = new Thickness(12, 8),
+            BackgroundColor = Color.FromArgb("#20242e"),
+            Stroke = Color.FromArgb("#303746"),
+            StrokeThickness = 1,
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 11 },
+            Content = new VerticalStackLayout
+            {
+                Spacing = 2,
+                Children =
+                {
+                    new Label
+                    {
+                        Text = suggestion.Label,
+                        FontSize = 13,
+                        TextColor = Colors.White,
+                        LineBreakMode = LineBreakMode.TailTruncation
+                    },
+                    new Label
+                    {
+                        Text = detail,
+                        FontSize = 10,
+                        TextColor = Color.FromArgb("#929baa"),
+                        LineBreakMode = LineBreakMode.TailTruncation
+                    }
+                }
+            }
+        };
+        card.GestureRecognizers.Add(new TapGestureRecognizer
+        {
+            Command = new Command(() => SelectAddressSuggestion(suggestion))
+        });
+        return card;
+    }
+
+    private void SelectAddressSuggestion(MobileAddressSuggestion suggestion)
+    {
+        CancelAddressSuggestions();
+        _addressSuggestions.IsVisible = false;
+        _suppressAddressSuggestions = true;
+        try { _address.Text = suggestion.Value; }
+        finally { _suppressAddressSuggestions = false; }
+        NavigateAddress();
+    }
+
+    private void CancelAddressSuggestions()
+    {
+        var previous = _addressSuggestionCancellation;
+        _addressSuggestionCancellation = null;
+        if (previous is null)
+            return;
+        try { previous.Cancel(); }
+        catch (ObjectDisposedException) { }
     }
 
     private string ResolveAddress(string value)
