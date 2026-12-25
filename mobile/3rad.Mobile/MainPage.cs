@@ -3,6 +3,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Storage;
 using ThreeRad.Shared;
+using ThreeRad.Sync;
 
 namespace ThreeRad.Mobile;
 
@@ -17,6 +18,7 @@ public sealed class MainPage : ContentPage
     private readonly Button _forwardButton;
     private readonly List<MobileBrowserTab> _tabs = [];
     private readonly MobileHistoryStore _historyStore = new();
+    private readonly MobilePasswordVault _passwordVault = new();
     private MobileBrowserSettings _settings = MobileBrowserSettings.Load();
     private MobileBrowserTab? _activeTab;
     private bool _restoring;
@@ -186,8 +188,15 @@ public sealed class MainPage : ContentPage
             foreach (var url in urls)
                 await CreateTabAsync(url, activate: false);
 
+            // Let the first MAUI frame settle before creating the native Chromium view.
+            await Task.Delay(200);
             if (_tabs.Count > 0)
                 SelectTab(_tabs[^1]);
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Не удалось восстановить вкладки";
+            await DisplayAlertAsync("Ошибка запуска 3rad", ex.Message, "Понятно");
         }
         finally { _restoring = false; }
     }
@@ -221,7 +230,12 @@ public sealed class MainPage : ContentPage
             return;
 
         _activeTab = tab;
-        EnsureBrowser(tab);
+        try { EnsureBrowser(tab); }
+        catch (Exception ex)
+        {
+            _status.Text = "Не удалось создать WebView: " + ex.Message;
+            return;
+        }
         foreach (var item in _tabs)
             if (item.Browser is not null)
                 item.Browser.IsVisible = item == tab;
@@ -239,42 +253,79 @@ public sealed class MainPage : ContentPage
         _tabsStrip.Children.Clear();
         foreach (var tab in _tabs)
         {
-            var close = new Button
-            {
-                Text = "×",
-                FontSize = 13,
-                WidthRequest = 24,
-                HeightRequest = 30,
-                Padding = 0,
-                BackgroundColor = Colors.Transparent,
-                TextColor = Color.FromArgb("#b6bbc7")
-            };
-            close.Clicked += async (_, _) => await CloseTabAsync(tab);
-
+            var active = tab == _activeTab;
             var title = string.IsNullOrWhiteSpace(tab.Title) ? "Новая вкладка" : tab.Title;
-            if (title.Length > 20) title = title[..19] + "…";
-            var select = new Button
+            if (title.Length > 19) title = title[..18] + "…";
+            var initial = Uri.TryCreate(tab.Url, UriKind.Absolute, out var tabUri) &&
+                          !string.IsNullOrWhiteSpace(tabUri.Host)
+                ? tabUri.Host[0].ToString().ToUpperInvariant()
+                : "3";
+
+            var favicon = new Border
+            {
+                WidthRequest = 25,
+                HeightRequest = 25,
+                StrokeThickness = 0,
+                BackgroundColor = active
+                    ? Color.FromArgb("#514BB1")
+                    : Color.FromArgb("#343A48"),
+                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 8 },
+                Content = new Label
+                {
+                    Text = initial,
+                    FontSize = 12,
+                    FontAttributes = FontAttributes.Bold,
+                    TextColor = Colors.White,
+                    HorizontalTextAlignment = TextAlignment.Center,
+                    VerticalTextAlignment = TextAlignment.Center
+                }
+            };
+
+            var titleLabel = new Label
             {
                 Text = title,
                 FontSize = 12,
-                Padding = new Thickness(10, 0),
-                HeightRequest = 34,
-                CornerRadius = 10,
-                BackgroundColor = tab == _activeTab
-                    ? Color.FromArgb("#343a48")
-                    : Color.FromArgb("#222630"),
-                TextColor = Colors.White
+                FontAttributes = active ? FontAttributes.Bold : FontAttributes.None,
+                TextColor = active ? Colors.White : Color.FromArgb("#B8BECA"),
+                LineBreakMode = LineBreakMode.TailTruncation,
+                VerticalTextAlignment = TextAlignment.Center,
+                MaxLines = 1,
+                WidthRequest = 105
             };
-            select.Clicked += (_, _) => SelectTab(tab);
 
-            var item = new HorizontalStackLayout
+            var close = new Button
             {
-                Spacing = 0,
-                BackgroundColor = tab == _activeTab
-                    ? Color.FromArgb("#343a48")
-                    : Color.FromArgb("#20232b"),
-                Children = { select, close }
+                Text = "×",
+                FontSize = 16,
+                WidthRequest = 27,
+                HeightRequest = 30,
+                Padding = 0,
+                CornerRadius = 9,
+                BackgroundColor = Colors.Transparent,
+                TextColor = active ? Color.FromArgb("#D8D5FF") : Color.FromArgb("#8991A0")
             };
+            close.Clicked += async (_, _) => await CloseTabAsync(tab);
+
+            var content = new HorizontalStackLayout
+            {
+                Spacing = 8,
+                Padding = new Thickness(9, 0, 5, 0),
+                VerticalOptions = LayoutOptions.Center,
+                Children = { favicon, titleLabel, close }
+            };
+            var item = new Border
+            {
+                WidthRequest = 180,
+                HeightRequest = 42,
+                Margin = new Thickness(0, 0, 5, 0),
+                Padding = 0,
+                Stroke = active ? Color.FromArgb("#625BCE") : Color.FromArgb("#303642"),
+                StrokeThickness = active ? 1.4 : 1,
+                BackgroundColor = active ? Color.FromArgb("#292D3C") : Color.FromArgb("#1B1F27"),
+                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 13 },
+                Content = content
+            };
+            item.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => SelectTab(tab)) });
             _tabsStrip.Children.Add(item);
         }
     }
@@ -307,7 +358,14 @@ public sealed class MainPage : ContentPage
 
         var destination = ResolveAddress(value);
         _address.Unfocus();
-        EnsureBrowser(_activeTab).Source = destination;
+        try
+        {
+            EnsureBrowser(_activeTab).Source = destination;
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Не удалось перейти: " + ex.Message;
+        }
     }
 
     private string ResolveAddress(string value)
@@ -357,23 +415,190 @@ public sealed class MainPage : ContentPage
 
     private async Task OnNavigatedAsync(MobileBrowserTab tab, WebNavigatedEventArgs args)
     {
-        if (Uri.TryCreate(args.Url, UriKind.Absolute, out var uri) &&
-            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+        try
         {
-            tab.Url = uri.AbsoluteUri;
-            tab.Title = uri.Host;
-            await _historyStore.RecordVisitAsync(tab.Url, tab.Title);
-            SaveSession();
+            if (Uri.TryCreate(args.Url, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            {
+                tab.Url = uri.AbsoluteUri;
+                tab.Title = uri.Host;
+                await _historyStore.RecordVisitAsync(tab.Url, tab.Title);
+#if ANDROID
+                if (tab.Browser is { } currentBrowser)
+                {
+                    try { await MobilePasswordCapture.InjectAsync(currentBrowser); }
+                    catch { /* Password capture must not interrupt page navigation. */ }
+                }
+#endif
+                SaveSession();
+            }
+
+            if (_activeTab == tab)
+            {
+                _address.Text = tab.Url;
+                _backButton.IsEnabled = tab.Browser?.CanGoBack == true;
+                _forwardButton.IsEnabled = tab.Browser?.CanGoForward == true;
+                _status.Text = args.Result == WebNavigationResult.Success ? tab.Title : "Не удалось открыть страницу";
+            }
+            RefreshTabsStrip();
+        }
+        catch (Exception ex)
+        {
+            if (_activeTab == tab)
+                _status.Text = "Ошибка вкладки: " + ex.Message;
+        }
+    }
+
+    private async Task SyncDevicesAsync(string masterPassword)
+    {
+#if ANDROID
+        try
+        {
+            var history = await _historyStore.ExportAllAsync();
+            var passwords = await _passwordVault.GetAllAsync();
+            var urls = history.Select(item => item.Url)
+                .Append(_activeTab?.Url ?? string.Empty)
+                .Where(url => !string.IsNullOrWhiteSpace(url))
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+            var cookieTracker = new MobileCookieSyncTracker();
+            var localCookies = cookieTracker.Stamp(MobileCookieSync.Export(urls));
+            var now = DateTime.UtcNow;
+            var local = new SyncPayload
+            {
+                DeviceId = SyncDeviceIdentity.GetOrCreate(FileSystem.AppDataDirectory),
+                UpdatedUtc = now,
+                History = history.Select(item => new SyncHistoryEntry(
+                    item.Url, item.Title, item.VisitedAt.UtcDateTime, 1)).ToList(),
+                Credentials = passwords.Select(item => new SyncCredential(
+                    item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)).ToList(),
+                Cookies = localCookies.ToList()
+            };
+
+            var coordinator = new MobileSyncCoordinator(
+                cancellationToken => MainActivity.RequestDriveAccessAsync(cancellationToken));
+            var merged = await coordinator.SynchronizeAsync(local, masterPassword);
+            await _historyStore.ImportAsync(merged.History.Select(item =>
+                new MobileHistoryEntry(item.Url, item.Title,
+                    new DateTimeOffset(DateTime.SpecifyKind(item.LastVisitedUtc, DateTimeKind.Utc)))));
+            await _passwordVault.ImportAsync(merged.Credentials.Select(item =>
+                new MobilePasswordEntry(item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)));
+            cookieTracker.RememberMerged(merged.Cookies);
+            MobileCookieSync.Import(merged.Cookies);
+
+            await DisplayAlertAsync(
+                "Синхронизация завершена",
+                $"Устройства объединены. История: {merged.History.Count:N0}; пароли: {merged.Credentials.Count:N0}; cookies: {merged.Cookies.Count:N0}.\n" +
+                "Ограничение Android: системный WebView не раскрывает исходные cookie-атрибуты. Cookies переносятся по посещённым URL с безопасными значениями HttpOnly/Session; отдельные сайты могут попросить войти повторно.",
+                "Готово");
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlertAsync("Не удалось синхронизировать устройства", ex.Message, "Понятно");
+        }
+#else
+        await DisplayAlertAsync(
+            "Синхронизация",
+            "Google Drive Sync на мобильных устройствах сейчас доступен в Android-сборке.",
+            "Понятно");
+#endif
+    }
+
+    private async Task OfferSaveCredentialAsync(
+        MobileBrowserTab tab, string submittedHost, string username, string password)
+    {
+        if (tab.Browser is null || string.IsNullOrWhiteSpace(password) ||
+            !Uri.TryCreate(tab.Url, UriKind.Absolute, out var currentUri) ||
+            (currentUri.Scheme != Uri.UriSchemeHttp && currentUri.Scheme != Uri.UriSchemeHttps))
+            return;
+
+        if (!string.Equals(currentUri.IdnHost, submittedHost.Trim().TrimEnd('.'), StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var accepted = await DisplayAlertAsync(
+            "Сохранить пароль?",
+            $"Сохранить учётные данные для {currentUri.IdnHost}? Пароль останется в зашифрованном хранилище 3rad.",
+            "Сохранить",
+            "Не сейчас");
+        if (!accepted)
+            return;
+
+        try
+        {
+            await _passwordVault.SaveAsync(new MobilePasswordEntry(
+                currentUri.IdnHost,
+                username.Trim(),
+                password,
+                currentUri.IdnHost,
+                DateTime.UtcNow));
+            _status.Text = "Пароль сохранён";
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlertAsync("Не удалось сохранить пароль", ex.Message, "Понятно");
+        }
+    }
+
+    private async Task FillSavedCredentialAsync()
+    {
+        var activeTab = _activeTab;
+        if (activeTab?.Browser is null ||
+            !Uri.TryCreate(activeTab.Url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return;
+
+        var matches = await _passwordVault.FindForHostAsync(uri.IdnHost);
+        if (matches.Count == 0)
+        {
+            await DisplayAlertAsync("Пароли", $"Для {uri.IdnHost} сохранённых паролей нет.", "Понятно");
+            return;
         }
 
-        if (_activeTab == tab)
+        MobilePasswordEntry selected;
+        if (matches.Count == 1)
         {
-            _address.Text = tab.Url;
-            _backButton.IsEnabled = tab.Browser?.CanGoBack == true;
-            _forwardButton.IsEnabled = tab.Browser?.CanGoForward == true;
-            _status.Text = args.Result == WebNavigationResult.Success ? tab.Title : "Не удалось открыть страницу";
+            selected = matches[0];
         }
-        RefreshTabsStrip();
+        else
+        {
+            var labels = matches.Select(item =>
+                string.IsNullOrWhiteSpace(item.Username) ? "(без имени)" : item.Username).ToArray();
+            var choice = await DisplayActionSheetAsync("Выберите учётную запись", "Отмена", null, labels);
+            var index = Array.IndexOf(labels, choice);
+            if (index < 0)
+                return;
+            selected = matches[index];
+        }
+
+        var usernameJson = JsonSerializer.Serialize(selected.Username);
+        var passwordJson = JsonSerializer.Serialize(selected.Password);
+        var script = """
+            (() => {
+              const user = document.querySelector('input[autocomplete="username"], input[type="email"], input[type="text"]');
+              const pass = document.querySelector('input[type="password"]');
+              if (!pass) return 'no-password-field';
+              if (user) {
+                user.value = __THREERAD_USERNAME__;
+                user.dispatchEvent(new Event('input', { bubbles: true }));
+                user.dispatchEvent(new Event('change', { bubbles: true }));
+              }
+              pass.value = __THREERAD_PASSWORD__;
+              pass.dispatchEvent(new Event('input', { bubbles: true }));
+              pass.dispatchEvent(new Event('change', { bubbles: true }));
+              return 'filled';
+            })();
+            """
+            .Replace("__THREERAD_USERNAME__", usernameJson, StringComparison.Ordinal)
+            .Replace("__THREERAD_PASSWORD__", passwordJson, StringComparison.Ordinal);
+        try
+        {
+            var result = await activeTab.Browser.EvaluateJavaScriptAsync(script);
+            if (result.Contains("no-password-field", StringComparison.Ordinal))
+                await DisplayAlertAsync("Пароли", "На странице не найдено поле пароля.", "Понятно");
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlertAsync("Не удалось заполнить пароль", ex.Message, "Понятно");
+        }
     }
 
     private async Task OpenStoreAsync()
@@ -389,8 +614,10 @@ public sealed class MainPage : ContentPage
 
     private async Task OpenSettingsAsync()
     {
-        var page = new MobileSettingsPage(_settings, _historyStore);
+        var page = new MobileSettingsPage(_settings, _historyStore, _passwordVault);
         page.SettingsChanged += (_, _) => ApplySettingsToTabs();
+        page.FillPasswordRequested += async (_, _) => await FillSavedCredentialAsync();
+        page.SyncRequested += async password => await SyncDevicesAsync(password);
         await Navigation.PushModalAsync(new NavigationPage(page));
     }
 
@@ -417,11 +644,13 @@ public sealed class MainPage : ContentPage
         _settings = MobileBrowserSettings.Load();
         foreach (var tab in _tabs)
         {
-            if (tab.Browser is null)
+            if (tab.Browser is null || (_settings.MemorySaverEnabled && tab != _activeTab))
                 continue;
             MobilePrivacyPlatform.Apply(tab.Browser, tab.Url);
             tab.Browser.Reload();
         }
+        if (_activeTab is { } active)
+            TrimInactiveBrowsers(active);
         _status.Text = $"Защита: {_settings.TrackingProtectionLevel}" +
                        (_settings.NoScriptEnabled ? " · NoScript" : "");
     }
@@ -441,7 +670,7 @@ public sealed class MainPage : ContentPage
 
     // A WebView owns a Chromium/WebKit renderer and can consume substantial native
     // memory even when hidden. Tabs therefore keep metadata only until selected.
-    // Keep at most two live renderers (active + most recently used background tab).
+    // Memory saver keeps only the active renderer; disabling it retains one background renderer.
     private WebView EnsureBrowser(MobileBrowserTab tab)
     {
         if (tab.Browser is not null)
@@ -461,17 +690,39 @@ public sealed class MainPage : ContentPage
             if (_activeTab == tab)
                 _status.Text = "Процесс страницы завершился · обновите вкладку";
         };
+#if ANDROID
+        MobilePasswordCapture.Attach(browser, (host, username, password) =>
+            OfferSaveCredentialAsync(tab, host, username, password));
+#endif
+        var navigationStarted = false;
+        void StartNavigation()
+        {
+            if (navigationStarted || browser.Handler is null)
+                return;
+            navigationStarted = true;
+            try
+            {
+                MobilePrivacyPlatform.Apply(browser, tab.Url);
+                browser.Source = tab.Url;
+            }
+            catch (Exception ex)
+            {
+                if (_activeTab == tab)
+                    _status.Text = "Не удалось открыть вкладку: " + ex.Message;
+            }
+        }
+        browser.HandlerChanged += (_, _) => StartNavigation();
         _browserHost.Add(browser);
         browser.IsVisible = true;
-        MobilePrivacyPlatform.Apply(browser, tab.Url);
-        browser.Source = tab.Url;
+        StartNavigation();
         return browser;
     }
 
     private void TrimInactiveBrowsers(MobileBrowserTab active)
     {
+        var inactiveToKeep = MobileBrowserSettings.Load().MemorySaverEnabled ? 0 : 1;
         var retained = _tabs.Where(t => t.Browser is not null && t != active)
-            .TakeLast(1)
+            .TakeLast(inactiveToKeep)
             .ToHashSet();
         foreach (var tab in _tabs)
             if (tab != active && tab.Browser is not null && !retained.Contains(tab))
@@ -483,8 +734,10 @@ public sealed class MainPage : ContentPage
         var browser = tab.Browser;
         if (browser is null)
             return;
-        _browserHost.Children.Remove(browser);
-        browser.Handler?.DisconnectHandler();
+        try { _browserHost.Children.Remove(browser); }
+        catch { }
+        try { browser.Handler?.DisconnectHandler(); }
+        catch { }
         tab.Browser = null;
     }
 

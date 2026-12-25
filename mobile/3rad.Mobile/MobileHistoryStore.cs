@@ -31,6 +31,33 @@ internal sealed class MobileHistoryStore
         finally { _gate.Release(); }
     }
 
+    public async Task<IReadOnlyList<MobileHistoryEntry>> ExportAllAsync()
+    {
+        await _gate.WaitAsync();
+        try { return (await ReadCoreAsync()).ToArray(); }
+        finally { _gate.Release(); }
+    }
+
+    public async Task ImportAsync(IEnumerable<MobileHistoryEntry> imported)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var merged = (await ReadCoreAsync()).Concat(imported)
+                .Where(entry => Uri.TryCreate(entry.Url, UriKind.Absolute, out var uri) &&
+                                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                .GroupBy(entry => entry.Url, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.OrderByDescending(entry => entry.VisitedAt).First())
+                .OrderByDescending(entry => entry.VisitedAt)
+                .Take(MaximumEntries)
+                .ToList();
+            Directory.CreateDirectory(FileSystem.AppDataDirectory);
+            await File.WriteAllTextAsync(_path, JsonSerializer.Serialize(merged));
+        }
+        catch (IOException) { }
+        finally { _gate.Release(); }
+    }
+
     public async Task<IReadOnlyList<MobileHistoryEntry>> GetRecentAsync(int count = 100)
     {
         await _gate.WaitAsync();

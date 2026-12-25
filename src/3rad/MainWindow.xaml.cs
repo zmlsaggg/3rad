@@ -3,6 +3,7 @@ using Microsoft.Web.WebView2.Wpf;
 using Microsoft.Win32;
 using ThreeRad.Security;
 using ThreeRad.Services;
+using ThreeRad.Sync;
 using ThreeRad.Themes;
 using System.ComponentModel;
 using System.Collections.ObjectModel;
@@ -1580,6 +1581,113 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task SyncDevicesAsync()
+    {
+        if (_isPrivateBrowsing)
+        {
+            DialogWindow.Show(this, "Синхронизация недоступна",
+                "Облачная синхронизация отключена в приватном окне.", accept: "Понятно");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(Secrets.GoogleClientId))
+        {
+            DialogWindow.Show(this, "Google Sync не настроен",
+                "Добавьте GOOGLE_CLIENT_ID и GOOGLE_CLIENT_SECRET в GitHub Actions Secrets и соберите новую версию 3rad.",
+                accept: "Понятно");
+            return;
+        }
+
+        var prompt = new SyncPromptWindow { Owner = this };
+        if (prompt.ShowDialog() != true)
+            return;
+
+        if (!await EnsurePasswordVaultUnlockedAsync("Разблокируйте пароли перед синхронизацией"))
+            return;
+
+        try
+        {
+            var core = _tabs.Select(tab => tab.View?.CoreWebView2).FirstOrDefault(view => view is not null);
+            if (core is null)
+            {
+                DialogWindow.Show(this, "Синхронизация недоступна",
+                    "Сначала откройте обычную вкладку и дождитесь инициализации WebView2.", accept: "Понятно");
+                return;
+            }
+
+            var nativeCookies = await core.CookieManager.GetCookiesAsync(string.Empty);
+            var now = DateTime.UtcNow;
+            var cookieTracker = new SyncCookieTracker(Path.Combine(_dataRoot, "sync-cookie-tracker.dpapi"));
+            var localCookies = nativeCookies.Select(cookie => new SyncCookie(
+                cookie.Name,
+                cookie.Value,
+                cookie.Domain,
+                cookie.Path,
+                cookie.IsSecure,
+                cookie.IsHttpOnly,
+                cookie.IsSession,
+                (int)cookie.SameSite,
+                cookie.IsSession ? null : DateTime.SpecifyKind(cookie.Expires, DateTimeKind.Utc),
+                now));
+            var local = new SyncPayload
+            {
+                DeviceId = SyncDeviceIdentity.GetOrCreate(_dataRoot),
+                UpdatedUtc = now,
+                History = _historyStore.ExportAll().Select(item =>
+                    new SyncHistoryEntry(item.Url, item.Title, item.LastVisitedUtc, item.VisitCount)).ToList(),
+                Credentials = _passwordVault.GetAll().Select(item =>
+                    new SyncCredential(item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)).ToList(),
+                Cookies = cookieTracker.Stamp(localCookies).ToList()
+            };
+
+            var coordinator = new SyncCoordinator(_dataRoot);
+            var merged = await coordinator.SynchronizeAsync(local, prompt.MasterPassword);
+            _historyStore.Import(merged.History.Select(item =>
+                new BrowserHistoryEntry(item.Url, item.Title, item.LastVisitedUtc, item.VisitCount)));
+            _passwordVault.Import(merged.Credentials.Select(item =>
+                new SavedCredential(item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)));
+            cookieTracker.RememberMerged(merged.Cookies);
+
+            var importedCookies = 0;
+            foreach (var item in merged.Cookies)
+            {
+                if (!item.IsSession && item.ExpiresUtc is { } expiry && expiry <= DateTime.UtcNow)
+                    continue;
+                try
+                {
+                    var cookie = core.CookieManager.CreateCookie(item.Name, item.Value, item.Domain, item.Path);
+                    cookie.IsSecure = item.IsSecure;
+                    cookie.IsHttpOnly = item.IsHttpOnly;
+                    cookie.SameSite = (CoreWebView2CookieSameSiteKind)item.SameSite;
+                    if (!item.IsSession && item.ExpiresUtc is { } expires)
+                        cookie.Expires = DateTime.SpecifyKind(expires, DateTimeKind.Utc);
+                    core.CookieManager.AddOrUpdateCookie(cookie);
+                    importedCookies++;
+                }
+                catch
+                {
+                    // Ignore a malformed or platform-rejected cookie without aborting the whole merge.
+                }
+            }
+
+            foreach (var tab in _tabs)
+                tab.View?.CoreWebView2?.Reload();
+
+            DialogWindow.Show(this, "Синхронизация завершена",
+                $"Устройства объединены. История: {merged.History.Count:N0}; пароли: {merged.Credentials.Count:N0}; cookies: {importedCookies:N0}.\n\nДанные зашифрованы на устройстве до передачи в Google Drive.",
+                accept: "Готово");
+        }
+        catch (Exception ex)
+        {
+            DialogWindow.Show(this, "Не удалось синхронизировать устройства",
+                ex.Message, accept: "Понятно");
+        }
+        finally
+        {
+            _passwordVault.Lock();
+        }
+    }
+
     private async Task HandleWebsiteMessageAsync(CoreWebView2 core, string source, string json)
     {
         using var message = JsonDocument.Parse(json);
@@ -2816,6 +2924,7 @@ public partial class MainWindow : Window
         AddItem(MenuHistory, () => _ = OpenHistoryAsync());
         AddItem(MenuPasswords, () => _ = FillSavedCredentialAsync());
         AddItem(MenuManagePasswords, () => _ = OpenPasswordManagerAsync());
+        AddItem(MenuSync, () => _ = SyncDevicesAsync());
         AddItem(MenuAi, () => _ = _settings.AiEnabled ? OpenAiAsync(_settings.LastAiService) : OpenSettingsAsync("#ai"));
         AddItem(MenuExtensions, () => _ = OpenExtensionsAsync());
         AddItem(MenuThemes, () => _ = OpenSettingsAsync("#look"));

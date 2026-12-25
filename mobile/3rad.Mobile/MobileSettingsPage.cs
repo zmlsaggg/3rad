@@ -8,6 +8,7 @@ internal sealed class MobileSettingsPage : ContentPage
 {
     private readonly MobileBrowserSettings _settings;
     private readonly MobileHistoryStore _history;
+    private readonly MobilePasswordVault _passwordVault;
     private readonly Picker _searchEngine = new();
     private readonly Picker _trackingLevel = new();
     private readonly Picker _scriptMode = new();
@@ -17,14 +18,18 @@ internal sealed class MobileSettingsPage : ContentPage
     private readonly Switch _thirdPartyCookies = new();
     private readonly Switch _notifications = new();
     private readonly Switch _restoreTabs = new();
+    private readonly Switch _memorySaver = new();
 
     public event EventHandler? SettingsChanged;
     public event EventHandler? HistoryCleared;
+    public event EventHandler? FillPasswordRequested;
+    public event Func<string, Task>? SyncRequested;
 
-    public MobileSettingsPage(MobileBrowserSettings settings, MobileHistoryStore history)
+    public MobileSettingsPage(MobileBrowserSettings settings, MobileHistoryStore history, MobilePasswordVault passwordVault)
     {
         _settings = settings;
         _history = history;
+        _passwordVault = passwordVault;
         Title = "Настройки 3rad";
         BackgroundColor = Color.FromArgb("#111216");
 
@@ -45,6 +50,7 @@ internal sealed class MobileSettingsPage : ContentPage
         _thirdPartyCookies.IsToggled = settings.BlockThirdPartyCookies;
         _notifications.IsToggled = settings.NotificationsEnabled;
         _restoreTabs.IsToggled = settings.RestoreTabsOnStartup;
+        _memorySaver.IsToggled = settings.MemorySaverEnabled;
         _trustedSites.Text = string.Join(Environment.NewLine, settings.TrustedScriptSites);
 
         var content = new VerticalStackLayout
@@ -70,6 +76,25 @@ internal sealed class MobileSettingsPage : ContentPage
                 MakeButton("Сохранить доверенные домены", SaveTrustedSitesAsync),
                 Toggle("Только HTTPS", _httpsOnly),
                 Toggle("Блокировать сторонние cookie (Android)", _thirdPartyCookies),
+                Section("Пароли"),
+                MakeButton("Менеджер паролей", OpenPasswordManagerAsync),
+                MakeButton("Заполнить пароль на текущем сайте", RequestFillPasswordAsync),
+                new Label
+                {
+                    Text = "Пароли сохраняются только после подтверждения и хранятся локально в зашифрованном хранилище.",
+                    TextColor = Color.FromArgb("#9ca0ad"),
+                    FontSize = 12
+                },
+                Section("Синхронизация"),
+                MakeButton("Синхронизация устройств", RequestSyncAsync),
+                new Label
+                {
+                    Text = "История и сохранённые пароли шифруются на устройстве мастер-паролем перед отправкой в Google Drive.",
+                    TextColor = Color.FromArgb("#9ca0ad"),
+                    FontSize = 12
+                },
+                Section("Производительность"),
+                Toggle("Экономия памяти · закрывать фоновые WebView", _memorySaver),
                 Section("Удобство"),
                 Toggle("Восстанавливать вкладки при запуске", _restoreTabs),
                 Section("Уведомления"),
@@ -81,7 +106,7 @@ internal sealed class MobileSettingsPage : ContentPage
                 {
                     Text = "Tor, .onion и расширения Chrome пока не переносятся в мобильный движок. " +
                            "Адреса .onion блокируются, чтобы не отправлять их в обычный DNS. " +
-                           "Пароли и секреты в мобильных настройках не сохраняются.",
+                           "Пароли доступны через отдельный зашифрованный менеджер.",
                     TextColor = Color.FromArgb("#a7adba"),
                     FontSize = 12
                 },
@@ -113,6 +138,7 @@ internal sealed class MobileSettingsPage : ContentPage
         _httpsOnly.Toggled += (_, e) => { _settings.HttpsOnlyEnabled = e.Value; SaveSettings(); };
         _thirdPartyCookies.Toggled += (_, e) => { _settings.BlockThirdPartyCookies = e.Value; SaveSettings(); };
         _restoreTabs.Toggled += (_, e) => { _settings.RestoreTabsOnStartup = e.Value; SaveSettings(); };
+        _memorySaver.Toggled += (_, e) => { _settings.MemorySaverEnabled = e.Value; SaveSettings(); };
         _notifications.Toggled += async (_, e) =>
         {
             _settings.NotificationsEnabled = e.Value;
@@ -129,6 +155,27 @@ internal sealed class MobileSettingsPage : ContentPage
             _settings.TrustedScriptSites = ParseTrustedSites(e.NewTextValue);
             _settings.Save();
         };
+    }
+
+    private async Task RequestSyncAsync()
+    {
+        var masterPassword = await MobileSyncPasswordPage.ShowAsync(this);
+        if (string.IsNullOrEmpty(masterPassword))
+            return;
+        await Navigation.PopModalAsync();
+        if (SyncRequested is { } handler)
+            await handler(masterPassword);
+    }
+
+    private async Task OpenPasswordManagerAsync()
+    {
+        await Navigation.PushAsync(new MobilePasswordManagerPage(_passwordVault));
+    }
+
+    private async Task RequestFillPasswordAsync()
+    {
+        await Navigation.PopModalAsync();
+        FillPasswordRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void SaveSettings()

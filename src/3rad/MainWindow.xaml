@@ -147,6 +147,7 @@
                     <Button x:Name="MenuHistory" Tag="&#xE81C;" Content="История" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuPasswords" Tag="&#xE8D7;" Content="Заполнить пароль" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuManagePasswords" Tag="&#xE72E;" Content="Менеджер паролей" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuSync" Tag="&#xE8D4;" Content="Синхронизация устройств" Style="{StaticResource MenuItemButton}" />
                     <Border Height="1" Margin="12,6" Background="{DynamicResource StrokeBrush}" />
                     <CheckBox x:Name="MenuTracking" Tag="&#xEA18;" Content="Защита от отслеживания" Style="{StaticResource MenuSwitch}" />
                     <CheckBox x:Name="MenuMemory" Tag="&#xE945;" Content="Экономия памяти" Style="{StaticResource MenuSwitch}" />

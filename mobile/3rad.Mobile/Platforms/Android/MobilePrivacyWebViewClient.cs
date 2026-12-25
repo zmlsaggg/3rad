@@ -13,10 +13,17 @@ internal sealed class MobilePrivacyWebViewClient(WebViewHandler handler) : MauiW
 {
     public override WebResourceResponse? ShouldInterceptRequest(Android.Webkit.WebView? view, IWebResourceRequest? request)
     {
-        var settings = MobileBrowserSettings.Load();
-        var requestUrl = request?.Url?.ToString();
-        if (MobilePrivacyPolicy.IsBlockedTracker(requestUrl, view?.Url, settings))
-            return new WebResourceResponse("text/plain", "utf-8", new MemoryStream());
+        try
+        {
+            var settings = MobileBrowserSettings.Load();
+            var requestUrl = request?.Url?.ToString();
+            if (MobilePrivacyPolicy.IsBlockedTracker(requestUrl, view?.Url, settings))
+                return new WebResourceResponse("text/plain", "utf-8", new MemoryStream());
+        }
+        catch
+        {
+            // Privacy filtering is best-effort; never let a tracker-rule exception crash Chromium.
+        }
 
         return base.ShouldInterceptRequest(view, request);
     }
