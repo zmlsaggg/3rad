@@ -16,10 +16,14 @@
 
 Android uses Google Play Services AuthorizationClient, not a loopback listener. The SDK returns an access token for drive.appdata; 3rad requests it again before each sync, allowing Play Services to reuse/refresh its cached authorization. No Android refresh token is extracted or stored by the app. Google requires a publicly reachable server endpoint to exchange an Android offline authorization code for a refresh token; this project intentionally does not put a client secret in the APK.
 
-The Android OAuth client is registered in Google Cloud against the app's package name and signing certificate:
+The Android OAuth client must exist in the same Google Cloud project where the Google Drive API and OAuth consent screen are configured. Create an OAuth client of type Android and enter the exact package name and SHA-1 certificate fingerprint of the installed APK. An invalid_client / “The OAuth client was not found” error means Google cannot find a matching Android client for the installed package and signing certificate.
+
+The current CI release APK (v0.1.307) reports:
 
 - Package: io.github.zmlsaggg.threerad
-- Create a stable release keystore and register its SHA-1 fingerprint as an Android OAuth client in Google Cloud.
+- Release signing SHA-1: E5:9A:A5:D7:B2:B9:CA:97:F4:69:CF:28:E7:A0:48:FB:3F:63:C3:8D
+
+Register this exact pair in Google Cloud Console → Google Auth Platform → Clients → Create client → Android. If testing a locally debug-signed APK, create a second Android client for that debug certificate's SHA-1. The Android app obtains its authorization through Play Services, so GOOGLE_ANDROID_CLIENT_ID is not embedded in the APK and a client secret must never be added to the mobile project. The Android sync screen will display the actual package name and installed APK SHA-1 when authorization fails.
 - Add these Actions secrets to sign CI APKs with that same keystore:
   - ANDROID_KEYSTORE_BASE64
   - ANDROID_KEYSTORE_PASSWORD

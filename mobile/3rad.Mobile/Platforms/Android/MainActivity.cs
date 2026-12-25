@@ -5,6 +5,7 @@ using Android.Gms.Auth.Api.Identity;
 using Android.Gms.Common.Apis;
 using Android.Gms.Extensions;
 using Android.OS;
+using System.Security.Cryptography;
 
 namespace ThreeRad.Mobile;
 
@@ -47,7 +48,15 @@ public sealed class MainActivity : MauiAppCompatActivity
             .Build();
 
         var authorizationClient = Identity.GetAuthorizationClient(this);
-        var result = await authorizationClient.Authorize(request).AsAsync<AuthorizationResult>();
+        AuthorizationResult result;
+        try
+        {
+            result = await authorizationClient.Authorize(request).AsAsync<AuthorizationResult>();
+        }
+        catch (Exception ex)
+        {
+            throw CreateDriveAuthorizationException(ex);
+        }
         if (!result.HasResolution)
             return RequireAccessToken(result.AccessToken);
 
@@ -95,11 +104,42 @@ public sealed class MainActivity : MauiAppCompatActivity
         }
         catch (Exception ex)
         {
-            _authorizationCompletion.TrySetException(ex);
+            _authorizationCompletion.TrySetException(CreateDriveAuthorizationException(ex));
         }
         finally
         {
             _authorizationCompletion = null;
+        }
+    }
+
+    private InvalidOperationException CreateDriveAuthorizationException(Exception inner)
+    {
+        return new InvalidOperationException(
+            "Google не нашёл Android OAuth-клиент для подписи этого APK. Создайте OAuth client типа Android в том же Google Cloud project, указав точные package name и SHA-1 ниже. Не добавляйте client secret в APK.\n\n" +
+            $"Package name: {PackageName}\nSHA-1: {GetSigningCertificateSha1()}\n\nИсходная ошибка: {inner.Message}", inner);
+    }
+
+    private string GetSigningCertificateSha1()
+    {
+        try
+        {
+            var packageInfo = PackageManager!.GetPackageInfo(
+                PackageName!, Build.VERSION.SdkInt >= BuildVersionCodes.P
+                    ? PackageInfoFlags.SigningCertificates
+                    : PackageInfoFlags.Signatures);
+            var signer = Build.VERSION.SdkInt >= BuildVersionCodes.P
+                ? packageInfo.SigningInfo?.GetApkContentsSigners()?.FirstOrDefault()
+                : packageInfo.Signatures?.FirstOrDefault();
+            if (signer is null)
+                return "не удалось прочитать сертификат подписи";
+
+            var hash = Convert.ToHexString(SHA1.HashData(signer.ToByteArray()));
+            return string.Join(":", Enumerable.Range(0, hash.Length / 2)
+                .Select(index => hash.Substring(index * 2, 2)));
+        }
+        catch (Exception ex)
+        {
+            return "не удалось прочитать SHA-1: " + ex.Message;
         }
     }
 

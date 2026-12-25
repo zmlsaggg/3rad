@@ -11,6 +11,8 @@ internal sealed class BrowserSettings
     public bool AnimationsEnabled { get; set; } = true;
     public double UiScale { get; set; } = 1.0;
     public bool ShowBookmarksBar { get; set; } = true;
+    public List<string> TopSitesOrder { get; set; } = [];
+    public List<string> HiddenTopSites { get; set; } = [];
     public bool TrackingProtectionEnabled { get; set; } = true;
     // Empty means follow the legacy boolean until the user chooses a new explicit level.
     public string TrackingProtectionLevel { get; set; } = "";
@@ -47,6 +49,8 @@ internal sealed class BrowserSettings
         settings.UiScale = double.IsFinite(settings.UiScale) ? Math.Clamp(settings.UiScale, 0.85, 1.25) : 1.0;
         settings.PinnedExtensions ??= [];
         settings.Extensions ??= [];
+        settings.TopSitesOrder ??= [];
+        settings.HiddenTopSites ??= [];
         return settings;
     }
 

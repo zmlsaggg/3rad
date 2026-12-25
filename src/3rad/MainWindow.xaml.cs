@@ -384,7 +384,7 @@ public partial class MainWindow : Window
 
         if (tab.View is null)
         {
-            var view = new WebView2
+            var view = new WebView2CompositionControl
             {
                 // Keep the native child hidden until its first document is ready. This prevents
                 // the white/empty WebView2 surface from flashing over the browser background.

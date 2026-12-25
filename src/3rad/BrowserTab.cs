@@ -12,7 +12,7 @@ internal sealed class BrowserTab(string url, Button header, TextBlock headerText
     public string Title { get; set; } = "Новая вкладка";
     public Button Header { get; } = header;
     public TextBlock HeaderText { get; } = headerText;
-    public WebView2? View { get; set; }
+    public WebView2CompositionControl? View { get; set; }
 
     /// <summary>The tab to return to when this one closes, for tabs opened by a page.</summary>
     public BrowserTab? Opener { get; init; }
