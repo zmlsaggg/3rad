@@ -95,6 +95,8 @@
     .top-site-link { display:flex; align-items:center; gap:10px; min-width:0; flex:1; padding:11px 34px 11px 12px; color:inherit; text-decoration:none; }
     .top-site-mark { display:grid; place-items:center; overflow:hidden; flex:none; width:34px; height:34px; border:1px solid var(--stroke); border-radius:11px; color:var(--accent); background:var(--surface-strong); font-size:14px; font-weight:750; text-transform:uppercase; }
     .top-site-mark img { display:block; width:25px; height:25px; object-fit:contain; }
+    .top-site-fallback { display:none; font-size:14px; font-weight:750; }
+    .top-site-fallback.visible { display:block; }
     .top-site-text { min-width:0; text-align:left; }
     .top-site-remove { position:absolute; top:4px; right:4px; display:grid; place-items:center; width:23px; height:23px; padding:0; border:0; border-radius:8px; color:var(--muted); background:var(--surface-strong); font:700 16px/1 "Segoe UI",sans-serif; cursor:pointer; opacity:0; transition:opacity .12s ease,background .12s ease,color .12s ease; }
     .top-site:hover .top-site-remove,.top-site:focus-within .top-site-remove { opacity:1; }
@@ -913,7 +915,9 @@
         link.title = site.title;
         const mark = document.createElement('span');
         mark.className = 'top-site-mark';
-        mark.textContent = (site.title || site.domain || '?').trim().slice(0, 1);
+        const fallback = document.createElement('span');
+        fallback.className = 'top-site-fallback';
+        fallback.textContent = (site.title || site.domain || '?').trim().slice(0, 1);
         const icon = document.createElement('img');
         icon.alt = '';
         icon.loading = 'lazy';
@@ -925,10 +929,11 @@
             icon.src = 'https://www.google.com/s2/favicons?domain_url=' + encodeURIComponent(site.url) + '&sz=64';
           } else {
             icon.remove();
+            fallback.classList.add('visible');
           }
         });
-        try { icon.src = new URL('/favicon.ico', site.url).href; } catch { icon.remove(); }
-        mark.replaceChildren(icon);
+        try { icon.src = new URL('/favicon.ico', site.url).href; } catch { icon.remove(); fallback.classList.add('visible'); }
+        mark.replaceChildren(icon, fallback);
 
         const text = document.createElement('span');
         text.className = 'top-site-text';

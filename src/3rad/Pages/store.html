@@ -25,7 +25,8 @@ h2{margin:28px 0 7px;font-size:21px;letter-spacing:-.02em}
 .tile{display:grid;grid-template-columns:42px minmax(0,1fr);gap:5px 13px;align-content:start;min-height:130px;padding:17px;border:1px solid var(--stroke);border-radius:18px;color:inherit;background:var(--surface);text-decoration:none;transition:transform .15s ease,border-color .15s ease}
 .tile:hover{transform:translateY(-2px);border-color:var(--accent)}
 .brand-icon{display:grid;place-items:center;overflow:hidden;width:42px;height:42px;border:1px solid var(--stroke);border-radius:13px;color:var(--accent);background:var(--surface-strong);font-size:16px;font-weight:800;grid-row:span 2}
-.brand-icon img{width:26px;height:26px;object-fit:contain}
+ .brand-icon img{width:26px;height:26px;object-fit:contain}
+.brand-icon .fallback{display:none}.brand-icon .fallback.visible{display:block}
 .tile b{display:block;overflow:hidden;font-size:15px;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
 .tile small{color:var(--muted);font-size:11px}
 .tile p{grid-column:1/-1;margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
@@ -112,7 +113,12 @@ function renderSources(){
  for(const item of shown){
   const destination=item.url(query);
   const link=document.createElement('a');link.className='tile';link.href=destination;link.target='_blank';link.rel='noopener noreferrer';
-  const icon=document.createElement('span');icon.className='brand-icon';icon.textContent=item.name.slice(0,1);addSiteIcon(icon,destination);
+  const icon=document.createElement('span');icon.className='brand-icon';
+  const fallback=document.createElement('span');fallback.className='fallback';fallback.textContent=item.name.slice(0,1);
+  const image=document.createElement('img');image.alt='';image.loading='lazy';image.referrerPolicy='no-referrer';let fallbackRequested=false;
+  image.addEventListener('error',()=>{if(!fallbackRequested){fallbackRequested=true;image.src='https://www.google.com/s2/favicons?domain_url='+encodeURIComponent(destination)+'&sz=64';}else{image.remove();fallback.classList.add('visible');}});
+  try{image.src=new URL('/favicon.ico',destination).href;}catch{image.remove();fallback.classList.add('visible');}
+  icon.append(image,fallback);
   const title=document.createElement('b');title.textContent=item.name;
   const type=document.createElement('small');type.textContent=({apps:'Windows · приложения',games:'PC · игры',android:'Android · приложения',themes:'Темы · оформление'})[item.category];
   const description=document.createElement('p');description.textContent=item.description;
