@@ -20,12 +20,14 @@ internal sealed record MobileFilterListInfo(
     string? LastError,
     bool IsLoaded);
 internal sealed record MobileBlockedSiteInfo(string Host, long Count);
+internal sealed record MobileBlockedSourceInfo(string Source, long Count);
 internal sealed record MobileProtectionStatus(
     long TotalBlocked,
     int TotalRules,
     DateTimeOffset? LastUpdateUtc,
     IReadOnlyList<MobileFilterListInfo> Lists,
-    IReadOnlyList<MobileBlockedSiteInfo> TopSites);
+    IReadOnlyList<MobileBlockedSiteInfo> TopSites,
+    IReadOnlyList<MobileBlockedSourceInfo> TopSources);
 
 /// <summary>
 /// Lightweight network-domain filter for Android WebView. It intentionally parses only
@@ -133,12 +135,18 @@ internal static class MobileFilterListService
             .Take(8)
             .Select(item => new MobileBlockedSiteInfo(item.Key, item.Value))
             .ToArray();
+        var sources = BlockedBySource
+            .OrderByDescending(item => item.Value)
+            .Take(8)
+            .Select(item => new MobileBlockedSourceInfo(item.Key, item.Value))
+            .ToArray();
         return new MobileProtectionStatus(
             Interlocked.Read(ref _totalBlocked),
             snapshot.TotalRules,
             snapshot.LastUpdateUtc,
             snapshot.Lists,
-            sites);
+            sites,
+            sources);
     }
 
     public static void ResetStatistics()
