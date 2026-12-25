@@ -67,11 +67,9 @@ internal static class MobileNotificationService
                 manager.CreateNotificationChannel(channel);
             }
 
-            var builder = new NotificationCompat.Builder(context, ChannelId);
-            if (builder is null)
-                return false;
+            var builder = new NotificationCompat.Builder(context, ChannelId)!;
             var icon = context.ApplicationInfo?.Icon ?? Android.Resource.Drawable.IcDialogInfo;
-            builder.SetSmallIcon(icon)
+            builder!.SetSmallIcon(icon)
                 .SetContentTitle(title)
                 .SetContentText(body)
                 .SetAutoCancel(true)
