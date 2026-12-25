@@ -1153,7 +1153,6 @@ public sealed class MainPage : ContentPage
         await Navigation.PushModalAsync(CreateStyledNavigationPage(page));
     }
 
-#if ANDROID
     private async Task OpenSiteSettingsAsync()
     {
         var page = new MobileSiteSettingsPage(_settings, _sitePermissionStore);
