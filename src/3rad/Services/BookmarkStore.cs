@@ -31,6 +31,12 @@ internal sealed class BookmarkStore
             return _items.Where(item => !item.IsDeleted).OrderBy(item => item.Title, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
+    public IReadOnlyList<BrowserBookmark> ExportForSync()
+    {
+        lock (_gate)
+            return _items.ToArray();
+    }
+
     public BrowserBookmark? FindForUrl(string url)
     {
         lock (_gate)
