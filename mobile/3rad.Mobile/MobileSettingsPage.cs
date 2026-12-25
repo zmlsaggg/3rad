@@ -325,24 +325,25 @@ internal sealed class MobileSettingsPage : ContentPage
         }
     };
 
-    private static View Toggle(string title, string description, Switch control) => new Grid
+    private static View Toggle(string title, string description, Switch control)
     {
-        ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
-        ColumnSpacing = 12,
-        Children =
+        var grid = new Grid
         {
-            new VerticalStackLayout
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+            ColumnSpacing = 12
+        };
+        grid.Add(new VerticalStackLayout
+        {
+            Spacing = 3,
+            Children =
             {
-                Spacing = 3,
-                Children =
-                {
-                    new Label { Text = title, FontSize = 13, FontAttributes = FontAttributes.SemiBold, TextColor = Colors.White },
-                    new Label { Text = description, FontSize = 10.5, TextColor = Color.FromArgb("#929baa") }
-                }
-            },
-            control
-        }
-    }.AlsoSetColumn(control, 1);
+                new Label { Text = title, FontSize = 13, FontAttributes = FontAttributes.SemiBold, TextColor = Colors.White },
+                new Label { Text = description, FontSize = 10.5, TextColor = Color.FromArgb("#929baa") }
+            }
+        }, 0, 0);
+        grid.Add(control, 1, 0);
+        return grid;
+    }
 
     private static View Section(string title) => new Label
     {
