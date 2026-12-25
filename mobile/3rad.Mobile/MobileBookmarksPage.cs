@@ -108,14 +108,19 @@ internal sealed class MobileBookmarksPage : ContentPage
                 RefreshItems();
             };
             var actions = new HorizontalStackLayout { Spacing = 7, Children = { open, remove } };
-            var card = new VerticalStackLayout
+            var card = new Border
             {
-                Spacing = 10,
                 Padding = 13,
                 BackgroundColor = Color.FromArgb("#20242e"),
-                Children = { details, actions }
+                Stroke = Color.FromArgb("#343b49"),
+                StrokeThickness = 1,
+                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 15 },
+                Content = new VerticalStackLayout
+                {
+                    Spacing = 10,
+                    Children = { details, actions }
+                }
             };
-            card.StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 15 };
             _list.Children.Add(card);
         }
     }
