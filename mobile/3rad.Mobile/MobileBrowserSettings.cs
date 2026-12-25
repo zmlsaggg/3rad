@@ -13,6 +13,7 @@ internal sealed class MobileBrowserSettings
 
     public string SearchEngine { get; set; } = "duckduckgo";
     public bool RemoteSearchSuggestionsEnabled { get; set; }
+    public string DownloadsSubfolder { get; set; } = "3rad";
     public string TrackingProtectionLevel { get; set; } = "balanced";
     public bool NoScriptEnabled { get; set; }
     public string NoScriptMode { get; set; } = "strict";
@@ -47,6 +48,7 @@ internal sealed class MobileBrowserSettings
             if (settings.NoScriptMode is not ("balanced" or "strict"))
                 settings.NoScriptMode = "strict";
             settings.TrustedScriptSites ??= [];
+            settings.DownloadsSubfolder = NormalizeDownloadsSubfolder(settings.DownloadsSubfolder);
             settings.AdBlockAllowedSites = NormalizeDomainList(settings.AdBlockAllowedSites);
             settings.CustomBlockedDomains = NormalizeDomainList(settings.CustomBlockedDomains);
             if (settings.DefaultCameraPermission is not ("ask" or "allow" or "block"))
@@ -78,6 +80,15 @@ internal sealed class MobileBrowserSettings
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Take(500)
             .ToList();
+
+    internal static string NormalizeDownloadsSubfolder(string? value)
+    {
+        var safe = new string((value ?? string.Empty)
+            .Where(character => char.IsLetterOrDigit(character) || character is '-' or '_')
+            .Take(32)
+            .ToArray());
+        return string.IsNullOrWhiteSpace(safe) ? "3rad" : safe;
+    }
 
     public bool IsTrustedScriptSite(string host)
     {

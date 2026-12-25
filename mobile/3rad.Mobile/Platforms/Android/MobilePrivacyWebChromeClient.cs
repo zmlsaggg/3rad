@@ -25,6 +25,31 @@ internal sealed class MobilePrivacyWebChromeClient(IWebViewHandler handler) : Ma
         _ = ResolveLocationPermissionAsync(origin, callback);
     }
 
+    /// <summary>
+    /// window.open / target="_blank" from a real user gesture opens a new 3rad tab. Scripted pop-ups
+    /// without a gesture are blocked.
+    /// </summary>
+    public override bool OnCreateWindow(
+        Android.Webkit.WebView? view, bool isDialog, bool isUserGesture, Android.OS.Message? resultMsg)
+    {
+        if (view is null || resultMsg is null || !isUserGesture)
+            return false;
+        try
+        {
+            if (resultMsg.Obj is not Android.Webkit.WebView.WebViewTransport transport)
+                return false;
+            var capture = new Android.Webkit.WebView(view.Context!);
+            capture.SetWebViewClient(new PopupCaptureClient(MobilePopupRouter.RequestNewTab));
+            transport.WebView = capture;
+            resultMsg.SendToTarget();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static async Task ResolveMediaPermissionAsync(PermissionRequest request)
     {
         try
@@ -105,6 +130,21 @@ internal sealed class MobilePrivacyWebChromeClient(IWebViewHandler handler) : Ma
             catch { }
         }
     }
+
+    /// <summary>Reads the target URL of a new window and closes the temporary WebView.</summary>
+    private sealed class PopupCaptureClient(Action<string> onUrl) : Android.Webkit.WebViewClient
+    {
+        public override bool ShouldOverrideUrlLoading(Android.Webkit.WebView? view, IWebResourceRequest? request)
+        {
+            var url = request?.Url?.ToString();
+            if (!string.IsNullOrWhiteSpace(url))
+                onUrl(url);
+            try { view?.Post(new Java.Lang.Runnable(() => view.Destroy())); }
+            catch { }
+            return true;
+        }
+    }
+
 }
 
 internal sealed record MobileSitePermissionGrant(bool Allowed, bool Retain);

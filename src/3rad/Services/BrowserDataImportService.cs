@@ -20,6 +20,9 @@ internal sealed record BrowserProfileInfo(
     {
         get
         {
+            if (BrowserName.Equals("Firefox", StringComparison.OrdinalIgnoreCase))
+                return Path.Combine(ProfilePath, "cookies.sqlite");
+
             var networkPath = Path.Combine(ProfilePath, "Network", "Cookies");
             return File.Exists(networkPath) ? networkPath : Path.Combine(ProfilePath, "Cookies");
         }
@@ -48,7 +51,8 @@ internal sealed record ImportedBrowserCookie(
     DateTime? ExpiresUtc,
     bool Secure,
     bool HttpOnly,
-    int SameSite);
+    int SameSite,
+    bool HostOnly = false);
 
 internal sealed record BrowserImportData(
     IReadOnlyList<BrowserHistoryEntry> History,
@@ -143,6 +147,7 @@ internal static class BrowserDataImportService
                     !File.Exists(Path.Combine(profilePath, "Login Data")) &&
                     !File.Exists(Path.Combine(profilePath, "Network", "Cookies")) &&
                     !File.Exists(Path.Combine(profilePath, "Cookies")) &&
+                    !File.Exists(Path.Combine(profilePath, "cookies.sqlite")) &&
                     !Directory.Exists(Path.Combine(profilePath, "Extensions")) &&
                     !HasXpiExtensions(Path.Combine(profilePath, "extensions")))
                     continue;
@@ -182,7 +187,9 @@ internal static class BrowserDataImportService
 
                 if (request.IncludeCookies && File.Exists(profile.CookiesPath))
                 {
-                    var cookieResult = ReadCookies(profile.CookiesPath, encryptionKey, token);
+                    var cookieResult = profile.BrowserName.Equals("Firefox", StringComparison.OrdinalIgnoreCase)
+                        ? ReadFirefoxCookies(profile.CookiesPath, token)
+                        : ReadCookies(profile.CookiesPath, encryptionKey, token);
                     cookies.AddRange(cookieResult.Items);
                     skippedAppCookies += cookieResult.AppBound;
                     skippedCookies += cookieResult.Failed;
@@ -528,10 +535,83 @@ internal static class BrowserDataImportService
                 expires,
                 reader.GetInt64(6) != 0,
                 reader.GetInt64(7) != 0,
-                checked((int)reader.GetInt64(8))));
+                checked((int)reader.GetInt64(8)),
+                !domain.StartsWith(".", StringComparison.Ordinal)));
         }
 
         return (result, appBound, failed);
+    }
+
+    private static (List<ImportedBrowserCookie> Items, int AppBound, int Failed) ReadFirefoxCookies(
+        string path, CancellationToken token)
+    {
+        var result = new List<ImportedBrowserCookie>();
+        using var connection = OpenReadOnly(path);
+        var columns = GetColumns(connection, "moz_cookies");
+        if (!columns.Contains("host") || !columns.Contains("name") || !columns.Contains("value"))
+            return (result, 0, 0);
+
+        static string Column(HashSet<string> available, string name, string fallback) =>
+            available.Contains(name) ? $"COALESCE({name}, {fallback})" : fallback;
+
+        var pathColumn = Column(columns, "path", "'/'");
+        var expiryColumn = Column(columns, "expiry", "0");
+        var secureColumn = Column(columns, "isSecure", "0");
+        var httpOnlyColumn = Column(columns, "isHttpOnly", "0");
+        var sameSiteColumn = Column(columns, "sameSite", "1");
+
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT host, name, value, {pathColumn}, {expiryColumn},
+                   {secureColumn}, {httpOnlyColumn}, {sameSiteColumn}
+            FROM moz_cookies;
+            """;
+        using var reader = command.ExecuteReader();
+        var now = DateTimeOffset.UtcNow;
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            var domain = reader.IsDBNull(0) ? string.Empty : reader.GetString(0);
+            var name = reader.IsDBNull(1) ? string.Empty : reader.GetString(1);
+            var value = reader.IsDBNull(2) ? string.Empty : reader.GetString(2);
+            if (string.IsNullOrWhiteSpace(domain) || string.IsNullOrWhiteSpace(name))
+                continue;
+
+            DateTime? expires = null;
+            var unixExpiry = reader.GetInt64(4);
+            if (unixExpiry > 0)
+            {
+                try
+                {
+                    var expiry = DateTimeOffset.FromUnixTimeSeconds(unixExpiry).UtcDateTime;
+                    if (expiry <= now.UtcDateTime)
+                        continue;
+                    expires = expiry;
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    continue;
+                }
+            }
+
+            var secure = reader.GetInt64(5) != 0;
+            var sameSite = checked((int)reader.GetInt64(7));
+            if (sameSite == 0 && !secure)
+                sameSite = 1;
+
+            result.Add(new ImportedBrowserCookie(
+                domain,
+                name,
+                value,
+                reader.IsDBNull(3) ? "/" : reader.GetString(3),
+                expires,
+                secure,
+                reader.GetInt64(6) != 0,
+                sameSite,
+                !domain.StartsWith(".", StringComparison.Ordinal)));
+        }
+
+        return (result, 0, 0);
     }
 
     private static (List<SavedCredential> Items, int AppBound, int Failed) ReadPasswords(

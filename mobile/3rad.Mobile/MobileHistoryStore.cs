@@ -62,6 +62,7 @@ internal sealed class MobileHistoryStore
         finally { _gate.Release(); }
     }
 
+
     public async Task<IReadOnlyList<MobileHistoryEntry>> SearchAsync(string query, int count = 6)
     {
         if (string.IsNullOrWhiteSpace(query))

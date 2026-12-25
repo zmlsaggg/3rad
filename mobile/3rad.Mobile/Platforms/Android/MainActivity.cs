@@ -97,6 +97,16 @@ public sealed class MainActivity : MauiAppCompatActivity
         return await completion.Task.WaitAsync(TimeSpan.FromMinutes(3), cancellationToken);
     }
 
+    public override void OnTrimMemory(TrimMemory level)
+    {
+        base.OnTrimMemory(level);
+        // Forwarded to the tab lifecycle manager, which suspends hidden renderers under pressure.
+        if (level >= TrimMemory.RunningCritical)
+            MobileMemoryPressure.Raise(MemoryPressureLevel.Critical);
+        else if (level >= TrimMemory.RunningLow)
+            MobileMemoryPressure.Raise(MemoryPressureLevel.Low);
+    }
+
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
         base.OnActivityResult(requestCode, resultCode, data);

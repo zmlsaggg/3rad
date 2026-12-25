@@ -39,6 +39,16 @@ public sealed class MainPage : ContentPage
     public MainPage()
     {
         Title = "3rad";
+        MobilePopupRouter.NewTabRequested += url =>
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                if (IsRestorableUrl(url))
+                    _ = CreateTabAsync(url, activate: true);
+            });
+#if ANDROID
+        MobileMemoryPressure.Pressed += level =>
+            MainThread.BeginInvokeOnMainThread(() => _ = OnMemoryPressureAsync(level));
+#endif
         NavigationPage.SetHasNavigationBar(this, false);
         BackgroundColor = Color.FromArgb("#101116");
 
@@ -487,6 +497,7 @@ public sealed class MainPage : ContentPage
             _status.Text = "Не удалось перейти: " + ex.Message;
         }
     }
+
 
     private async Task RefreshAddressSuggestionsAsync(string? input)
     {
@@ -1633,6 +1644,24 @@ public sealed class MainPage : ContentPage
     {
         Dispatcher.Dispatch(async () =>
             await RefreshAndroidTabLifecycleAsync(appInBackground: !isActive));
+    }
+
+    /// <summary>
+    /// Under critical OS memory pressure, release hidden renderers that are not playing media.
+    /// Tabs keep their URL and reload when selected. Low pressure is handled by the pause logic.
+    /// </summary>
+    private async Task OnMemoryPressureAsync(MemoryPressureLevel level)
+    {
+        if (level != MemoryPressureLevel.Critical)
+            return;
+        foreach (var tab in _tabs.ToList())
+        {
+            if (tab == _activeTab || tab.Browser is null)
+                continue;
+            var playing = await GetMediaPlaybackStateAsync(tab.Browser);
+            if (playing == false)
+                ReleaseBrowser(tab);
+        }
     }
 
     private async Task RefreshAndroidTabLifecycleAsync(bool appInBackground)
