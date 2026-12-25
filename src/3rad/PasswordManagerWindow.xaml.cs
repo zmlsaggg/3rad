@@ -98,8 +98,9 @@ public partial class PasswordManagerWindow : Window
     {
         if (_selected is null)
             return;
-        if (MessageBox.Show(this, $"Удалить пароль для {_selected.Host} ({_selected.Username})?",
-                "Удаление пароля", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        if (!DialogWindow.Show(this, "Удалить пароль?",
+                $"Удалить сохранённые данные для {_selected.Host} ({_selected.Username})?",
+                accept: "Удалить", cancel: "Оставить"))
             return;
 
         _vault.Delete(_selected.Host, _selected.Username);
