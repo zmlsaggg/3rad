@@ -117,13 +117,13 @@ jobs:
             apk="$(find mobile/3rad.Mobile/bin/Release/net10.0-android -type f -name '*.apk' -print -quit)"
           fi
           test -n "$apk" || { echo "No APK was produced"; exit 1; }
-          cp "$apk" artifacts/android/3rad-android-preview.apk
-          sha256sum artifacts/android/3rad-android-preview.apk > artifacts/android/3rad-android-preview.apk.sha256
+          cp "$apk" artifacts/android/3rad-android.apk
+          sha256sum artifacts/android/3rad-android-preview.apk > artifacts/android/3rad-android.apk.sha256
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v7
         with:
-          name: 3rad-android-preview
+          name: 3rad-android-release
           path: artifacts/android/*
           if-no-files-found: error
           retention-days: 14
@@ -150,7 +150,7 @@ jobs:
       - name: Download Android APK
         uses: actions/download-artifact@v8
         with:
-          name: 3rad-android-preview
+          name: 3rad-android-release
           path: ./artifacts/android
 
       - name: Check that this is still the latest main commit
@@ -181,5 +181,5 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             ./artifacts/velopack/*
-            ./artifacts/android/3rad-android-preview.apk
-            ./artifacts/android/3rad-android-preview.apk.sha256
+            ./artifacts/android/3rad-android.apk
+            ./artifacts/android/3rad-android.apk.sha256
