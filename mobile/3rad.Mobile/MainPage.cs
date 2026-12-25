@@ -442,10 +442,10 @@ public sealed class MainPage : ContentPage
     // A WebView owns a Chromium/WebKit renderer and can consume substantial native
     // memory even when hidden. Tabs therefore keep metadata only until selected.
     // Keep at most two live renderers (active + most recently used background tab).
-    private void EnsureBrowser(MobileBrowserTab tab)
+    private WebView EnsureBrowser(MobileBrowserTab tab)
     {
         if (tab.Browser is not null)
-            return;
+            return tab.Browser;
 
         var browser = new WebView
         {
@@ -465,6 +465,7 @@ public sealed class MainPage : ContentPage
         browser.IsVisible = true;
         MobilePrivacyPlatform.Apply(browser, tab.Url);
         browser.Source = tab.Url;
+        return browser;
     }
 
     private void TrimInactiveBrowsers(MobileBrowserTab active)
