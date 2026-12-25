@@ -403,30 +403,38 @@ public sealed class MainPage : ContentPage
 
     private async Task OnNavigatedAsync(MobileBrowserTab tab, WebNavigatedEventArgs args)
     {
-        if (Uri.TryCreate(args.Url, UriKind.Absolute, out var uri) &&
-            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+        try
         {
-            tab.Url = uri.AbsoluteUri;
-            tab.Title = uri.Host;
-            await _historyStore.RecordVisitAsync(tab.Url, tab.Title);
-#if ANDROID
-            if (tab.Browser is { } currentBrowser)
+            if (Uri.TryCreate(args.Url, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
             {
-                try { await MobilePasswordCapture.InjectAsync(currentBrowser); }
-                catch { /* Password capture must not interrupt page navigation. */ }
-            }
+                tab.Url = uri.AbsoluteUri;
+                tab.Title = uri.Host;
+                await _historyStore.RecordVisitAsync(tab.Url, tab.Title);
+#if ANDROID
+                if (tab.Browser is { } currentBrowser)
+                {
+                    try { await MobilePasswordCapture.InjectAsync(currentBrowser); }
+                    catch { /* Password capture must not interrupt page navigation. */ }
+                }
 #endif
-            SaveSession();
-        }
+                SaveSession();
+            }
 
-        if (_activeTab == tab)
-        {
-            _address.Text = tab.Url;
-            _backButton.IsEnabled = tab.Browser?.CanGoBack == true;
-            _forwardButton.IsEnabled = tab.Browser?.CanGoForward == true;
-            _status.Text = args.Result == WebNavigationResult.Success ? tab.Title : "Не удалось открыть страницу";
+            if (_activeTab == tab)
+            {
+                _address.Text = tab.Url;
+                _backButton.IsEnabled = tab.Browser?.CanGoBack == true;
+                _forwardButton.IsEnabled = tab.Browser?.CanGoForward == true;
+                _status.Text = args.Result == WebNavigationResult.Success ? tab.Title : "Не удалось открыть страницу";
+            }
+            RefreshTabsStrip();
         }
-        RefreshTabsStrip();
+        catch (Exception ex)
+        {
+            if (_activeTab == tab)
+                _status.Text = "Ошибка вкладки: " + ex.Message;
+        }
     }
 
     private async Task SyncDevicesAsync(string masterPassword)
