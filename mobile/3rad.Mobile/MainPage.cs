@@ -1503,8 +1503,14 @@ public sealed class MainPage : ContentPage
         try
         {
             var result = await browser.EvaluateJavaScriptAsync(
-                "(()=>{const m=[...document.querySelectorAll('audio,video')];" +
-                "return m.some(x=>!x.paused&&!x.ended&&x.readyState>2)?'playing':'idle';})()");
+                "(()=>{const scan=d=>{" +
+                "if([...d.querySelectorAll('audio,video')].some(x=>!x.paused&&!x.ended&&x.readyState>2))return true;" +
+                "for(const f of d.querySelectorAll('iframe')){" +
+                "const u=(f.src||'').toLowerCase();" +
+                "if(/youtube(-nocookie)?\\.com|youtu\\.be|vimeo\\.com|player\\.twitch\\.tv|twitch\\.tv|soundcloud\\.com|spotify\\.com|dailymotion\\.com|rutube\\.ru|vk\\.com\\/video|ok\\.ru\\/video|kick\\.com|streamable\\.com/.test(u))return true;" +
+                "try{if(f.contentDocument&&scan(f.contentDocument))return true;}catch(_){}" +
+                "}" +
+                "return false;};return scan(document)?'playing':'idle';})()");
             if (result?.Contains("playing", StringComparison.OrdinalIgnoreCase) == true)
                 return true;
             if (result?.Contains("idle", StringComparison.OrdinalIgnoreCase) == true)
