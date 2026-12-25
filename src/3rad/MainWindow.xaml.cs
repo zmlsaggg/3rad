@@ -717,6 +717,7 @@ public partial class MainWindow : Window
                 UpdateNavigationButtons();
         };
         core.DocumentTitleChanged += (_, _) => UpdateTitle(tab, core);
+        core.FaviconChanged += (_, _) => _ = CaptureFaviconAsync(tab, core);
         core.ContextMenuRequested += (_, args) =>
         {
             if (args.ContextMenuTarget.Kind != CoreWebView2ContextMenuTargetKind.Image ||
@@ -739,6 +740,7 @@ public partial class MainWindow : Window
         core.NavigationCompleted += (_, _) =>
         {
             UpdateTitle(tab, core);
+            _ = CaptureFaviconAsync(tab, core);
             core.Settings.IsScriptEnabled = IsScriptEnabledFor(core.Source);
             if (BrowserHistoryStore.IsWebUrl(core.Source) || InternalPages.IsInternal(core.Source))
                 SaveSession();
@@ -1221,6 +1223,7 @@ public partial class MainWindow : Window
             .OrderBy(item => order.TryGetValue(item.Domain, out var index) ? index : int.MaxValue)
             .ThenByDescending(item => item.Visits)
             .Take(12)
+            .Select(item => item with { IconDataUrl = _faviconStore.GetDataUrl(item.Url) })
             .ToArray();
         core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "topSites", items = visible }, JsonSerializerOptions.Web));
     }
