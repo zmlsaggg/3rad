@@ -152,7 +152,7 @@ internal sealed class MobileSettingsPage : ContentPage
 #endif
                 Section("Производительность"),
                 Card(
-                    Toggle("Экономия памяти", "Освобождать фоновые WebView; вкладки сохраняются как адреса.", _memorySaver)),
+                    Toggle("Экономия памяти", "Приостанавливать неактивные страницы без выгрузки WebView; воспроизведение аудио и видео не прерывается.", _memorySaver)),
                 Section("Уведомления и данные"),
                 Card(
                     Toggle("Разрешить системные уведомления", "Управляется также настройками Android.", _notifications),
