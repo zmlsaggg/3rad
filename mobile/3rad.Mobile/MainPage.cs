@@ -714,7 +714,7 @@ public sealed class MainPage : ContentPage
 
     private async Task UpdateAutofillButtonAsync(MobileBrowserTab tab, bool hasPasswordForm)
     {
-        if (!hasPasswordForm || _isPrivateTab(tab) ||
+        if (!hasPasswordForm ||
             !Uri.TryCreate(tab.Url, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
@@ -739,22 +739,17 @@ public sealed class MainPage : ContentPage
         }
     }
 
-    private static bool _isPrivateTab(MobileBrowserTab tab) => false;
-
     private async Task<int> ImportBookmarksFileAsync()
     {
         var file = await PickDataFileAsync("Выберите HTML-файл закладок", ".html", ".htm");
         if (file is null)
             return 0;
 
-        await using var stream = await file.OpenReadAsync();
-        if (stream.Length > 10 * 1024 * 1024)
-            throw new InvalidDataException("Файл закладок слишком большой (максимум 10 МБ).");
-        using var reader = new StreamReader(stream);
-        var html = await reader.ReadToEndAsync();
+        var html = await ReadLimitedTextAsync(file, 10 * 1024 * 1024);
         var imported = ParseBookmarksHtml(html);
-        foreach (var item in imported)
-            _bookmarkStore.AddOrUpdate(item.Title, item.Url);
+        var now = DateTime.UtcNow;
+        _bookmarkStore.Import(imported.Select(item => new MobileBookmarkEntry(
+            Guid.NewGuid().ToString("N"), item.Title, item.Url, now)));
         return imported.Count;
     }
 
@@ -771,11 +766,7 @@ public sealed class MainPage : ContentPage
         if (file is null)
             return 0;
 
-        await using var stream = await file.OpenReadAsync();
-        if (stream.Length > 5 * 1024 * 1024)
-            throw new InvalidDataException("CSV-файл слишком большой (максимум 5 МБ).");
-        using var reader = new StreamReader(stream);
-        var csv = await reader.ReadToEndAsync();
+        var csv = await ReadLimitedTextAsync(file, 5 * 1024 * 1024);
         var imported = ParsePasswordsCsv(csv);
         if (imported.Count == 0)
             return 0;
@@ -811,6 +802,24 @@ public sealed class MainPage : ContentPage
             new ShareFile(path, "text/html")));
     }
 
+    private static async Task<string> ReadLimitedTextAsync(FileResult file, int maximumBytes)
+    {
+        await using var input = await file.OpenReadAsync();
+        using var output = new MemoryStream();
+        var buffer = new byte[32 * 1024];
+        while (true)
+        {
+            var read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length));
+            if (read == 0)
+                break;
+            if (output.Length + read > maximumBytes)
+                throw new InvalidDataException($"Файл слишком большой (максимум {maximumBytes / (1024 * 1024)} МБ).");
+            await output.WriteAsync(buffer.AsMemory(0, read));
+        }
+
+        return System.Text.Encoding.UTF8.GetString(output.ToArray());
+    }
+
     private static async Task<FileResult?> PickDataFileAsync(string title, params string[] extensions)
     {
         var file = await FilePicker.Default.PickAsync(new PickOptions { PickerTitle = title });
@@ -824,7 +833,7 @@ public sealed class MainPage : ContentPage
 
     private static List<(string Title, string Url)> ParseBookmarksHtml(string html)
     {
-        const string pattern = @"<A\\b[^>]*?HREF\\s*=\\s*(?:""(?<url>[^""]*)""|'(?<url>[^']*)'|(?<url>[^\\s>]+))[^>]*>(?<title>.*?)</A>";
+        const string pattern = """<A\b[^>]*?HREF\s*=\s*(?:"(?<url>[^"]*)"|'(?<url>[^']*)'|(?<url>[^\s>]+))[^>]*>(?<title>.*?)</A>""";
         var matches = System.Text.RegularExpressions.Regex.Matches(
             html, pattern,
             System.Text.RegularExpressions.RegexOptions.IgnoreCase |
@@ -860,7 +869,7 @@ public sealed class MainPage : ContentPage
         if (rows.Count < 2)
             return [];
 
-        var headers = rows[0].Select(value => value.Trim().TrimStart('\\uFEFF').ToLowerInvariant()).ToArray();
+        var headers = rows[0].Select(value => value.Trim().TrimStart('\uFEFF').ToLowerInvariant()).ToArray();
         var urlIndex = FindHeader(headers, "url", "origin", "website", "hostname");
         var usernameIndex = FindHeader(headers, "username", "user name", "login", "user");
         var passwordIndex = FindHeader(headers, "password", "pass");
@@ -889,7 +898,7 @@ public sealed class MainPage : ContentPage
                 break;
         }
         return results
-            .GroupBy(item => item.Host + "\\n" + item.Username, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(item => item.Host + "\n" + item.Username, StringComparer.OrdinalIgnoreCase)
             .Select(group => group.First())
             .ToList();
     }
@@ -930,14 +939,14 @@ public sealed class MainPage : ContentPage
                 row.Add(field.ToString());
                 field.Clear();
             }
-            else if (character is '\\r' or '\\n')
+            else if (character is '\r' or '\n')
             {
                 row.Add(field.ToString());
                 field.Clear();
                 if (row.Any(value => value.Length > 0))
                     rows.Add(row);
                 row = [];
-                if (character == '\\r' && index + 1 < input.Length && input[index + 1] == '\\n')
+                if (character == '\r' && index + 1 < input.Length && input[index + 1] == '\n')
                     index++;
             }
             else
@@ -961,7 +970,7 @@ public sealed class MainPage : ContentPage
             if (_activeTab is null) await CreateTabAsync(url);
             else EnsureBrowser(_activeTab).Source = url;
         });
-        await Navigation.PushModalAsync(new NavigationPage(page));
+        await Navigation.PushModalAsync(CreateStyledNavigationPage(page));
     }
 
     private async Task OpenSettingsAsync()
@@ -973,9 +982,8 @@ public sealed class MainPage : ContentPage
             await Navigation.PopModalAsync();
             await OpenBookmarksAsync();
         };
-        page.FillPasswordRequested += async (_, _) => await FillSavedCredentialAsync();
         page.SyncRequested += async password => await SyncDevicesAsync(password);
-        await Navigation.PushModalAsync(new NavigationPage(page));
+        await Navigation.PushModalAsync(CreateStyledNavigationPage(page));
     }
 
     private async Task OpenBookmarksAsync()
@@ -1004,6 +1012,11 @@ public sealed class MainPage : ContentPage
                         _activeTab.Browser.Source = item.Url;
                     SaveSession();
                 }
+            },
+            (item, title) =>
+            {
+                _bookmarkStore.Rename(item.Id, title);
+                return Task.CompletedTask;
             },
             item =>
             {
@@ -1048,7 +1061,7 @@ public sealed class MainPage : ContentPage
             await _historyStore.ClearAsync();
             await Navigation.PopModalAsync();
         });
-        await Navigation.PushModalAsync(new NavigationPage(page));
+        await Navigation.PushModalAsync(CreateStyledNavigationPage(page));
     }
 
     private void ApplySettingsToTabs()
@@ -1111,8 +1124,10 @@ public sealed class MainPage : ContentPage
                 _status.Text = "Процесс страницы завершился · обновите вкладку";
         };
 #if ANDROID
-        MobilePasswordCapture.Attach(browser, (host, username, password) =>
-            OfferSaveCredentialAsync(tab, host, username, password));
+        MobilePasswordCapture.Attach(
+            browser,
+            (host, username, password) => OfferSaveCredentialAsync(tab, host, username, password),
+            hasPassword => _ = UpdateAutofillButtonAsync(tab, hasPassword));
 #endif
         var navigationStarted = false;
         void StartNavigation()
