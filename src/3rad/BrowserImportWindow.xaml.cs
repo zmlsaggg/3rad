@@ -8,15 +8,21 @@ namespace ThreeRad;
 public partial class BrowserImportWindow : Window
 {
     private readonly Func<BrowserImportRequest, Task<string>> _import;
+    private readonly Func<string, Task<string>> _importCookiesJson;
+    private readonly Func<Task<string>> _exportCookiesJson;
     private string? _passwordCsvPath;
     private string? _extensionManifestPath;
 
     internal BrowserImportWindow(
         IReadOnlyList<BrowserProfileInfo> sources,
-        Func<BrowserImportRequest, Task<string>> import)
+        Func<BrowserImportRequest, Task<string>> import,
+        Func<string, Task<string>> importCookiesJson,
+        Func<Task<string>> exportCookiesJson)
     {
         InitializeComponent();
         _import = import;
+        _importCookiesJson = importCookiesJson;
+        _exportCookiesJson = exportCookiesJson;
         SourcePicker.ItemsSource = sources;
         if (sources.Count > 0)
             SourcePicker.SelectedIndex = 0;
@@ -24,6 +30,70 @@ public partial class BrowserImportWindow : Window
         {
             SourcePicker.Visibility = Visibility.Collapsed;
             NoSourcesText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private async void ImportCookiesJson_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Выберите JSON-файл с cookies",
+            Filter = "JSON-файлы (*.json)|*.json|Все файлы (*.*)|*.*",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        ImportCookiesJsonButton.IsEnabled = false;
+        ExportCookiesJsonButton.IsEnabled = false;
+        CookieJsonStatus.Text = "Читаем JSON и добавляем cookies в профиль 3rad…";
+        try
+        {
+            CookieJsonStatus.Text = await _importCookiesJson(dialog.FileName);
+        }
+        catch (Exception ex)
+        {
+            CookieJsonStatus.Text = "Не удалось импортировать JSON: " + ex.Message;
+        }
+        finally
+        {
+            ImportCookiesJsonButton.IsEnabled = true;
+            ExportCookiesJsonButton.IsEnabled = true;
+        }
+    }
+
+    private async void ExportCookiesJson_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Экспортировать cookies 3rad в JSON",
+            Filter = "JSON-файлы (*.json)|*.json",
+            DefaultExt = ".json",
+            AddExtension = true,
+            FileName = "3rad-cookies.json",
+            OverwritePrompt = true
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        ImportCookiesJsonButton.IsEnabled = false;
+        ExportCookiesJsonButton.IsEnabled = false;
+        CookieJsonStatus.Text = "Собираем cookies из профиля 3rad…";
+        try
+        {
+            var json = await _exportCookiesJson();
+            await File.WriteAllTextAsync(dialog.FileName, json, new System.Text.UTF8Encoding(false));
+            CookieJsonStatus.Text = $"Экспортировано в {Path.GetFileName(dialog.FileName)}. Файл содержит активные сессии.";
+        }
+        catch (Exception ex)
+        {
+            CookieJsonStatus.Text = "Не удалось экспортировать JSON: " + ex.Message;
+        }
+        finally
+        {
+            ImportCookiesJsonButton.IsEnabled = true;
+            ExportCookiesJsonButton.IsEnabled = true;
         }
     }
 
