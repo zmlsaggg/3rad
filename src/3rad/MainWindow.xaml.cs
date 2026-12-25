@@ -66,6 +66,7 @@ public partial class MainWindow : Window
     private readonly string _downloadsPath = ResolveDownloadsFolder();
     private readonly DispatcherTimer _zoomToastTimer = new() { Interval = TimeSpan.FromMilliseconds(1150) };
     private readonly BookmarkStore _bookmarkStore;
+    private readonly FaviconStore _faviconStore;
     private bool _pageAskedToClose;
     private bool _restartForUpdate;
     private bool _closeConfirmed;
@@ -129,6 +130,7 @@ public partial class MainWindow : Window
         var privateDataRoot = _privateProfilePath ?? _dataRoot;
         _historyStore = new BrowserHistoryStore(Path.Combine(privateDataRoot, "history.db"));
         _bookmarkStore = new BookmarkStore(Path.Combine(privateDataRoot, "bookmarks.json"));
+        _faviconStore = new FaviconStore(Path.Combine(privateDataRoot, "Favicons"));
         _passwordVault = new PasswordVault(Path.Combine(privateDataRoot, "passwords.json"));
         _extensions = new ExtensionManager(
             Path.Combine(AppContext.BaseDirectory, "extensions"), Path.Combine(privateDataRoot, "Extensions"),
@@ -715,6 +717,7 @@ public partial class MainWindow : Window
                 UpdateNavigationButtons();
         };
         core.DocumentTitleChanged += (_, _) => UpdateTitle(tab, core);
+        core.FaviconChanged += (_, _) => _ = CaptureFaviconAsync(tab, core);
         core.ContextMenuRequested += (_, args) =>
         {
             if (args.ContextMenuTarget.Kind != CoreWebView2ContextMenuTargetKind.Image ||
@@ -737,6 +740,7 @@ public partial class MainWindow : Window
         core.NavigationCompleted += (_, _) =>
         {
             UpdateTitle(tab, core);
+            _ = CaptureFaviconAsync(tab, core);
             core.Settings.IsScriptEnabled = IsScriptEnabledFor(core.Source);
             if (BrowserHistoryStore.IsWebUrl(core.Source) || InternalPages.IsInternal(core.Source))
                 SaveSession();
@@ -1219,6 +1223,7 @@ public partial class MainWindow : Window
             .OrderBy(item => order.TryGetValue(item.Domain, out var index) ? index : int.MaxValue)
             .ThenByDescending(item => item.Visits)
             .Take(12)
+            .Select(item => item with { IconDataUrl = _faviconStore.GetDataUrl(item.Url) })
             .ToArray();
         core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "topSites", items = visible }, JsonSerializerOptions.Web));
     }
@@ -1571,38 +1576,9 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("Сначала откройте обычную вкладку, чтобы добавить расширения в профиль.");
         }
 
-        var cookieManager = _activeTab?.View?.CoreWebView2.CookieManager;
-        var importedCookies = 0;
-        var failedCookies = 0;
-        if (imported.Cookies.Count > 0 && cookieManager is null)
-            failedCookies = imported.Cookies.Count;
-        else if (cookieManager is not null)
-        {
-            foreach (var sourceCookie in imported.Cookies)
-            {
-                try
-                {
-                    var cookie = cookieManager.CreateCookie(
-                        sourceCookie.Name, sourceCookie.Value, sourceCookie.Domain, sourceCookie.Path);
-                    cookie.IsSecure = sourceCookie.Secure;
-                    cookie.IsHttpOnly = sourceCookie.HttpOnly;
-                    cookie.Expires = sourceCookie.ExpiresUtc ?? DateTime.MinValue;
-                    cookie.SameSite = sourceCookie.SameSite switch
-                    {
-                        0 when sourceCookie.Secure => CoreWebView2CookieSameSiteKind.None,
-                        1 => CoreWebView2CookieSameSiteKind.Lax,
-                        2 => CoreWebView2CookieSameSiteKind.Strict,
-                        _ => CoreWebView2CookieSameSiteKind.Lax
-                    };
-                    cookieManager.AddOrUpdateCookie(cookie);
-                    importedCookies++;
-                }
-                catch
-                {
-                    failedCookies++;
-                }
-            }
-        }
+        var cookieCounts = await ApplyCookiesAsync(imported.Cookies);
+        var importedCookies = cookieCounts.Imported;
+        var failedCookies = cookieCounts.Failed;
 
         await SendHistoryStateAsync();
         return $"Импорт завершён. История: {imported.History.Count:N0}; cookies: {importedCookies:N0}; пароли: {imported.Passwords.Count:N0}; расширения: {importedExtensions:N0}. " +
@@ -1621,6 +1597,147 @@ public partial class MainWindow : Window
                 }
                 catch { }
             }
+        }
+    }
+
+    private async Task<(int Imported, int Failed)> ApplyCookiesAsync(
+        IReadOnlyList<ImportedBrowserCookie> cookies)
+    {
+        if (cookies.Count == 0)
+            return (0, 0);
+
+        var core = _tabs.Select(tab => tab.View?.CoreWebView2).FirstOrDefault(view => view is not null);
+        var cookieManager = core?.CookieManager;
+        if (cookieManager is null)
+            return (0, cookies.Count);
+
+        var imported = 0;
+        var failed = 0;
+        foreach (var sourceCookie in cookies)
+        {
+            try
+            {
+                var domain = sourceCookie.HostOnly
+                    ? sourceCookie.Domain.TrimStart('.')
+                    : sourceCookie.Domain.StartsWith(".", StringComparison.Ordinal)
+                        ? sourceCookie.Domain
+                        : "." + sourceCookie.Domain;
+                var cookie = cookieManager.CreateCookie(
+                    sourceCookie.Name, sourceCookie.Value, domain,
+                    string.IsNullOrWhiteSpace(sourceCookie.Path) ? "/" : sourceCookie.Path);
+                cookie.IsSecure = sourceCookie.Secure;
+                cookie.IsHttpOnly = sourceCookie.HttpOnly;
+                cookie.Expires = sourceCookie.ExpiresUtc ?? DateTime.MinValue;
+                cookie.SameSite = sourceCookie.SameSite switch
+                {
+                    0 when sourceCookie.Secure => CoreWebView2CookieSameSiteKind.None,
+                    2 => CoreWebView2CookieSameSiteKind.Strict,
+                    _ => CoreWebView2CookieSameSiteKind.Lax
+                };
+                cookieManager.AddOrUpdateCookie(cookie);
+                imported++;
+            }
+            catch
+            {
+                failed++;
+            }
+        }
+
+        if (imported > 0)
+        {
+            var affected = cookies
+                .Where(cookie => !string.IsNullOrWhiteSpace(cookie.Domain))
+                .Select(cookie => cookie.Domain.TrimStart('.').ToLowerInvariant())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var tab in _tabs)
+            {
+                var tabCore = tab.View?.CoreWebView2;
+                if (tabCore is null ||
+                    !Uri.TryCreate(tabCore.Source, UriKind.Absolute, out var uri))
+                    continue;
+
+                var host = uri.IdnHost.ToLowerInvariant();
+                if (affected.Any(domain =>
+                        host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
+                        host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase)))
+                    tabCore.Reload();
+            }
+        }
+
+        return (imported, failed);
+    }
+
+    private async Task<string> ImportCookiesJsonAsync(string path)
+    {
+        var cookies = await Task.Run(() => BrowserCookieTransferService.ReadJson(path));
+        var (imported, failed) = await ApplyCookiesAsync(cookies);
+        return $"JSON импортирован. Найдено: {cookies.Count:N0}; добавлено в профиль 3rad: {imported:N0}; ошибок: {failed:N0}. " +
+               "Если Twitch или другой сайт уже открыт, 3rad обновит затронутые вкладки.";
+    }
+
+    private async Task<string> ExportCookiesJsonAsync()
+    {
+        var core = _tabs.Select(tab => tab.View?.CoreWebView2).FirstOrDefault(view => view is not null);
+        if (core is null)
+            throw new InvalidOperationException("Сначала откройте обычную вкладку и дождитесь запуска WebView2.");
+
+        // An empty URI asks WebView2 for every cookie in this profile, not only one origin.
+        var cookies = await core.CookieManager.GetCookiesAsync(string.Empty);
+        var exported = cookies.Select(cookie =>
+        {
+            DateTime? expires = cookie.Expires == DateTime.MinValue ? null : cookie.Expires.ToUniversalTime();
+            var sameSite = cookie.SameSite switch
+            {
+                CoreWebView2CookieSameSiteKind.None => 0,
+                CoreWebView2CookieSameSiteKind.Strict => 2,
+                _ => 1
+            };
+            var domain = cookie.Domain ?? string.Empty;
+            return new ImportedBrowserCookie(
+                domain, cookie.Name, cookie.Value, cookie.Path, expires,
+                cookie.IsSecure, cookie.IsHttpOnly, sameSite,
+                !domain.StartsWith(".", StringComparison.Ordinal));
+        }).ToArray();
+
+        return BrowserCookieTransferService.WriteJson(exported);
+    }
+
+    private async Task CaptureFaviconAsync(BrowserTab tab, CoreWebView2 core)
+    {
+        if (_isPrivateBrowsing || !_tabs.Contains(tab) ||
+            !BrowserHistoryStore.IsWebUrl(core.Source) ||
+            string.IsNullOrWhiteSpace(core.FaviconUri))
+            return;
+
+        var pageUrl = core.Source;
+        try
+        {
+            using var stream = await core.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
+            if (stream is null || core.Source != pageUrl)
+                return;
+
+            var dataUrl = await _faviconStore.SaveAsync(pageUrl, stream);
+            if (string.IsNullOrWhiteSpace(dataUrl) || core.Source != pageUrl)
+                return;
+
+            _bookmarkStore.SetIconForUrl(pageUrl, dataUrl);
+            if (Dispatcher.HasShutdownStarted)
+                return;
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                RefreshBookmarksBar();
+                SendBookmarksState();
+                foreach (var candidate in _tabs)
+                {
+                    if (candidate.View?.CoreWebView2 is { } page && InternalPages.IsStart(page.Source))
+                        _ = SendTopSitesAsync(page);
+                }
+            });
+        }
+        catch
+        {
+            // A missing or malformed favicon must never affect navigation.
         }
     }
 
@@ -1924,7 +2041,9 @@ public partial class MainWindow : Window
     {
         var dialog = new BrowserImportWindow(
             BrowserDataImportService.DetectProfiles(),
-            ImportBrowserDataAsync)
+            ImportBrowserDataAsync,
+            ImportCookiesJsonAsync,
+            ExportCookiesJsonAsync)
         {
             Owner = this
         };
@@ -3093,6 +3212,7 @@ public partial class MainWindow : Window
         Deactivated += (_, _) => SoftMenu.CloseOpen();
 
         AddItem(MenuUpdate, () => _ = InstallUpdateAsync());
+        MenuCheckUpdates.Click += async (_, _) => await CheckForUpdatesAsync(force: true);
         AddItem(MenuNewTab, () => _ = CreateTabAsync(InternalPages.StartUrl));
         AddItem(MenuDownloads, () => _ = OpenDownloadsAsync());
         AddItem(MenuHistory, () => _ = OpenHistoryAsync());
@@ -3124,7 +3244,9 @@ public partial class MainWindow : Window
         MenuUpdate.Visibility = _availableUpdate is null && _legacyUpdate is null ? Visibility.Collapsed : Visibility.Visible;
         var version = _availableUpdate?.TargetFullRelease.Version.ToString() ?? _legacyUpdate?.Version;
         MenuUpdate.Content = _updateBusy ? _updateStatus : "Обновить до " + version;
-        MenuUpdate.IsEnabled = !_updateBusy;
+        MenuUpdate.IsEnabled = !_updateBusy && (_availableUpdate is not null || _legacyUpdate is not null);
+        MenuCheckUpdates.IsEnabled = !_updateBusy;
+        MenuCheckUpdates.ToolTip = _updateBusy ? _updateStatus : "Повторно проверить обновления";
         MenuTracking.IsChecked = _settings.TrackingProtectionEnabled;
         MenuMemory.IsChecked = _settings.MemorySaverEnabled;
 

@@ -5,7 +5,7 @@ using ThreeRad.Security;
 namespace ThreeRad.Services;
 
 internal sealed record BrowserHistoryEntry(string Url, string Title, DateTime LastVisitedUtc, int VisitCount);
-internal sealed record BrowserTopSite(string Url, string Title, string Domain, int Visits);
+internal sealed record BrowserTopSite(string Url, string Title, string Domain, int Visits, string? IconDataUrl = null);
 
 /// <summary>Local searchable history stored in an AES-GCM/DPAPI protected file.</summary>
 internal sealed class BrowserHistoryStore

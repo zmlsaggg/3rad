@@ -161,8 +161,19 @@
         <local:SoftMenu x:Name="AppMenu" AlignRight="True" PlacementTarget="{Binding ElementName=MenuButton}">
             <ContentControl Width="344" Style="{StaticResource MenuCard}">
                 <StackPanel>
-                    <Button x:Name="MenuUpdate" Tag="&#xE74A;" Margin="0,0,0,6" Style="{StaticResource MenuItemButton}"
-                            Background="{DynamicResource ActionBrush}" Foreground="{DynamicResource OnActionBrush}" />
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="42" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="MenuCheckUpdates" Content="&#xE72C;"
+                                ToolTip="Повторно проверить обновления"
+                                Width="36" Height="40" Padding="0"
+                                Style="{StaticResource ToolbarButton}" />
+                        <Button x:Name="MenuUpdate" Grid.Column="1" Tag="&#xE74A;"
+                                Style="{StaticResource MenuItemButton}"
+                                Background="{DynamicResource ActionBrush}" Foreground="{DynamicResource OnActionBrush}" />
+                    </Grid>
                     <Button x:Name="MenuNewTab" Tag="&#xE710;" Content="Новая вкладка" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuDownloads" Tag="&#xE896;" Content="Загрузки" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuHistory" Tag="&#xE81C;" Content="История" Style="{StaticResource MenuItemButton}" />

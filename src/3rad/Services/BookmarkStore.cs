@@ -9,7 +9,8 @@ internal sealed record BrowserBookmark(
     string Url,
     DateTime CreatedUtc,
     DateTime ModifiedUtc,
-    bool IsDeleted = false);
+    bool IsDeleted = false,
+    string? IconDataUrl = null);
 
 /// <summary>Local bookmark collection protected by the same DPAPI-bound encrypted JSON store as browser settings.</summary>
 internal sealed class BookmarkStore
@@ -43,7 +44,7 @@ internal sealed class BookmarkStore
             return _items.FirstOrDefault(item => !item.IsDeleted && item.Url.Equals(url, StringComparison.OrdinalIgnoreCase));
     }
 
-    public BrowserBookmark AddOrUpdate(string title, string url)
+    public BrowserBookmark AddOrUpdate(string title, string url, string? iconDataUrl = null)
     {
         if (!BrowserHistoryStore.IsWebUrl(url) || url.Length > 8192)
             throw new InvalidDataException("Можно сохранять только обычные HTTP(S)-страницы.");
@@ -59,12 +60,19 @@ internal sealed class BookmarkStore
             BrowserBookmark bookmark;
             if (index >= 0)
             {
-                bookmark = _items[index] with { Title = normalizedTitle, ModifiedUtc = now, IsDeleted = false };
+                bookmark = _items[index] with
+                {
+                    Title = normalizedTitle,
+                    ModifiedUtc = now,
+                    IsDeleted = false,
+                    IconDataUrl = iconDataUrl ?? _items[index].IconDataUrl
+                };
                 _items[index] = bookmark;
             }
             else
             {
-                bookmark = new BrowserBookmark(Guid.NewGuid().ToString("N"), normalizedTitle, url, now, now);
+                bookmark = new BrowserBookmark(Guid.NewGuid().ToString("N"), normalizedTitle, url, now, now,
+                    IconDataUrl: iconDataUrl);
                 _items.Add(bookmark);
             }
             Persist();
@@ -89,6 +97,27 @@ internal sealed class BookmarkStore
                 else if (item.ModifiedUtc > _items[index].ModifiedUtc)
                     _items[index] = item;
             }
+            Persist();
+        }
+    }
+
+    public void SetIconForUrl(string url, string iconDataUrl)
+    {
+        if (string.IsNullOrWhiteSpace(iconDataUrl) ||
+            !iconDataUrl.StartsWith("data:image/png;base64,", StringComparison.Ordinal))
+            return;
+
+        lock (_gate)
+        {
+            var index = _items.FindIndex(item => !item.IsDeleted &&
+                item.Url.Equals(url, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+                return;
+            _items[index] = _items[index] with
+            {
+                IconDataUrl = iconDataUrl,
+                ModifiedUtc = DateTime.UtcNow
+            };
             Persist();
         }
     }
