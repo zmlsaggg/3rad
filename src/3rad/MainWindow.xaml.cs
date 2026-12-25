@@ -2506,6 +2506,7 @@ public partial class MainWindow : Window
         {
             installed = _torService.IsInstalled,
             running = _torService.IsRunning,
+            installing = _torService.IsInstalling,
             status = string.IsNullOrWhiteSpace(_torNavigationStatus) ? _torService.Status : _torNavigationStatus
         },
         settings = new
