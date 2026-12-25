@@ -141,9 +141,9 @@ internal static class MobileDownloadService
                 request.AddRequestHeader("Cookie", cookies);
 
             if (Build.VERSION.SdkInt >= BuildVersionCodes.Q)
-                request.SetDestinationInExternalPublicDir(Environment.DirectoryDownloads, fileName);
+                request.SetDestinationInExternalPublicDir(Android.OS.Environment.DirectoryDownloads, fileName);
             else
-                request.SetDestinationInExternalFilesDir(Platform.AppContext, Environment.DirectoryDownloads, fileName);
+                request.SetDestinationInExternalFilesDir(Platform.AppContext, Android.OS.Environment.DirectoryDownloads, fileName);
 
             var id = manager.Enqueue(request);
             var tracked = LoadTracked();
