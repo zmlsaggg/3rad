@@ -28,11 +28,11 @@ Chrome CRX extensions are also not supported by Android WebView or WKWebView. Th
 ## Builds and signing
 
 GitHub Actions builds:
-- Android preview APK (CI signature).
-- iOS Simulator .app ZIP.
-- Mac Catalyst arm64 .app ZIP.
+- Android preview APK and SHA-256 checksum attached directly to every matching GitHub Release as `3rad-android-preview.apk` and `.sha256`.
+- iOS Simulator .app ZIP (CI artifact).
+- Mac Catalyst arm64 .app ZIP (CI artifact).
 
-The Mac Catalyst artifact is unsigned and intended for CI inspection/smoke testing. A user-installable macOS package/notarized app and iPhone IPA/App Store release require Apple Developer signing identities, provisioning profiles and notarization/signing secrets. Android update-over-install needs a persistent release keystore.
+The Android APK is a sideloadable CI preview build, not a Play Store release; it is signed with the CI build key and is not suitable for seamless updates across unrelated builds. A persistent Android release keystore is required for stable upgrade identity. The Mac Catalyst artifact is unsigned and intended for CI inspection/smoke testing. A user-installable macOS package/notarized app and iPhone IPA/App Store release require Apple Developer signing identities, provisioning profiles and notarization/signing secrets.
 
 ## Local data
 

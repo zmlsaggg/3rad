@@ -35,7 +35,7 @@ public sealed class MainPage : ContentPage
             ReturnType = ReturnType.Go,
             ClearButtonVisibility = ClearButtonVisibility.WhileEditing,
             FontSize = 14,
-            HorizontalOptions = LayoutOptions.FillAndExpand
+            HorizontalOptions = LayoutOptions.Fill
         };
 
         _backButton = CreateToolbarButton("‹", "Назад");
@@ -186,7 +186,7 @@ public sealed class MainPage : ContentPage
     {
         if (_tabs.Count >= MaximumTabs)
         {
-            await DisplayAlert("Вкладки", $"Можно открыть не более {MaximumTabs} вкладок.", "Понятно");
+            await DisplayAlertAsync("Вкладки", $"Можно открыть не более {MaximumTabs} вкладок.", "Понятно");
             return;
         }
 
@@ -334,7 +334,7 @@ public sealed class MainPage : ContentPage
             args.Cancel = true;
             _status.Text = "Tor недоступен в мобильной сборке";
             Dispatcher.Dispatch(async () =>
-                await DisplayAlert("Tor", "Мобильная версия пока не маршрутизирует трафик через Tor. " +
+                await DisplayAlertAsync("Tor", "Мобильная версия пока не маршрутизирует трафик через Tor. " +
                     "Адрес .onion не будет отправлен в обычный DNS.", "Понятно"));
             return;
         }

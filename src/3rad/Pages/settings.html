@@ -541,7 +541,11 @@
         lastState = data;
         renderState(data);
         // The first state changes the page height, so repeat the scroll to the linked section.
-        if (!opened && location.hash) $(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' });
+        if (!opened && location.hash) {
+          const sectionId = location.hash.slice(1);
+          if (/^(?:search|look|ai|privacy|tor|memory|tabs|import|about)$/.test(sectionId))
+            document.getElementById(sectionId)?.scrollIntoView({ behavior: 'instant' });
+        }
         opened = true;
       }
       if (data?.type === 'theme') {

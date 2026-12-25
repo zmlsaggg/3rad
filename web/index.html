@@ -37,9 +37,13 @@
     function getSafeSearchDestination(query) {
       try {
         const url = new URL(window.search.url(query));
-        if (!SAFE_SEARCH_ORIGINS.has(url.origin) || url.username || url.password)
+        const allowedOrigin = SAFE_SEARCH_ORIGINS.has(url.origin);
+        const allowedScheme = url.protocol === 'https:' ||
+          (url.protocol === 'http:' && url.hostname.endsWith('.onion') && allowedOrigin);
+        // No custom ports, credentials, opaque origins or non-web schemes may reach a redirect sink.
+        if (!allowedOrigin || !allowedScheme || url.port || url.username || url.password || !url.hostname)
           return null;
-        return url.href;
+        return new URL(url.pathname + url.search, url.origin).href;
       } catch {
         return null;
       }
@@ -47,7 +51,8 @@
     function getSafeHistoryDestination(value) {
       try {
         const url = new URL(value);
-        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+        if (!['http:', 'https:'].includes(url.protocol) || !url.hostname ||
+            url.origin === 'null' || url.username || url.password)
           return null;
         return url.href;
       } catch {

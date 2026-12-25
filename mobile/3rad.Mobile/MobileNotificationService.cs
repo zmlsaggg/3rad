@@ -2,8 +2,8 @@ using Microsoft.Maui.ApplicationModel;
 
 #if ANDROID
 using Android.App;
+using AndroidX.Core.App;
 using Android.Content;
-using Android.OS;
 #endif
 #if IOS || MACCATALYST
 using UserNotifications;
@@ -33,7 +33,7 @@ internal static class MobileNotificationService
         try
         {
             var center = UNUserNotificationCenter.Current;
-            var tcs = new TaskCompletionSource<bool>();
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             center.RequestAuthorization(UNAuthorizationOptions.Alert | UNAuthorizationOptions.Sound,
                 (granted, error) => tcs.TrySetResult(granted && error is null));
             return await tcs.Task;
@@ -58,7 +58,7 @@ internal static class MobileNotificationService
             if (manager is null)
                 return false;
 
-            if (Build.VERSION.SdkInt >= BuildVersionCodes.O)
+            if (OperatingSystem.IsAndroidVersionAtLeast(26))
             {
                 var channel = new NotificationChannel(ChannelId, ChannelName, NotificationImportance.Default)
                 {
@@ -67,9 +67,7 @@ internal static class MobileNotificationService
                 manager.CreateNotificationChannel(channel);
             }
 
-            var builder = Build.VERSION.SdkInt >= BuildVersionCodes.O
-                ? new Notification.Builder(context, ChannelId)
-                : new Notification.Builder(context);
+            var builder = new NotificationCompat.Builder(context, ChannelId);
             var icon = context.ApplicationInfo?.Icon ?? Android.Resource.Drawable.IcDialogInfo;
             builder.SetSmallIcon(icon)
                 .SetContentTitle(title)
@@ -92,7 +90,7 @@ internal static class MobileNotificationService
             var trigger = UNTimeIntervalNotificationTrigger.CreateTrigger(1, false);
             var request = UNNotificationRequest.FromIdentifier(
                 Guid.NewGuid().ToString("N"), content, trigger);
-            var tcs = new TaskCompletionSource<bool>();
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             UNUserNotificationCenter.Current.AddNotificationRequest(
                 request, error => tcs.TrySetResult(error is null));
             return await tcs.Task;

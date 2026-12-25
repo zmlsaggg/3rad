@@ -1,11 +1,10 @@
+using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 
 namespace ThreeRad.Mobile;
 
 public sealed class App : Application
 {
-    public App()
-    {
-        MainPage = new NavigationPage(new MainPage());
-    }
+    protected override Window CreateWindow(IActivationState? activationState) =>
+        new(new NavigationPage(new MainPage()));
 }
