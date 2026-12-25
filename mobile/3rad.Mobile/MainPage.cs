@@ -273,7 +273,7 @@ public sealed class MainPage : ContentPage
             {
                 Text = title,
                 FontSize = 12,
-                FontAttributes = active ? FontAttributes.SemiBold : FontAttributes.None,
+                FontAttributes = active ? FontAttributes.Bold : FontAttributes.None,
                 TextColor = active ? Colors.White : Color.FromArgb("#B8BECA"),
                 LineBreakMode = LineBreakMode.TailTruncation,
                 VerticalTextAlignment = TextAlignment.Center,
