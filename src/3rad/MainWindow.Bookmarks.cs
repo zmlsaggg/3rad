@@ -75,7 +75,7 @@ public partial class MainWindow
             var title = string.IsNullOrWhiteSpace(_activeTab.Title)
                 ? new Uri(url).IdnHost
                 : _activeTab.Title;
-            _bookmarkStore.AddOrUpdate(title, url, _faviconStore.GetDataUrl(url));
+            _bookmarkStore.AddOrUpdate(title, url);
         }
 
         RefreshBookmarksBar();
@@ -100,7 +100,7 @@ public partial class MainWindow
         var title = sourceTab is null || string.IsNullOrWhiteSpace(sourceTab.Title)
             ? new Uri(url).IdnHost
             : sourceTab.Title;
-        _bookmarkStore.AddOrUpdate(title, url, _faviconStore.GetDataUrl(url));
+        _bookmarkStore.AddOrUpdate(title, url);
         RefreshBookmarksBar();
         UpdateCurrentBookmarkButton();
         SendBookmarksState();
@@ -210,9 +210,15 @@ public partial class MainWindow
     private string BuildBookmarksState() => JsonSerializer.Serialize(new
     {
         type = "state",
-        items = _bookmarkStore.GetAll().Select(bookmark => bookmark with
+        items = _bookmarkStore.GetAll().Select(bookmark => new
         {
-            IconDataUrl = bookmark.IconDataUrl ?? _faviconStore.GetDataUrl(bookmark.Url)
+            bookmark.Id,
+            bookmark.Title,
+            bookmark.Url,
+            bookmark.CreatedUtc,
+            bookmark.ModifiedUtc,
+            bookmark.IsDeleted,
+            iconDataUrl = _faviconStore.GetDataUrl(bookmark.Url)
         }).ToArray()
     }, JsonSerializerOptions.Web);
 
