@@ -1711,7 +1711,7 @@ public partial class MainWindow : Window
                 Credentials = _passwordVault.GetAll().Select(item =>
                     new SyncCredential(item.Host, item.Username, item.Password, item.DisplayName, item.UpdatedUtc)).ToList(),
                 Cookies = cookieTracker.Stamp(localCookies).ToList(),
-                Bookmarks = _bookmarkStore.GetAll().Select(item =>
+                Bookmarks = _bookmarkStore.ExportForSync().Select(item =>
                     new SyncBookmark(item.Id, item.Title, item.Url, item.ModifiedUtc, item.IsDeleted)).ToList()
             };
 
