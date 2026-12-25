@@ -18,6 +18,7 @@ internal sealed class MobileSettingsPage : ContentPage
     private readonly Switch _thirdPartyCookies = new();
     private readonly Switch _notifications = new();
     private readonly Switch _restoreTabs = new();
+    private readonly Switch _memorySaver = new();
 
     public event EventHandler? SettingsChanged;
     public event EventHandler? HistoryCleared;
@@ -49,6 +50,7 @@ internal sealed class MobileSettingsPage : ContentPage
         _thirdPartyCookies.IsToggled = settings.BlockThirdPartyCookies;
         _notifications.IsToggled = settings.NotificationsEnabled;
         _restoreTabs.IsToggled = settings.RestoreTabsOnStartup;
+        _memorySaver.IsToggled = settings.MemorySaverEnabled;
         _trustedSites.Text = string.Join(Environment.NewLine, settings.TrustedScriptSites);
 
         var content = new VerticalStackLayout
@@ -91,6 +93,8 @@ internal sealed class MobileSettingsPage : ContentPage
                     TextColor = Color.FromArgb("#9ca0ad"),
                     FontSize = 12
                 },
+                Section("Производительность"),
+                Toggle("Экономия памяти · закрывать фоновые WebView", _memorySaver),
                 Section("Удобство"),
                 Toggle("Восстанавливать вкладки при запуске", _restoreTabs),
                 Section("Уведомления"),
@@ -134,6 +138,7 @@ internal sealed class MobileSettingsPage : ContentPage
         _httpsOnly.Toggled += (_, e) => { _settings.HttpsOnlyEnabled = e.Value; SaveSettings(); };
         _thirdPartyCookies.Toggled += (_, e) => { _settings.BlockThirdPartyCookies = e.Value; SaveSettings(); };
         _restoreTabs.Toggled += (_, e) => { _settings.RestoreTabsOnStartup = e.Value; SaveSettings(); };
+        _memorySaver.Toggled += (_, e) => { _settings.MemorySaverEnabled = e.Value; SaveSettings(); };
         _notifications.Toggled += async (_, e) =>
         {
             _settings.NotificationsEnabled = e.Value;
