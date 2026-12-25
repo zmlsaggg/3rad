@@ -1028,6 +1028,11 @@ public sealed class MainPage : ContentPage
         var page = new MobileSettingsPage(_settings, _historyStore, _passwordVault);
         page.SettingsChanged += (_, _) => ApplySettingsToTabs();
 #if ANDROID
+        page.ClearBrowsingDataRequested += async () =>
+        {
+            await Navigation.PopModalAsync();
+            await OpenClearBrowsingDataAsync();
+        };
         page.SiteSettingsRequested += async () =>
         {
             await Navigation.PopModalAsync();
@@ -1051,6 +1056,80 @@ public sealed class MainPage : ContentPage
         };
         page.SyncRequested += async password => await SyncDevicesAsync(password);
         await Navigation.PushModalAsync(CreateStyledNavigationPage(page));
+    }
+
+    private async Task OpenClearBrowsingDataAsync()
+    {
+        var page = new MobileClearBrowsingDataPage(ClearBrowsingDataAsync);
+        await Navigation.PushModalAsync(CreateStyledNavigationPage(page));
+    }
+
+    private async Task ClearBrowsingDataAsync(MobileClearBrowsingDataOptions options)
+    {
+        if (options.ClearHistory)
+            await _historyStore.ClearAsync(options.HistorySinceUtc);
+
+        if (options.ClearPasswords)
+            await _passwordVault.ClearAllAsync();
+
+        if (options.ClearTabSession)
+        {
+            await _sessionStore.ClearAsync();
+            // The currently open tabs stay alive, but this process will not write the
+            // session back after the user explicitly removed it.
+            _sessionRestoreBlocked = true;
+        }
+
+        if (options.ClearSitePermissions)
+        {
+            await _sitePermissionStore.ClearAsync();
+#if ANDROID
+            Android.Webkit.GeolocationPermissions.Instance.ClearAll();
+#endif
+        }
+
+#if ANDROID
+        if (options.ClearCookies)
+        {
+            var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Android.Webkit.CookieManager.Instance?.RemoveAllCookies(new CookieRemovalCallback(completed));
+            Android.Webkit.CookieManager.Instance?.Flush();
+            if (Android.Webkit.CookieManager.Instance is not null)
+                await completed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        }
+
+        foreach (var tab in _tabs)
+        {
+            if (tab.Browser?.Handler?.PlatformView is not Android.Webkit.WebView native)
+                continue;
+            if (options.ClearCache)
+                native.ClearCache(true);
+        }
+
+        if (options.ClearSiteData)
+            Android.Webkit.WebStorage.Instance?.DeleteAllData();
+
+        if (options.ClearDownloadHistory || options.DeleteDownloadedFiles)
+            MobileDownloadService.ClearList(options.DeleteDownloadedFiles);
+
+        if (options.ClearCookies || options.ClearCache || options.ClearSiteData)
+        {
+            foreach (var tab in _tabs)
+                if (tab.Browser is not null)
+                    tab.Browser.Reload();
+        }
+#else
+        if (options.ClearCookies || options.ClearCache || options.ClearSiteData ||
+            options.ClearDownloadHistory || options.DeleteDownloadedFiles)
+            throw new PlatformNotSupportedException("Очистка данных системного WebView доступна в Android-сборке.");
+#endif
+    }
+
+#if ANDROID
+    private sealed class CookieRemovalCallback(TaskCompletionSource<bool> completion)
+        : Java.Lang.Object, Android.Webkit.IValueCallback
+    {
+        public void OnReceiveValue(Java.Lang.Object? value) => completion.TrySetResult(true);
     }
 
 #if ANDROID
