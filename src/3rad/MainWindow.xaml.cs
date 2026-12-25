@@ -528,9 +528,21 @@ public partial class MainWindow : Window
                   window.__3radPasswordCaptureInstalled = true;
                   const visiblePassword = () => [...document.querySelectorAll('input[type="password"]:not([disabled])')]
                     .some(field => field.getClientRects().length && getComputedStyle(field).visibility !== 'hidden');
-                  const scanPasswordForm = () => window.chrome?.webview?.postMessage({
-                    type: 'credentialFormDetected', hasPassword: visiblePassword()
-                  });
+                  let lastPasswordState = null;
+                  let scanScheduled = false;
+                  const scanPasswordForm = () => {
+                    if (scanScheduled) return;
+                    scanScheduled = true;
+                    requestAnimationFrame(() => {
+                      scanScheduled = false;
+                      const hasPassword = visiblePassword();
+                      if (hasPassword === lastPasswordState) return;
+                      lastPasswordState = hasPassword;
+                      window.chrome?.webview?.postMessage({
+                        type: 'credentialFormDetected', hasPassword
+                      });
+                    });
+                  };
                   window.__3radScanPasswordForm = scanPasswordForm;
                   const installObserver = () => {
                     if (document.documentElement && !window.__3radPasswordObserver) {
@@ -1932,7 +1944,9 @@ public partial class MainWindow : Window
 
     private async Task OpenInternalPageAsync(string page, string section = "")
     {
-        var tab = _tabs.FirstOrDefault(IsOpenIn) ?? (InternalPages.IsInternal(_activeTab?.Url) ? _activeTab : null);
+        var tab = _tabs.FirstOrDefault(IsOpenIn) ??
+                  (InternalPages.IsInternal(_activeTab?.Url) ? _activeTab : null) ??
+                  _tabs.FirstOrDefault(item => InternalPages.IsInternal(item.Url));
         if (tab is null)
         {
             await CreateTabAsync(page + section);
