@@ -1,3 +1,4 @@
+using System.Net.Http;
 namespace ThreeRad.Sync;
 
 /// <summary>Android coordinator. Google Play Services supplies a short-lived access token on demand.</summary>
