@@ -1,4 +1,4 @@
-name: Mobile platform builds
+name: Mobile preview builds
 
 on:
   push:
