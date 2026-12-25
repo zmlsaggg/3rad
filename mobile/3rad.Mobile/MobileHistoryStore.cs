@@ -15,6 +15,7 @@ internal sealed class MobileHistoryStore
     private static readonly byte[] Magic = Encoding.ASCII.GetBytes("3RDHST01");
     private const int NonceSize = 12;
     private const int TagSize = 16;
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string _path = Path.Combine(FileSystem.AppDataDirectory, "history.bin");
     private readonly string _legacyPath = Path.Combine(FileSystem.AppDataDirectory, "history.json");
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -96,7 +97,7 @@ internal sealed class MobileHistoryStore
         // One-time migration from the old plaintext JSON file. Keep the legacy copy
         // until the encrypted replacement has been flushed successfully.
         var legacyJson = await File.ReadAllTextAsync(_legacyPath);
-        var legacyEntries = JsonSerializer.Deserialize<List<MobileHistoryEntry>>(legacyJson) ?? [];
+        var legacyEntries = JsonSerializer.Deserialize<List<MobileHistoryEntry>>(legacyJson, JsonOptions) ?? [];
         legacyEntries = legacyEntries
             .Where(entry => entry is not null && IsWebUrl(entry.Url))
             .OrderByDescending(entry => entry.VisitedAt)
@@ -129,7 +130,7 @@ internal sealed class MobileHistoryStore
         {
             using var aes = new AesGcm(key, TagSize);
             aes.Decrypt(nonce, ciphertext, tag, plaintext, Magic);
-            var entries = JsonSerializer.Deserialize<List<MobileHistoryEntry>>(plaintext) ?? [];
+            var entries = JsonSerializer.Deserialize<List<MobileHistoryEntry>>(plaintext, JsonOptions) ?? [];
             // A crash between writing the encrypted file and deleting the legacy copy must
             // not leave the old plaintext history behind indefinitely.
             if (File.Exists(_legacyPath))
@@ -160,7 +161,7 @@ internal sealed class MobileHistoryStore
     {
         Directory.CreateDirectory(FileSystem.AppDataDirectory);
         var key = await GetKeyAsync(create: true);
-        var plaintext = JsonSerializer.SerializeToUtf8Bytes(entries, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var plaintext = JsonSerializer.SerializeToUtf8Bytes(entries, JsonOptions);
         var nonce = RandomNumberGenerator.GetBytes(NonceSize);
         var tag = new byte[TagSize];
         var ciphertext = new byte[plaintext.Length];
