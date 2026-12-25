@@ -141,7 +141,7 @@ internal sealed class MobileDataTransferPage : ContentPage
         {
             Text = text,
             FontSize = 12,
-            FontAttributes = FontAttributes.SemiBold,
+            FontAttributes = FontAttributes.Bold,
             HeightRequest = 43,
             CornerRadius = 12,
             BackgroundColor = Color.FromArgb(background),
