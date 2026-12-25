@@ -42,9 +42,16 @@ internal static class MobilePasswordCapture
                 return;
             if (Bridges.TryGetValue(native, out _))
                 return;
-            var bridge = new MobilePasswordJsBridge(onCredential);
-            Bridges.Add(native, bridge);
-            native.AddJavascriptInterface(bridge, "ThreeRad");
+            try
+            {
+                var bridge = new MobilePasswordJsBridge(onCredential);
+                Bridges.Add(native, bridge);
+                native.AddJavascriptInterface(bridge, "ThreeRad");
+            }
+            catch
+            {
+                // Password capture is optional; a bridge failure must not stop page rendering.
+            }
         }
 
         webView.HandlerChanged += (_, _) => AttachNative();
