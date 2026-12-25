@@ -1131,6 +1131,7 @@ public sealed class MainPage : ContentPage
     {
         public void OnReceiveValue(Java.Lang.Object? value) => completion.TrySetResult(true);
     }
+#endif
 
 #if ANDROID
     private async Task OpenSiteSettingsAsync()
