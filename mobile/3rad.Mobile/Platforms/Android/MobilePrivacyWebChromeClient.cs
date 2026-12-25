@@ -13,12 +13,6 @@ internal sealed class MobilePrivacyWebChromeClient(IWebViewHandler handler) : Ma
         if (request is null)
             return;
 
-        if (!OperatingSystem.IsAndroidVersionAtLeast(26))
-        {
-            MainThread.BeginInvokeOnMainThread(() => request.Deny());
-            return;
-        }
-
         _ = ResolveMediaPermissionAsync(request);
     }
 
