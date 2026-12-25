@@ -100,7 +100,7 @@ public partial class MainWindow
         var title = sourceTab is null || string.IsNullOrWhiteSpace(sourceTab.Title)
             ? new Uri(url).IdnHost
             : sourceTab.Title;
-        _bookmarkStore.AddOrUpdate(title, url);
+        _bookmarkStore.AddOrUpdate(title, url, _faviconStore.GetDataUrl(url));
         RefreshBookmarksBar();
         UpdateCurrentBookmarkButton();
         SendBookmarksState();
