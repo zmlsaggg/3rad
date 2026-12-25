@@ -31,14 +31,13 @@ jobs:
     name: iOS Simulator
     runs-on: xcode-27
     timeout-minutes: 45
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.3_Release_Candidate.app/Contents/Developer
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Verify Xcode toolchain
+      - name: Select Xcode 27.3 toolchain
         run: |
+          sudo xcode-select --switch /Applications/Xcode_27.3_Release_Candidate.app/Contents/Developer
           xcodebuild -version
           test "$(xcodebuild -version | awk '/^Xcode / { print $2 }')" = "27.3"
 
@@ -79,8 +78,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Verify Xcode toolchain
+      - name: Select Xcode 27.3 toolchain
         run: |
+          sudo xcode-select --switch /Applications/Xcode_27.3_Release_Candidate.app/Contents/Developer
           xcodebuild -version
           test "$(xcodebuild -version | awk '/^Xcode / { print $2 }')" = "27.3"
 
