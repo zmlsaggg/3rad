@@ -52,6 +52,8 @@
     main { padding: 36px 0 60vh; }
     h1 { margin: 0 0 28px; font-size: 32px; font-weight: 700; line-height: 1.1; letter-spacing: -.035em; }
     section { margin-bottom: 36px; }
+    /* Navigation items are tabs: only the chosen section is shown. */
+    section[hidden] { display: none; }
     h2 { margin: 0 0 12px 4px; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
     .card { padding: 4px 22px; }
     .row {
@@ -175,6 +177,22 @@
       nav a { justify-content: center; padding: 0; }
       nav a span, .brand span { display: none; }
       .brand { justify-content: center; margin-left: 0; }
+    }
+    /* Sync: a hero card, then one card per kind of data. */
+    .sync-hero { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:16px; align-items:center; padding:18px 22px; margin-bottom:10px; }
+    .sync-icon { display:grid; place-items:center; width:44px; height:44px; border-radius:15px; background:var(--accent-soft); color:var(--accent); }
+    .sync-icon svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+    .sync-text { display:flex; flex-direction:column; gap:4px; min-width:0; }
+    .sync-text b { font-size:15px; }
+    .sync-text span { color:var(--muted); font-size:12.5px; line-height:1.5; }
+    .sync-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-bottom:10px; }
+    .sync-item { display:flex; flex-direction:column; gap:4px; padding:14px 16px; }
+    .sync-item b { font-size:13.5px; }
+    .sync-item span { color:var(--muted); font-size:12px; line-height:1.45; }
+    @media (max-width: 620px) {
+      .sync-hero { grid-template-columns:auto minmax(0,1fr); }
+      .sync-hero .button { grid-column:1 / -1; justify-self:stretch; }
+      .sync-grid { grid-template-columns:minmax(0,1fr); }
     }
     /* The page gets this narrow when the AI panel is open next to it. */
     @media (max-width: 620px) {
@@ -329,8 +347,20 @@
 
       <section id="sync">
         <h2>Синхронизация устройств</h2>
+        <div class="card matte sync-hero">
+          <div class="sync-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2"/></svg></div>
+          <div class="sync-text">
+            <b>Облачная синхронизация</b>
+            <span>Объединяет историю, пароли и cookies между Windows и Android через Google Drive. На обоих устройствах нужен один мастер-пароль.</span>
+          </div>
+          <button class="button primary" id="sync-devices" type="button">Синхронизировать</button>
+        </div>
+        <div class="sync-grid">
+          <div class="card matte sync-item"><b>История</b><span>Адреса и время посещений</span></div>
+          <div class="card matte sync-item"><b>Пароли</b><span>Шифруются мастер-паролем</span></div>
+          <div class="card matte sync-item"><b>Cookies</b><span>Переносятся частично, на Android с ограничениями</span></div>
+        </div>
         <div class="card matte">
-          <div class="row"><div><b>Облачная синхронизация</b><span>Объединяет историю, пароли и cookies между Windows и Android через Google Drive. На обоих устройствах нужен один мастер-пароль.</span></div><button class="button primary" id="sync-devices" type="button">Синхронизировать</button></div>
           <div class="row"><div><b>Приватное окно</b><span>Открывает отдельный временный профиль. История, cookies и данные сайта удаляются после закрытия окна.</span></div><button class="button" id="open-private-window" type="button">Новое окно инкогнито</button></div>
         </div>
       </section>
@@ -579,12 +609,6 @@
           Array.isArray(data.themes) && Array.isArray(data.aiServices) && data.update && data.extensions) {
         lastState = data;
         renderState(data);
-        // The first state changes the page height, so repeat the scroll to the linked section.
-        if (!opened && location.hash) {
-          const sectionId = location.hash.slice(1);
-          if (/^(?:search|look|ai|privacy|tor|memory|tabs|import|bookmarks|sync|about)$/.test(sectionId))
-            document.getElementById(sectionId)?.scrollIntoView({ behavior: 'instant' });
-        }
         opened = true;
       }
       if (data?.type === 'theme') {
@@ -592,29 +616,29 @@
       }
     });
 
-    // Highlight the section at the top of the window.
+    // Navigation items are tabs: one section is shown at a time, the page starts at its top.
     const links = [...document.querySelectorAll('nav a')];
-    const sections = links.map(link => document.querySelector(link.hash));
-    const topOf = section => section.getBoundingClientRect().top;
-    let current, currentTop;
-    function highlight() {
-      current = sections.findLast(section => topOf(section) < 160) ?? sections[0];
-      currentTop = topOf(current);
-      links.forEach((link, i) => link.classList.toggle('current', sections[i] === current));
+    const sectionIds = links.map(link => link.hash.slice(1));
+    function showSection(id, { scroll = true } = {}) {
+      const target = sectionIds.includes(id) ? id : 'search';
+      links.forEach(link => {
+        const active = link.hash === '#' + target;
+        link.classList.toggle('current', active);
+        if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+      });
+      document.querySelectorAll('main section').forEach(section => { section.hidden = section.id !== target; });
+      if (scroll) scrollTo({ top: 0, behavior: 'instant' });
+      return target;
     }
-    addEventListener('scroll', highlight, { passive: true });
-    // Opening the AI panel makes the page narrower and longer. Keep the section where it was.
-    addEventListener('resize', () => {
-      scrollBy({ top: topOf(current) - currentTop, behavior: 'instant' });
-      highlight();
-    });
-    highlight();
-
-    // Sections are not pages: scroll without adding entries to the Back history.
-    links.forEach((link, i) => link.addEventListener('click', event => {
+    links.forEach(link => link.addEventListener('click', event => {
       event.preventDefault();
-      sections[i].scrollIntoView();
+      const target = link.hash.slice(1);
+      showSection(target);
+      // Keep the address in sync without adding Back history entries.
+      history.replaceState(null, '', '#' + target);
     }));
+    addEventListener('hashchange', () => showSection(location.hash.slice(1)));
+    showSection(location.hash.slice(1), { scroll: false });
 
     post({ type: 'ready' });
   </script>
