@@ -425,9 +425,12 @@ public partial class MainWindow : Window
         {
             var view = new WebView2CompositionControl
             {
-                // Keep the native child hidden until its first document is ready. This prevents
-                // the white/empty WebView2 surface from flashing over the browser background.
-                Visibility = Visibility.Collapsed
+                // WebView2 needs a laid-out control to initialize; a Collapsed control can stay
+                // without a browser surface forever. Keep it laid out but invisible until the
+                // first document is ready, so the white/empty surface does not flash.
+                Visibility = Visibility.Visible,
+                Opacity = 0,
+                IsHitTestVisible = false
             };
             var pageColor = (FindResource("PageBackground") as SolidColorBrush)?.Color ?? Colors.Black;
             if (pageColor.A != byte.MaxValue)
@@ -487,7 +490,7 @@ public partial class MainWindow : Window
 
         if (tab.HasCompletedFirstNavigation)
         {
-            tab.View.Visibility = Visibility.Visible;
+            RevealView(tab.View);
             StartupMessage.Visibility = Visibility.Collapsed;
             tab.View.Focus();
         }
@@ -544,9 +547,16 @@ public partial class MainWindow : Window
         if (_activeTab != tab || !_tabs.Contains(tab) || tab.View is null)
             return;
 
-        tab.View.Visibility = Visibility.Visible;
+        RevealView(tab.View);
         StartupMessage.Visibility = Visibility.Collapsed;
         tab.View.Focus();
+    }
+
+    private static void RevealView(WebView2CompositionControl view)
+    {
+        view.Visibility = Visibility.Visible;
+        view.Opacity = 1;
+        view.IsHitTestVisible = true;
     }
 
     private void ConfigureWebView(BrowserTab tab, CoreWebView2 core)
