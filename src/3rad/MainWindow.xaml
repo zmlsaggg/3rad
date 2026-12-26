@@ -135,9 +135,15 @@
                 Background="{DynamicResource ToolbarBackground}"
                 BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="0,0,0,1"
                 Padding="8,3">
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="BookmarksBar" Orientation="Horizontal" />
-            </ScrollViewer>
+            <DockPanel>
+                <Button x:Name="BookmarksBarCloseButton" DockPanel.Dock="Right"
+                        Style="{DynamicResource ToolbarButton}" Content="&#xE711;"
+                        Width="24" Height="24" FontSize="9" Margin="6,0,0,0"
+                        ToolTip="Скрыть панель закладок" />
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="BookmarksBar" Orientation="Horizontal" />
+                </ScrollViewer>
+            </DockPanel>
         </Border>
 
         <Grid Grid.Row="3">
