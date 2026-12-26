@@ -438,7 +438,8 @@ public partial class MainWindow : Window
 
             try
             {
-                await view.EnsureCoreWebView2Async(_environment);
+                // Bounded: a WebView2 that never finishes must show an error, not an endless splash.
+                await view.EnsureCoreWebView2Async(_environment).WaitAsync(TimeSpan.FromSeconds(30));
             }
             catch (Exception ex)
             {
@@ -449,7 +450,9 @@ public partial class MainWindow : Window
                 BrowserHost.Children.Remove(view);
                 view.Dispose();
                 tab.View = null;
-                StartupMessage.Text = "Не удалось открыть вкладку: " + ex.Message;
+                StartupMessage.Text = ex is TimeoutException
+                    ? "Вкладка не загрузилась за 30 секунд. Закройте msedgewebview2.exe в диспетчере задач и откройте вкладку снова."
+                    : "Не удалось открыть вкладку: " + ex.Message;
                 StartupMessage.Visibility = Visibility.Visible;
                 return;
             }
