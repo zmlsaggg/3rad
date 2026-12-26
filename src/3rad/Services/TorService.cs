@@ -73,6 +73,24 @@ internal sealed class TorService : IDisposable
         "}"
     });
 
+    public Uri StartPacServer()
+    {
+        ThrowIfDisposed();
+        if (_pacListener is not null)
+        {
+            var active = (IPEndPoint)_pacListener.LocalEndpoint;
+            return new Uri($"http://127.0.0.1:{active.Port}/onion-proxy.pac");
+        }
+
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start(8);
+        _pacListener = listener;
+        _pacCancellation = new CancellationTokenSource();
+        _pacServerTask = Task.Run(() => ServePacRequestsAsync(listener, _pacCancellation.Token));
+        var endpoint = (IPEndPoint)listener.LocalEndpoint;
+        return new Uri($"http://127.0.0.1:{endpoint.Port}/onion-proxy.pac");
+    }
+
     /// <summary>Serves PAC over a loopback HTTP endpoint and never binds to a public interface.</summary>
     private async Task ServePacRequestsAsync(TcpListener listener, CancellationToken token)
     {
