@@ -914,28 +914,9 @@ public partial class MainWindow : Window
         _ = ActivateTabAsync(_tabs[next]);
     }
 
-    /// <summary>
-    /// Asks the engine to trim the memory of background tabs (native WebView2 setting) and to
-    /// return the active tab to normal size.
-    /// </summary>
-    private void ApplyMemoryTargets()
-    {
-        foreach (var tab in _tabs.ToArray())
-        {
-            if (tab.View?.CoreWebView2 is not { } core)
-                continue;
-
-            var background = _settings.MemorySaverEnabled && tab != _activeTab;
-            var level = background ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
-            if (core.MemoryUsageTargetLevel != level)
-                core.MemoryUsageTargetLevel = level;
-        }
-    }
-
     // Suspended tabs keep their page and Back/Forward history; WebView2 resumes them when shown.
     private async Task SuspendInactiveTabsAsync()
     {
-        ApplyMemoryTargets();
         if (!_settings.MemorySaverEnabled)
             return;
 
