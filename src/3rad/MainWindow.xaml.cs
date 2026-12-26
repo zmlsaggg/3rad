@@ -113,6 +113,7 @@ public partial class MainWindow : Window
 
     public MainWindow(bool privateBrowsing, string? privateStartUrl = null)
     {
+        CrashLog.Info("MainWindow: constructor start");
         _isPrivateBrowsing = privateBrowsing;
         _privateProfilePath = privateBrowsing
             ? Path.Combine(Path.GetTempPath(), "3rad-private-" + Guid.NewGuid().ToString("N"))
@@ -189,6 +190,7 @@ public partial class MainWindow : Window
         UpdateCurrentBookmarkButton();
         // Begin WebView2/Chromium startup while the WPF window and controls are still being built.
         // OnLoaded can then use the ready environment instead of starting the browser cold.
+        CrashLog.Info("MainWindow: constructor done, starting WebView2 environment");
         _environmentTask = StartBrowserEnvironmentAsync();
 
         _memoryTimer.Tick += async (_, _) =>
@@ -282,7 +284,11 @@ public partial class MainWindow : Window
                 LoadDownloadHistory();
             _ = _adultSiteFilter.RefreshAsync();
             _ = CheckForUpdatesAsync(force: true);
-            _environment = await _environmentTask;
+            CrashLog.Info("OnLoaded: waiting for WebView2 environment");
+            // WebView2 can wait forever on a locked profile (for example after an unclean exit).
+            // A bounded wait turns a silent hang into a message the user can act on.
+            _environment = await _environmentTask.WaitAsync(TimeSpan.FromSeconds(45));
+            CrashLog.Info("OnLoaded: WebView2 environment ready");
 
             if (_pendingStartupNavigation is { } pendingNavigation)
             {
@@ -305,8 +311,12 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            CrashLog.Write("OnLoaded startup", ex);
+            var detail = ex is TimeoutException
+                ? "WebView2 не ответил за 45 секунд. Закройте все окна msedgewebview2.exe в диспетчере задач и запустите 3rad снова."
+                : ex.Message;
             StartupMessage.Text =
-                "Не удалось запустить WebView2. Установите Microsoft Edge WebView2 Runtime.\n\n" + ex.Message;
+                "Не удалось запустить WebView2. Установите Microsoft Edge WebView2 Runtime.\n\n" + detail;
             StartupMessage.Visibility = Visibility.Visible;
         }
     }
