@@ -191,12 +191,20 @@ public partial class MainWindow : Window
         // OnLoaded can then use the ready environment instead of starting the browser cold.
         _environmentTask = StartBrowserEnvironmentAsync();
 
-        _memoryTimer.Tick += async (_, _) => await SuspendInactiveTabsAsync();
+        _memoryTimer.Tick += async (_, _) =>
+        {
+            try { await SuspendInactiveTabsAsync(); }
+            catch (Exception ex) { CrashLog.Write("memory timer", ex); }
+        };
         _memoryTimer.Start();
         _updateCheckTimer.Tick += async (_, _) =>
         {
-            await CheckForUpdatesAsync(force: false);
-            await UpdateExtensionsAsync(force: false);
+            try
+            {
+                await CheckForUpdatesAsync(force: false);
+                await UpdateExtensionsAsync(force: false);
+            }
+            catch (Exception ex) { CrashLog.Write("update timer", ex); }
         };
         UpdateProtectionButton();
     }
