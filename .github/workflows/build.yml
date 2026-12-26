@@ -49,6 +49,9 @@ jobs:
         env:
           # Build and PR validation need read-only access to the public previous feed.
           GITHUB_TOKEN: ${{ github.token }}
+          WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          WINDOWS_SIGNING_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+          WINDOWS_SIGNING_TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL }}
         run: ./scripts/Build-Velopack.ps1 -Version "0.1.${{ github.run_number }}"
 
       - name: Upload Velopack artifacts

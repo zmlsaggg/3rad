@@ -101,7 +101,38 @@ $packArgs = @(
     "--delta", "BestSpeed",
     "--noPortable"
 )
-Invoke-Native $vpk $packArgs "Velopack packaging failed"
+# Optional Authenticode signing. Set WINDOWS_SIGNING_PFX_BASE64 (and the password) in GitHub secrets.
+# Without them the package is unsigned, which Chrome and SmartScreen may flag as unknown.
+$signingPfxPath = $null
+$signingEnabled = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_PFX_BASE64)
+if ($signingEnabled) {
+    $signingPfxPath = Join-Path ([System.IO.Path]::GetTempPath()) "3rad-signing-$([guid]::NewGuid().ToString('N')).pfx"
+    [System.IO.File]::WriteAllBytes($signingPfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_BASE64))
+    $timestampUrl = if ([string]::IsNullOrWhiteSpace($env:WINDOWS_SIGNING_TIMESTAMP_URL)) { "http://timestamp.digicert.com" } else { $env:WINDOWS_SIGNING_TIMESTAMP_URL }
+    $signParams = "/f `"$signingPfxPath`" /p `"$($env:WINDOWS_SIGNING_PFX_PASSWORD)`" /fd sha256 /tr $timestampUrl /td sha256"
+    $packArgs += @("--signParams", $signParams)
+    Write-Host "Authenticode signing enabled."
+}
+else {
+    Write-Host "Authenticode signing not configured; building an unsigned package."
+}
+
+try {
+    Invoke-Native $vpk $packArgs "Velopack packaging failed"
+}
+finally {
+    if ($signingPfxPath -and (Test-Path $signingPfxPath)) { Remove-Item -LiteralPath $signingPfxPath -Force }
+}
+
+if ($signingEnabled) {
+    foreach ($signedFile in @(Get-ChildItem -LiteralPath $outputPath -Filter "*-win-Setup.exe" -File) + @(Get-ChildItem -LiteralPath $publishPath -Filter "3rad.exe" -File)) {
+        $signature = Get-AuthenticodeSignature -LiteralPath $signedFile.FullName
+        if ($signature.Status -ne "Valid") {
+            throw "Signature check failed for $($signedFile.Name): $($signature.Status)"
+        }
+        Write-Host "Signed and verified: $($signedFile.Name)"
+    }
+}
 
 # Keep a stable setup name for downloads and for one-time migration from old Inno builds.
 $generatedSetup = Get-ChildItem -LiteralPath $outputPath -Filter "*-win-Setup.exe" -File |
