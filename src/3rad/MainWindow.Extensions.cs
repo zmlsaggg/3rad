@@ -43,33 +43,42 @@ public partial class MainWindow
         await UpdateExtensionsAsync(force: false);
     }
 
+    private static string? JsonString(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private static bool JsonBool(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+
     private async Task HandleExtensionsMessageAsync(CoreWebView2 core, string json)
     {
         using var message = JsonDocument.Parse(json);
         var root = message.RootElement;
-        var type = root.GetProperty("type").GetString();
+        // Pages send partial messages; a missing field must not throw on the UI thread.
+        var type = JsonString(root, "type");
         switch (type)
         {
             case "ready":
                 core.PostWebMessageAsJson(BuildExtensionsState());
                 return;
             case "list":
-                await SendStoreItemsAsync(core, root.GetProperty("source").GetString()!, root.GetProperty("value").GetString()!);
+                await SendStoreItemsAsync(core, JsonString(root, "source") ?? "", JsonString(root, "value") ?? "");
                 return;
             case "update":
                 await UpdateExtensionsAsync(force: true);
                 return;
         }
 
-        var id = root.GetProperty("id").GetString()!;
-        if (!ExtensionStore.IsId(id))
+        var id = JsonString(root, "id");
+        if (id is null || !ExtensionStore.IsId(id))
             return;
 
         var installed = _extensions.Installed.FirstOrDefault(extension => extension.Id == id);
         switch (type)
         {
             case "pin":
-                var pinned = root.GetProperty("value").GetBoolean();
+                var pinned = JsonBool(root, "value");
                 if (pinned)
                 {
                     if (!_settings.PinnedExtensions.Contains(id, StringComparer.OrdinalIgnoreCase))
@@ -90,7 +99,7 @@ public partial class MainWindow
                 await InstallExtensionAsync(core.Profile, id, pinAfterInstall: true);
                 break;
             case "enable":
-                var enabled = root.GetProperty("value").GetBoolean();
+                var enabled = JsonBool(root, "value");
                 await RunExtensionJobAsync(id, enabled ? "Включаем…" : "Выключаем…",
                     () => _extensions.SetEnabledAsync(core.Profile, id, enabled));
                 break;
