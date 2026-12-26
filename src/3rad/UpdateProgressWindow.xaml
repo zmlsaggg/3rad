@@ -57,6 +57,8 @@
                     <TextBlock x:Name="StatusText" Text="Подготавливаем загрузку…" FontSize="12" Foreground="#AAB5C4"/>
                     <TextBlock x:Name="PercentText" DockPanel.Dock="Right" Text="0%" FontSize="12"
                                FontWeight="SemiBold" Foreground="#75E4FF"/>
+                    <TextBlock x:Name="EtaText" DockPanel.Dock="Right" Text="подсчёт времени…" FontSize="12"
+                               Foreground="#AAB5C4" Margin="0,0,14,0"/>
                 </DockPanel>
             </StackPanel>
             <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
