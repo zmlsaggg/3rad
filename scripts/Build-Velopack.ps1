@@ -19,22 +19,6 @@ function Invoke-Native([string] $Executable, [string[]] $Arguments, [string] $Fa
     }
 }
 
-# Network steps (tool install, previous feed download) are retried: a transient GitHub/NuGet
-# failure must not fail the whole release build.
-function Invoke-NativeWithRetry([string] $Executable, [string[]] $Arguments, [string] $FailureMessage, [int] $Attempts = 3) {
-    for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
-        try {
-            Invoke-Native $Executable $Arguments $FailureMessage
-            return
-        }
-        catch {
-            if ($attempt -eq $Attempts) { throw }
-            Write-Host "$FailureMessage (attempt $attempt of $Attempts); retrying in 15 seconds."
-            Start-Sleep -Seconds 15
-        }
-    }
-}
-
 $publishPath = Join-Path $repoRoot $PublishDirectory
 $outputPath = Join-Path $repoRoot $OutputDirectory
 $toolPath = Join-Path ([System.IO.Path]::GetTempPath()) "3rad-vpk-$VpkVersion"
@@ -56,7 +40,7 @@ Invoke-Native "dotnet" @(
 if (Test-Path $toolPath) {
     Remove-Item -LiteralPath $toolPath -Recurse -Force
 }
-Invoke-NativeWithRetry "dotnet" @(
+Invoke-Native "dotnet" @(
     "tool", "install", "vpk",
     "--tool-path", $toolPath,
     "--version", $VpkVersion
@@ -98,7 +82,7 @@ if ($hasPreviousVelopackRelease) {
     if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_TOKEN)) {
         $downloadArgs += @("--token", $env:GITHUB_TOKEN)
     }
-    Invoke-NativeWithRetry $vpk $downloadArgs "Downloading the previous Velopack release failed"
+    Invoke-Native $vpk $downloadArgs "Downloading the previous Velopack release failed"
 }
 
 $packArgs = @(
