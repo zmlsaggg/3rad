@@ -182,6 +182,7 @@
                     </Grid>
                     <Button x:Name="MenuNewTab" Tag="&#xE710;" Content="Новая вкладка" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuDownloads" Tag="&#xE896;" Content="Загрузки" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuSnapshot" Tag="&#xE722;" Content="Снимок страницы" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuHistory" Tag="&#xE81C;" Content="История" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuManagePasswords" Tag="&#xE72E;" Content="Менеджер паролей" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuBookmarks" Tag="★" Content="Закладки" Style="{StaticResource MenuItemButton}" />
