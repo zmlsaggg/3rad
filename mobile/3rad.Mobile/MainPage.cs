@@ -261,44 +261,38 @@ public sealed class MainPage : ContentPage
         TextColor = Colors.White,
     };
 
+    // Startup must reach a usable browser quickly. Heavy work (filter-list parsing, secure-storage
+    // key creation on first launch) is bounded by timeouts and never blocks the first tab for long.
     private async Task RestoreSessionAsync()
     {
         if (_restoring)
             return;
         _restoring = true;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            await MobilePrivacyPlatform.PrepareAsync();
-            try
+            // Filter lists keep loading in the background; wait at most 1.5 s so the first page
+            // is usually filtered without delaying the window.
+            var filtersReady = Task.WhenAny(MobilePrivacyPlatform.PrepareAsync(), Task.Delay(TimeSpan.FromSeconds(1.5)));
+
+            var bookmarksReady = LoadBookmarksSafeAsync();
+            var sessionLoad = LoadSessionSafeAsync();
+            await Task.WhenAll(filtersReady, bookmarksReady, sessionLoad);
+            StartupTrace("state ready", clock);
+
+            var (sessionUrls, sessionError) = await sessionLoad;
+            if (sessionError is not null)
             {
-                await _bookmarkStore.InitializeAsync();
-                _bookmarksReady = true;
-            }
-            catch (Exception bookmarkError)
-            {
-                // A damaged/locked bookmark store must never prevent the browser itself from opening.
-                _bookmarkStoreError = bookmarkError.Message;
-                _bookmarksReady = false;
-            }
-            var urls = new List<string>();
-            if (_settings.RestoreTabsOnStartup)
-            {
-                try
-                {
-                    urls = (await _sessionStore.LoadAsync()).ToList();
-                }
-                catch (Exception sessionError)
-                {
-                    // Never overwrite an unreadable encrypted session with a fresh empty session.
-                    _sessionRestoreBlocked = true;
-                    await DisplayAlertAsync(
-                        "Сессия вкладок недоступна",
-                        sessionError.Message + "\n\nФайл сессии сохранён без изменений. Вы можете продолжить просмотр, но текущая сессия не будет перезаписана.",
-                        "Понятно");
-                }
+                // Never overwrite an unreadable encrypted session with a fresh empty session.
+                _sessionRestoreBlocked = true;
+                await DisplayAlertAsync(
+                    "Сессия вкладок недоступна",
+                    sessionError.Message + "\n\nФайл сессии сохранён без изменений. Вы можете продолжить просмотр, но текущая сессия не будет перезаписана.",
+                    "Понятно");
             }
 
-            urls = urls.Where(IsRestorableUrl)
+            var urls = (_settings.RestoreTabsOnStartup ? sessionUrls : new List<string>())
+                .Where(IsRestorableUrl)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Take(MaximumTabs)
                 .ToList();
@@ -312,14 +306,47 @@ public sealed class MainPage : ContentPage
             await Task.Delay(200);
             if (_tabs.Count > 0)
                 await SelectTabAsync(_tabs[^1]);
+            StartupTrace("first tab selected", clock);
         }
         catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine("3rad startup failed: " + ex);
             _status.Text = "Не удалось восстановить вкладки";
             await DisplayAlertAsync("Ошибка запуска 3rad", ex.Message, "Понятно");
         }
         finally { _restoring = false; }
     }
+
+    private async Task LoadBookmarksSafeAsync()
+    {
+        try
+        {
+            await _bookmarkStore.InitializeAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            _bookmarksReady = true;
+        }
+        catch (Exception bookmarkError)
+        {
+            // A damaged, locked or slow bookmark store must never prevent the browser from opening.
+            _bookmarkStoreError = bookmarkError.Message;
+            _bookmarksReady = false;
+        }
+    }
+
+    private async Task<(List<string> Urls, Exception? Error)> LoadSessionSafeAsync()
+    {
+        try
+        {
+            var urls = (await _sessionStore.LoadAsync().WaitAsync(TimeSpan.FromSeconds(10))).ToList();
+            return (urls, null);
+        }
+        catch (Exception error)
+        {
+            return (new List<string>(), error);
+        }
+    }
+
+    private static void StartupTrace(string stage, System.Diagnostics.Stopwatch clock) =>
+        System.Diagnostics.Debug.WriteLine($"3rad startup: {stage} at {clock.ElapsedMilliseconds} ms");
 
     private static bool IsRestorableUrl(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
@@ -358,7 +385,8 @@ public sealed class MainPage : ContentPage
         }
 
 #if ANDROID
-        await RefreshAndroidTabLifecycleAsync(appInBackground: false);
+        // Fire-and-forget: media probing runs JavaScript in pages and must not hold up tab selection.
+        _ = SafeRefreshAndroidTabLifecycleAsync();
 #endif
         foreach (var item in _tabs)
             if (item.Browser is not null)
@@ -1662,6 +1690,12 @@ public sealed class MainPage : ContentPage
             if (playing == false)
                 ReleaseBrowser(tab);
         }
+    }
+
+    private async Task SafeRefreshAndroidTabLifecycleAsync()
+    {
+        try { await RefreshAndroidTabLifecycleAsync(appInBackground: false); }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine("3rad lifecycle: " + error); }
     }
 
     private async Task RefreshAndroidTabLifecycleAsync(bool appInBackground)
