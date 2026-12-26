@@ -24,7 +24,7 @@
     .item { display:grid; grid-template-columns:42px minmax(0,1fr) auto; gap:14px; align-items:center; padding:15px; border:1px solid var(--stroke); border-radius:18px; background:var(--surface); box-shadow:0 12px 30px -28px #0009; }
     .icon { width:42px; height:42px; display:grid; place-items:center; overflow:hidden; border:1px solid var(--stroke); border-radius:14px; background:var(--surface-strong); color:var(--accent); font-weight:800; }
     .icon img { width:26px; height:26px; object-fit:contain; }
-    .icon-fallback { display:none; }
+    .icon-fallback { display:none; } .icon-fallback svg { display:block; }
     .icon-fallback.visible { display:block; }
     .title { font-weight:700; overflow-wrap:anywhere; }
     .url { color:var(--muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -57,7 +57,7 @@
       $('list').replaceChildren(...filtered.map(item => {
         const card = document.createElement('article'); card.className = 'item';
         const icon = document.createElement('div'); icon.className='icon';
-        const mark = document.createElement('span'); mark.className='icon-fallback'; mark.textContent=(new URL(item.url).hostname[0] || '•').toUpperCase();
+        const mark = document.createElement('span'); mark.className='icon-fallback'; mark.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/></svg>';
         const favicon = document.createElement('img'); favicon.alt=''; favicon.loading='lazy'; favicon.referrerPolicy='no-referrer';
         favicon.addEventListener('error',()=>{ favicon.remove(); mark.classList.add('visible'); });
         if (typeof item.iconDataUrl === 'string' && item.iconDataUrl.startsWith('data:image/png;base64,'))

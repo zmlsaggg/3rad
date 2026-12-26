@@ -168,6 +168,13 @@ public partial class MainWindow : Window
         ShieldButton.Click += (_, _) => ToggleTrackingProtection();
         SyncButton.Click += async (_, _) => await SyncDevicesAsync();
         CredentialAutofillButton.Click += async (_, _) => await FillSavedCredentialAsync();
+        BookmarksBarCloseButton.Click += (_, _) =>
+        {
+            _settings.ShowBookmarksBar = false;
+            if (!_isPrivateBrowsing)
+                _settings.Save(SettingsPath);
+            RefreshBookmarksBar();
+        };
         BookmarkCurrentButton.Click += (_, _) => ToggleCurrentBookmark();
         DownloadsButton.Click += async (_, _) => await OpenDownloadsAsync();
         StoreButton.Click += async (_, _) => await OpenStoreAsync();
