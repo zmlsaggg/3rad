@@ -914,9 +914,28 @@ public partial class MainWindow : Window
         _ = ActivateTabAsync(_tabs[next]);
     }
 
+    /// <summary>
+    /// Asks the engine to trim the memory of background tabs (native WebView2 setting) and to
+    /// return the active tab to normal size.
+    /// </summary>
+    private void ApplyMemoryTargets()
+    {
+        foreach (var tab in _tabs.ToArray())
+        {
+            if (tab.View?.CoreWebView2 is not { } core)
+                continue;
+
+            var background = _settings.MemorySaverEnabled && tab != _activeTab;
+            var level = background ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+            if (core.MemoryUsageTargetLevel != level)
+                core.MemoryUsageTargetLevel = level;
+        }
+    }
+
     // Suspended tabs keep their page and Back/Forward history; WebView2 resumes them when shown.
     private async Task SuspendInactiveTabsAsync()
     {
+        ApplyMemoryTargets();
         if (!_settings.MemorySaverEnabled)
             return;
 
@@ -1792,25 +1811,6 @@ public partial class MainWindow : Window
         {
             // A missing or malformed favicon must never affect navigation.
         }
-    }
-
-    private static readonly HttpClient LargeIconHttp = new(new SocketsHttpHandler
-    {
-        ConnectTimeout = TimeSpan.FromSeconds(8),
-        AllowAutoRedirect = false
-    })
-    {
-        Timeout = TimeSpan.FromSeconds(10)
-    };
-
-    private const int MaximumLargeIconBytes = 256 * 1024;
-
-    /// <summary>Width from the PNG IHDR chunk, or 0 when the bytes are not a PNG.</summary>
-    private static int PngWidth(byte[] bytes)
-    {
-        if (bytes.Length < 24 || bytes[0] != 137 || bytes[1] != 80 || bytes[2] != 78 || bytes[3] != 71)
-            return 0;
-        return (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19];
     }
 
     private async Task<bool> EnsurePasswordVaultUnlockedAsync(string reason)
