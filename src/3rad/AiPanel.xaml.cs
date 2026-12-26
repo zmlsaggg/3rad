@@ -82,22 +82,22 @@ public partial class AiPanel : UserControl
             try
             {
                 await view.EnsureCoreWebView2Async(environment);
+                if (_view != view)
+                    return;
+                Configure(view);
             }
             catch (Exception ex)
             {
                 // Closing the panel while it starts can also end here.
+                CrashLog.Write("AI panel", ex);
                 if (_view == view)
                 {
                     Unload();
-                    ErrorText.Text = "Не удалось открыть панель: " + ex.Message;
+                    ErrorText.Text = "Не удалось открыть панель (" + ex.GetType().Name + "): " + ex.Message +
+                                     "\n\nНажмите кнопку ИИ ещё раз, чтобы повторить. Подробности записаны в crash.log.";
                 }
                 return;
             }
-
-            if (_view != view)
-                return;
-
-            Configure(view);
         }
 
         // Null while the view is still starting; the call that created it navigates then.

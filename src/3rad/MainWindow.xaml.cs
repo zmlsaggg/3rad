@@ -2979,7 +2979,8 @@ public partial class MainWindow : Window
     {
         AiButton.Click += async (_, _) =>
         {
-            if (AiPanel.IsVisible)
+            // A panel that failed to start is shown with its error; the button retries it.
+            if (AiPanel.IsVisible && AiPanel.Core is not null)
                 CloseAi();
             else
                 await OpenAiAsync(_settings.LastAiService);
@@ -3011,8 +3012,13 @@ public partial class MainWindow : Window
 
     private async Task OpenAiAsync(string? serviceId)
     {
-        if (_environment is null || !_settings.AiEnabled)
+        if (!_settings.AiEnabled)
             return;
+        if (_environment is null)
+        {
+            DialogWindow.Show(this, "3rad ещё запускается", "Browser engine ещё не готов. Подождите несколько секунд и попробуйте снова.", accept: "Понятно");
+            return;
+        }
 
         var service = VisibleAiServices.FirstOrDefault(item => item.Id == serviceId) ?? VisibleAiServices.FirstOrDefault();
         if (service is null)
