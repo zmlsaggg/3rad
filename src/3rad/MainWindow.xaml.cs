@@ -1662,6 +1662,7 @@ public partial class MainWindow : Window
 
         var imported = 0;
         var failed = 0;
+        var loggedFailures = 0;
         foreach (var sourceCookie in cookies)
         {
             try
@@ -1686,9 +1687,12 @@ public partial class MainWindow : Window
                 cookieManager.AddOrUpdateCookie(cookie);
                 imported++;
             }
-            catch
+            catch (Exception ex)
             {
                 failed++;
+                // Keep the first few reasons so a failing file can be diagnosed from crash.log.
+                if (loggedFailures++ < 5)
+                    CrashLog.Write("cookie import: " + sourceCookie.Domain + " / " + sourceCookie.Name, ex);
             }
         }
 
@@ -1720,7 +1724,8 @@ public partial class MainWindow : Window
     {
         var cookies = await Task.Run(() => BrowserCookieTransferService.ReadJson(path));
         var (imported, failed) = await ApplyCookiesAsync(cookies);
-        return $"JSON импортирован. Найдено: {cookies.Count:N0}; добавлено в профиль 3rad: {imported:N0}; ошибок: {failed:N0}. " +
+        var failureHint = failed > 0 ? " Причины первых ошибок записаны в %LocalAppData%\\3rad\\crash.log." : string.Empty;
+        return $"JSON импортирован. Найдено: {cookies.Count:N0}; добавлено в профиль 3rad: {imported:N0}; ошибок: {failed:N0}.{failureHint} " +
                "Если Twitch или другой сайт уже открыт, 3rad обновит затронутые вкладки.";
     }
 
