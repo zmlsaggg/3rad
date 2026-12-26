@@ -914,9 +914,28 @@ public partial class MainWindow : Window
         _ = ActivateTabAsync(_tabs[next]);
     }
 
+    /// <summary>
+    /// Asks the engine to trim the memory of background tabs (native WebView2 setting) and to
+    /// return the active tab to normal size.
+    /// </summary>
+    private void ApplyMemoryTargets()
+    {
+        foreach (var tab in _tabs.ToArray())
+        {
+            if (tab.View?.CoreWebView2 is not { } core)
+                continue;
+
+            var background = _settings.MemorySaverEnabled && tab != _activeTab;
+            var level = background ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+            if (core.MemoryUsageTargetLevel != level)
+                core.MemoryUsageTargetLevel = level;
+        }
+    }
+
     // Suspended tabs keep their page and Back/Forward history; WebView2 resumes them when shown.
     private async Task SuspendInactiveTabsAsync()
     {
+        ApplyMemoryTargets();
         if (!_settings.MemorySaverEnabled)
             return;
 
@@ -1770,7 +1789,18 @@ public partial class MainWindow : Window
             if (stream is null || core.Source != pageUrl)
                 return;
 
-            var dataUrl = await _faviconStore.SaveAsync(pageUrl, stream);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            var bytes = buffer.ToArray();
+            // The browser hands out a 16 px icon, which looks blurry on tiles. Prefer the site's
+            // own larger touch icon when it is on the same host.
+            if (PngWidth(bytes) < 48 && await TryFetchLargeIconAsync(core, pageUrl) is { } large)
+                bytes = large;
+            if (core.Source != pageUrl)
+                return;
+
+            using var source = new MemoryStream(bytes);
+            var dataUrl = await _faviconStore.SaveAsync(pageUrl, source);
             if (string.IsNullOrWhiteSpace(dataUrl) || core.Source != pageUrl)
                 return;
 
@@ -1792,6 +1822,54 @@ public partial class MainWindow : Window
         {
             // A missing or malformed favicon must never affect navigation.
         }
+    }
+
+    private static readonly HttpClient LargeIconHttp = new(new SocketsHttpHandler
+    {
+        ConnectTimeout = TimeSpan.FromSeconds(8),
+        AllowAutoRedirect = false
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(10)
+    };
+
+    private const int MaximumLargeIconBytes = 256 * 1024;
+
+    /// <summary>Returns a PNG touch icon of the page's own host, or null. Only https and only PNG.</summary>
+    private static async Task<byte[]?> TryFetchLargeIconAsync(CoreWebView2 core, string pageUrl)
+    {
+        try
+        {
+            var json = await core.ExecuteScriptAsync(
+                """(() => { const l = document.querySelector('link[rel~="apple-touch-icon"], link[rel~="apple-touch-icon-precomposed"]'); return l ? l.href : ''; })()""");
+            var href = JsonSerializer.Deserialize<string>(json);
+            if (!Uri.TryCreate(href, UriKind.Absolute, out var iconUri) || iconUri.Scheme != Uri.UriSchemeHttps)
+                return null;
+            if (!Uri.TryCreate(pageUrl, UriKind.Absolute, out var page) ||
+                !string.Equals(iconUri.Host, page.Host, StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            using var response = await LargeIconHttp.GetAsync(iconUri, HttpCompletionOption.ResponseHeadersRead);
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength is > MaximumLargeIconBytes)
+                return null;
+
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            if (bytes.Length > MaximumLargeIconBytes || PngWidth(bytes) < 48)
+                return null;
+            return bytes;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Width from the PNG IHDR chunk, or 0 when the bytes are not a PNG.</summary>
+    private static int PngWidth(byte[] bytes)
+    {
+        if (bytes.Length < 24 || bytes[0] != 137 || bytes[1] != 80 || bytes[2] != 78 || bytes[3] != 71)
+            return 0;
+        return (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19];
     }
 
     private async Task<bool> EnsurePasswordVaultUnlockedAsync(string reason)
@@ -2979,7 +3057,8 @@ public partial class MainWindow : Window
     {
         AiButton.Click += async (_, _) =>
         {
-            if (AiPanel.IsVisible)
+            // A panel that failed to start is shown with its error; the button retries it.
+            if (AiPanel.IsVisible && AiPanel.Core is not null)
                 CloseAi();
             else
                 await OpenAiAsync(_settings.LastAiService);
@@ -3011,8 +3090,13 @@ public partial class MainWindow : Window
 
     private async Task OpenAiAsync(string? serviceId)
     {
-        if (_environment is null || !_settings.AiEnabled)
+        if (!_settings.AiEnabled)
             return;
+        if (_environment is null)
+        {
+            DialogWindow.Show(this, "3rad ещё запускается", "Browser engine ещё не готов. Подождите несколько секунд и попробуйте снова.", accept: "Понятно");
+            return;
+        }
 
         var service = VisibleAiServices.FirstOrDefault(item => item.Id == serviceId) ?? VisibleAiServices.FirstOrDefault();
         if (service is null)
