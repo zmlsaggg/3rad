@@ -490,7 +490,9 @@ public partial class MainWindow : Window
 
         if (tab.HasCompletedFirstNavigation)
         {
-            RevealView(tab.View);
+            tab.View.Visibility = Visibility.Visible;
+            tab.View.Opacity = 1;
+            tab.View.IsHitTestVisible = true;
             StartupMessage.Visibility = Visibility.Collapsed;
             tab.View.Focus();
         }
@@ -547,16 +549,11 @@ public partial class MainWindow : Window
         if (_activeTab != tab || !_tabs.Contains(tab) || tab.View is null)
             return;
 
-        RevealView(tab.View);
+        tab.View.Visibility = Visibility.Visible;
+        tab.View.Opacity = 1;
+        tab.View.IsHitTestVisible = true;
         StartupMessage.Visibility = Visibility.Collapsed;
         tab.View.Focus();
-    }
-
-    private static void RevealView(WebView2CompositionControl view)
-    {
-        view.Visibility = Visibility.Visible;
-        view.Opacity = 1;
-        view.IsHitTestVisible = true;
     }
 
     private void ConfigureWebView(BrowserTab tab, CoreWebView2 core)
