@@ -378,6 +378,25 @@ public partial class MainWindow : Window
 
     private async Task ActivateTabAsync(BrowserTab tab)
     {
+        // Tab switching is driven by many UI events. A failure here must not tear down the
+        // whole window; it is logged with enough state to find the broken step.
+        try
+        {
+            await ActivateTabCoreAsync(tab);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write(
+                $"ActivateTabAsync (url='{tab.Url}', tabs={_tabs.Count}, view={(tab.View is null ? "null" : "set")}, " +
+                $"addressBox={(AddressBox is null ? "null" : "ok")}, host={(BrowserHost is null ? "null" : "ok")}, " +
+                $"credButton={(CredentialAutofillButton is null ? "null" : "ok")}, " +
+                $"startupMsg={(StartupMessage is null ? "null" : "ok")}, header={(tab.Header is null ? "null" : "ok")})",
+                ex);
+        }
+    }
+
+    private async Task ActivateTabCoreAsync(BrowserTab tab)
+    {
         if (_environment is null || !_tabs.Contains(tab))
             return;
 
