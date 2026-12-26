@@ -432,9 +432,9 @@ public partial class MainWindow : Window
         {
             var view = new WebView2CompositionControl
             {
-                // WebView2 needs a laid-out control to initialize; a Collapsed control may never
-                // create its browser surface. Keep it laid out from the start.
-                Visibility = Visibility.Visible
+                // Hidden (not Collapsed): WebView2 needs a laid-out control to initialize, but its
+                // blank surface must not show before the first page is ready (black flash).
+                Visibility = Visibility.Hidden
             };
             var pageColor = (FindResource("PageBackground") as SolidColorBrush)?.Color ?? Colors.Black;
             if (pageColor.A != byte.MaxValue)
@@ -3233,13 +3233,21 @@ public partial class MainWindow : Window
         SetUpdateStatus($"Скачиваем обновление {version}…", busy: true);
         try
         {
+            CrashLog.Info($"update: download started {version}");
+            var lastLoggedDecile = -1;
             await _updateService.DownloadUpdateAsync(update, percent =>
             {
+                if (percent / 10 != lastLoggedDecile)
+                {
+                    lastLoggedDecile = percent / 10;
+                    CrashLog.Info($"update: downloaded {percent}% of {version}");
+                }
                 Dispatcher.BeginInvoke(new Action(() => progressWindow.Report(percent)));
                 Dispatcher.BeginInvoke(new Action(() =>
                     SetUpdateStatus($"Скачиваем обновление {version}: {percent} %", busy: true)));
             }, cancellation.Token);
 
+            CrashLog.Info($"update: download finished, applying {version}");
             progressWindow.SetApplying();
             await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
             // Velopack performs the apply/restart in silent mode; only the 3rad window is shown.
