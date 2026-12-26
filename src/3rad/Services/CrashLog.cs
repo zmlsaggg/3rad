@@ -3,8 +3,8 @@ using System.IO;
 namespace ThreeRad.Services;
 
 /// <summary>
-/// Appends unhandled exceptions to %LocalAppData%\3rad\crash.log. Logging never throws, so a
-/// failure while reporting a crash cannot hide the original error.
+/// Appends diagnostics to %LocalAppData%\3rad\crash.log: unhandled exceptions and startup stages.
+/// Logging never throws, so a failure while reporting cannot hide the original problem.
 /// </summary>
 internal static class CrashLog
 {
@@ -23,11 +23,24 @@ internal static class CrashLog
 
     public static void Write(string source, Exception? error)
     {
+        Append("ERROR " + source, error == null ? "(no exception object)" : error.ToString());
+    }
+
+    /// <summary>Records a startup stage with a timestamp, so a hang shows where it stopped.</summary>
+    public static void Info(string message)
+    {
+        Append("INFO " + message, null);
+    }
+
+    private static void Append(string header, string? details)
+    {
         try
         {
-            string details = error == null ? "(no exception object)" : error.ToString();
-            string text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + source + Environment.NewLine +
-                          details + Environment.NewLine + Environment.NewLine;
+            string text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + header + Environment.NewLine;
+            if (details != null)
+                text += details + Environment.NewLine;
+            text += Environment.NewLine;
+
             lock (Gate)
             {
                 string path = FilePath;
