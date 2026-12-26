@@ -16,6 +16,8 @@ public partial class UpdateProgressWindow : Window
 
     public event EventHandler? CancelRequested;
 
+    private readonly string _version;
+
     private readonly DateTime _startedUtc = DateTime.UtcNow;
     private readonly DispatcherTimer _ticker = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private double _downloadPercent;
@@ -26,7 +28,8 @@ public partial class UpdateProgressWindow : Window
     public UpdateProgressWindow(string version)
     {
         InitializeComponent();
-        DescriptionText.Text = $"Загружаем обновление до версии {version}.";
+        _version = version;
+        TitleText.Text = $"Обновление 3rad {version}";
         ProgressTrack.SizeChanged += (_, _) =>
         {
             if (!_applying)
@@ -81,9 +84,8 @@ public partial class UpdateProgressWindow : Window
             Duration = TimeSpan.FromSeconds(InstallSeconds),
             EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
         });
-        TitleText.Text = "Почти готово";
-        DescriptionText.Text = "Обновление подготовлено. 3rad перезапустится автоматически.";
-        StatusText.Text = "Устанавливаем обновление…";
+        TitleText.Text = $"Установка 3rad {_version}";
+        StatusText.Text = "Почти готово. 3rad перезапустится автоматически.";
         CancelButton.IsEnabled = false;
         CancelButton.Content = "Установка";
     }
