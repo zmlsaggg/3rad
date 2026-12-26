@@ -1805,35 +1805,6 @@ public partial class MainWindow : Window
 
     private const int MaximumLargeIconBytes = 256 * 1024;
 
-    /// <summary>Returns a PNG touch icon of the page's own host, or null. Only https and only PNG.</summary>
-    private static async Task<byte[]?> TryFetchLargeIconAsync(CoreWebView2 core, string pageUrl)
-    {
-        try
-        {
-            const string script = "(() => { const l = document.querySelector(`link[rel~='apple-touch-icon'], link[rel~='apple-touch-icon-precomposed']`); return l ? l.href : ''; })()";
-            var json = await core.ExecuteScriptAsync(script);
-            var href = JsonSerializer.Deserialize<string>(json);
-            if (!Uri.TryCreate(href, UriKind.Absolute, out var iconUri) || iconUri.Scheme != Uri.UriSchemeHttps)
-                return null;
-            if (!Uri.TryCreate(pageUrl, UriKind.Absolute, out var page) ||
-                !string.Equals(iconUri.Host, page.Host, StringComparison.OrdinalIgnoreCase))
-                return null;
-
-            using var response = await LargeIconHttp.GetAsync(iconUri, HttpCompletionOption.ResponseHeadersRead);
-            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaximumLargeIconBytes)
-                return null;
-
-            var bytes = await response.Content.ReadAsByteArrayAsync();
-            if (bytes.Length > MaximumLargeIconBytes || PngWidth(bytes) < 48)
-                return null;
-            return bytes;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
-        {
-            return null;
-        }
-    }
-
     /// <summary>Width from the PNG IHDR chunk, or 0 when the bytes are not a PNG.</summary>
     private static int PngWidth(byte[] bytes)
     {
