@@ -439,7 +439,9 @@ public partial class MainWindow : Window
             try
             {
                 // Bounded: a WebView2 that never finishes must show an error, not an endless splash.
+                CrashLog.Info("tab: creating WebView2 for " + tab.Url);
                 await view.EnsureCoreWebView2Async(_environment).WaitAsync(TimeSpan.FromSeconds(30));
+                CrashLog.Info("tab: WebView2 ready for " + tab.Url);
             }
             catch (Exception ex)
             {
