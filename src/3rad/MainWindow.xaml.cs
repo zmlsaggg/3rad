@@ -436,9 +436,8 @@ public partial class MainWindow : Window
                 // blank surface must not show before the first page is ready (black flash).
                 Visibility = Visibility.Hidden
             };
-            var pageColor = (FindResource("PageBackground") as SolidColorBrush)?.Color ?? Colors.Black;
-            if (pageColor.A != byte.MaxValue)
-                pageColor = Color.FromRgb(pageColor.R, pageColor.G, pageColor.B);
+            // PageBackground is a textured brush, not a SolidColorBrush, so read the solid PageColor.
+            var pageColor = FindResource("PageColor") is Color themed ? themed : Color.FromRgb(0xF1, 0xF3, 0xF5);
             view.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, pageColor.R, pageColor.G, pageColor.B);
             tab.View = view;
             BrowserHost.Children.Add(view);
@@ -1668,19 +1667,20 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task<(int Imported, int Failed)> ApplyCookiesAsync(
+    private async Task<(int Imported, int Failed, string? FirstError)> ApplyCookiesAsync(
         IReadOnlyList<ImportedBrowserCookie> cookies)
     {
         if (cookies.Count == 0)
-            return (0, 0);
+            return (0, 0, null);
 
         var core = _tabs.Select(tab => tab.View?.CoreWebView2).FirstOrDefault(view => view is not null);
         var cookieManager = core?.CookieManager;
         if (cookieManager is null)
-            return (0, cookies.Count);
+            return (0, cookies.Count, "нет запущенного WebView2 (откройте вкладку и повторите)");
 
         var imported = 0;
         var failed = 0;
+        string? firstError = null;
         var loggedFailures = 0;
         foreach (var sourceCookie in cookies)
         {
@@ -1709,6 +1709,7 @@ public partial class MainWindow : Window
             catch (Exception ex)
             {
                 failed++;
+                firstError ??= ex.Message;
                 // Keep the first few reasons so a failing file can be diagnosed from crash.log.
                 if (loggedFailures++ < 5)
                     CrashLog.Write("cookie import: " + sourceCookie.Domain + " / " + sourceCookie.Name, ex);
@@ -1736,16 +1737,31 @@ public partial class MainWindow : Window
             }
         }
 
-        return (imported, failed);
+        return (imported, failed, firstError);
     }
 
     private async Task<string> ImportCookiesJsonAsync(string path)
     {
-        var cookies = await Task.Run(() => BrowserCookieTransferService.ReadJson(path));
-        var (imported, failed) = await ApplyCookiesAsync(cookies);
-        var failureHint = failed > 0 ? " Причины первых ошибок записаны в %LocalAppData%\\3rad\\crash.log." : string.Empty;
-        return $"JSON импортирован. Найдено: {cookies.Count:N0}; добавлено в профиль 3rad: {imported:N0}; ошибок: {failed:N0}.{failureHint} " +
-               "Если Twitch или другой сайт уже открыт, 3rad обновит затронутые вкладки.";
+        var parsed = await Task.Run(() => BrowserCookieTransferService.ReadJson(path));
+
+        // Cookies are written through a WebView2 profile, so a browser view must exist first.
+        if (!_tabs.Any(tab => tab.View?.CoreWebView2 is not null))
+            await CreateTabAsync(InternalPages.StartUrl);
+
+        var (imported, failed, firstError) = await ApplyCookiesAsync(parsed.Cookies);
+
+        var skipped = parsed.SkippedByReason.Values.Sum();
+        var report = $"JSON импортирован. Записей в файле: {parsed.Found:N0}; пригодных: {parsed.Cookies.Count:N0}; " +
+                     $"добавлено в профиль 3rad: {imported:N0}";
+        if (skipped > 0)
+        {
+            var reasons = string.Join(", ", parsed.SkippedByReason.OrderByDescending(item => item.Value)
+                .Select(item => $"{item.Key}: {item.Value:N0}"));
+            report += $"; пропущено при разборе: {skipped:N0} ({reasons})";
+        }
+        if (failed > 0)
+            report += $"; ошибок записи: {failed:N0}" + (firstError is null ? string.Empty : $" (первая: {firstError})");
+        return report + ". Если сайт уже открыт, 3rad обновит затронутые вкладки.";
     }
 
     private async Task<string> ExportCookiesJsonAsync()
@@ -2274,14 +2290,21 @@ public partial class MainWindow : Window
             .ToArray();
     }
 
+    // Only the newest start-page query may reach the network; older keystrokes are cancelled.
+    private CancellationTokenSource? _suggestionCts;
+
     private async Task SendStartPageSuggestionsAsync(
         CoreWebView2 core, string query, string requestId)
     {
         if (requestId.Length > 64 || !InternalPages.IsStart(core.Source))
             return;
 
+        _suggestionCts?.Cancel();
+        var cts = _suggestionCts = new CancellationTokenSource();
+
+        // Local history is fast and is sent first, so the list appears without waiting for the network.
         var local = await GetStartPageSuggestionsAsync(query, CancellationToken.None);
-        if (!InternalPages.IsStart(core.Source))
+        if (!InternalPages.IsStart(core.Source) || cts.IsCancellationRequested)
             return;
 
         core.PostWebMessageAsJson(JsonSerializer.Serialize(new
@@ -2293,8 +2316,8 @@ public partial class MainWindow : Window
 
         if (_isPrivateBrowsing)
             return; // Private-mode search text stays inside the browser until the user submits it.
-        var remote = await SearchSuggestionService.GetRemoteAsync(query, _settings.SearchEngine);
-        if (!InternalPages.IsStart(core.Source))
+        var remote = await SearchSuggestionService.GetRemoteAsync(query, _settings.SearchEngine, cts.Token);
+        if (!InternalPages.IsStart(core.Source) || cts.IsCancellationRequested)
             return;
 
         var items = local.Concat(remote)

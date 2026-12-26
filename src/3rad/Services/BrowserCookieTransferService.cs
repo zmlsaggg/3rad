@@ -20,7 +20,13 @@ internal static class BrowserCookieTransferService
         WriteIndented = true
     };
 
-    public static IReadOnlyList<ImportedBrowserCookie> ReadJson(string path)
+    /// <summary>Result of reading a cookie JSON file, including why records were skipped.</summary>
+    public sealed record CookieJsonImport(
+        IReadOnlyList<ImportedBrowserCookie> Cookies,
+        int Found,
+        IReadOnlyDictionary<string, int> SkippedByReason);
+
+    public static CookieJsonImport ReadJson(string path)
     {
         if (!File.Exists(path))
             throw new FileNotFoundException("Файл cookies JSON не найден.", path);
@@ -40,20 +46,42 @@ internal static class BrowserCookieTransferService
         var now = DateTime.UtcNow;
         var result = new List<ImportedBrowserCookie>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var skipped = new Dictionary<string, int>(StringComparer.Ordinal);
+        var found = 0;
+        void Skip(string reason)
+        {
+            skipped[reason] = skipped.GetValueOrDefault(reason) + 1;
+        }
+
         foreach (var item in array.EnumerateArray())
         {
             if (result.Count >= MaximumCookieCount)
                 throw new InvalidDataException("В файле слишком много cookies (лимит 100 000).");
+            found++;
             if (item.ValueKind != JsonValueKind.Object)
+            {
+                Skip("запись не является объектом");
                 continue;
+            }
 
             var name = ReadString(item, "name", "Name", "cookieName");
-            if (string.IsNullOrWhiteSpace(name) || !IsValidCookieName(name))
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                Skip("нет поля name");
                 continue;
+            }
+            if (!IsValidCookieName(name))
+            {
+                Skip("недопустимое имя cookie");
+                continue;
+            }
 
             var value = ReadString(item, "value", "Value") ?? string.Empty;
             if (value.Contains('\r') || value.Contains('\n') || value.Contains('\0'))
+            {
+                Skip("значение содержит перевод строки");
                 continue;
+            }
 
             var rawDomain = ReadString(item, "domain", "host", "host_key", "domainKey", "hostKey");
             var url = ReadString(item, "url", "origin", "originUrl");
@@ -61,14 +89,20 @@ internal static class BrowserCookieTransferService
             {
                 if (!Uri.TryCreate(url, UriKind.Absolute, out var origin) ||
                     (origin.Scheme != Uri.UriSchemeHttp && origin.Scheme != Uri.UriSchemeHttps))
+                {
+                    Skip("нет поля domain и корректного url");
                     continue;
+                }
                 rawDomain = origin.IdnHost;
             }
 
             var hostOnlyValue = ReadBoolean(item, "hostOnly", "host_only", "host-only");
             var hostOnly = hostOnlyValue ?? !rawDomain.StartsWith(".", StringComparison.Ordinal);
             if (!TryNormalizeDomain(rawDomain, hostOnly, out var domain, out hostOnly))
+            {
+                Skip("недопустимый домен");
                 continue;
+            }
 
             var cookiePath = ReadString(item, "path", "Path") ?? "/";
             if (string.IsNullOrWhiteSpace(cookiePath) || !cookiePath.StartsWith("/", StringComparison.Ordinal))
@@ -81,7 +115,10 @@ internal static class BrowserCookieTransferService
             if (isSession)
                 expires = null;
             if (expires is { } expiry && expiry <= now)
+            {
+                Skip("срок действия истёк");
                 continue;
+            }
 
             var sameSite = ReadSameSite(item);
             if (sameSite == 0 && !secure)
@@ -92,11 +129,13 @@ internal static class BrowserCookieTransferService
             var key = domain + "\n" + name + "\n" + cookiePath;
             if (seen.Add(key))
                 result.Add(cookie);
+            else
+                Skip("повтор (тот же домен, имя и путь)");
         }
 
         if (result.Count == 0)
             throw new InvalidDataException("Не найдено ни одной пригодной cookie. Проверьте формат JSON и поля domain/name/value.");
-        return result;
+        return new CookieJsonImport(result, found, skipped);
     }
 
     public static string WriteJson(IEnumerable<ImportedBrowserCookie> cookies)
