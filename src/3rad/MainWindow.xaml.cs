@@ -1770,18 +1770,7 @@ public partial class MainWindow : Window
             if (stream is null || core.Source != pageUrl)
                 return;
 
-            using var buffer = new MemoryStream();
-            await stream.CopyToAsync(buffer);
-            var bytes = buffer.ToArray();
-            // The browser hands out a 16 px icon, which looks blurry on tiles. Prefer the site's
-            // own larger touch icon when it is on the same host.
-            if (PngWidth(bytes) < 48 && await TryFetchLargeIconAsync(core, pageUrl) is { } large)
-                bytes = large;
-            if (core.Source != pageUrl)
-                return;
-
-            using var source = new MemoryStream(bytes);
-            var dataUrl = await _faviconStore.SaveAsync(pageUrl, source);
+            var dataUrl = await _faviconStore.SaveAsync(pageUrl, stream);
             if (string.IsNullOrWhiteSpace(dataUrl) || core.Source != pageUrl)
                 return;
 
