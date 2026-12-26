@@ -29,6 +29,12 @@ public partial class PasswordManagerWindow : Window
     private void ApplyFilter()
     {
         var query = SearchBox.Text.Trim();
+        CountText.Text = _all.Count switch
+        {
+            0 => "Пока нет сохранённых входов",
+            1 => "1 сохранённый вход · шифрование 3rad",
+            _ => _all.Count + " сохранённых входов · шифрование 3rad"
+        };
         CredentialsList.ItemsSource = _all.Where(item =>
             query.Length == 0 ||
             item.Host.Contains(query, StringComparison.OrdinalIgnoreCase) ||

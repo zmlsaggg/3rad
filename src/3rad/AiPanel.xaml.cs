@@ -1,6 +1,7 @@
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using System.Windows;
+using System.Runtime.InteropServices;
 using System.Windows.Controls;
 using ThreeRad.Services;
 
@@ -12,6 +13,9 @@ namespace ThreeRad;
 /// </summary>
 public partial class AiPanel : UserControl
 {
+    // E_ILLEGAL_STATE_CHANGE: the environment or control is in a transitional state.
+    private const int StateBusyHResult = unchecked((int)0x8007139F);
+
     // Lets a service return to the chat it was left in. Kept until the browser closes.
     private readonly Dictionary<string, string> _lastUrls = new();
     private WebView2? _view;
@@ -75,28 +79,49 @@ public partial class AiPanel : UserControl
 
         if (_view is null)
         {
-            var view = new WebView2();
-            _view = view;
-            ErrorText.Text = string.Empty;
-            Host.Children.Add(view);
-            try
+            // WebView2 can fail to start while the shared profile is busy (another control
+            // initializing, or a browser process restarting). That state is temporary, so the
+            // panel retries with a fresh control instead of showing an error.
+            const int maxAttempts = 3;
+            for (var attempt = 1; ; attempt++)
             {
-                await view.EnsureCoreWebView2Async(environment);
-                if (_view != view)
-                    return;
-                Configure(view);
-            }
-            catch (Exception ex)
-            {
-                // Closing the panel while it starts can also end here.
-                CrashLog.Write("AI panel", ex);
-                if (_view == view)
+                var view = new WebView2();
+                _view = view;
+                ErrorText.Text = string.Empty;
+                Host.Children.Add(view);
+                try
                 {
-                    Unload();
-                    ErrorText.Text = "Не удалось открыть панель (" + ex.GetType().Name + "): " + ex.Message +
-                                     "\n\nНажмите кнопку ИИ ещё раз, чтобы повторить. Подробности записаны в crash.log.";
+                    await view.EnsureCoreWebView2Async(environment);
+                    if (_view != view)
+                        return;
+                    Configure(view);
+                    break;
                 }
-                return;
+                catch (COMException ex) when (ex.HResult == StateBusyHResult && attempt < maxAttempts && _view == view)
+                {
+                    CrashLog.Write("AI panel: start attempt " + attempt + " busy, retrying", ex);
+                    // A control that failed to start must leave the tree before it is disposed.
+                    _view = null;
+                    Host.Children.Remove(view);
+                    view.Dispose();
+                    await Task.Delay(600 * attempt);
+                    // The panel was closed, or the service changed, while waiting.
+                    if (_view is not null || _service is null)
+                        return;
+                }
+                catch (Exception ex)
+                {
+                    // Closing the panel while it starts can also end here.
+                    CrashLog.Write("AI panel", ex);
+                    if (_view == view)
+                    {
+                        Unload();
+                        ErrorText.Text = "Не удалось запустить панель ИИ. Нажмите кнопку ИИ ещё раз.\n\n" +
+                                         "Подробности записаны в crash.log (" + ex.GetType().Name + ", код " +
+                                         ex.HResult.ToString("X8") + ").";
+                    }
+                    return;
+                }
             }
         }
 
@@ -131,6 +156,16 @@ public partial class AiPanel : UserControl
             // Sign-in pages of other sites are not a place to return to.
             if (_service is not null && new Uri(core.Source).Host == new Uri(_service.Url).Host)
                 _lastUrls[_service.Id] = core.Source;
+        };
+        core.ProcessFailed += (_, args) =>
+        {
+            // A crashed browser process leaves the control unusable; the next click starts a new one.
+            CrashLog.Write("AI panel process failed: " + args.ProcessFailedKind, null);
+            Dispatcher.BeginInvoke(() =>
+            {
+                Unload();
+                ErrorText.Text = "Панель ИИ неожиданно остановилась. Нажмите кнопку ИИ, чтобы открыть её снова.";
+            });
         };
         core.NavigationCompleted += (_, _) => Navigated?.Invoke(core);
         core.HistoryChanged += (_, _) => Navigated?.Invoke(core);

@@ -5,7 +5,19 @@ using ThreeRad.Security;
 namespace ThreeRad.Services;
 
 internal sealed record SavedCredential(
-    string Host, string Username, string Password, string DisplayName, DateTime UpdatedUtc);
+    string Host, string Username, string Password, string DisplayName, DateTime UpdatedUtc)
+{
+    /// <summary>First letter for the list avatar. Not stored.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Initial
+    {
+        get
+        {
+            var text = (string.IsNullOrWhiteSpace(DisplayName) ? Host : DisplayName).Trim();
+            return text.Length == 0 ? "?" : char.ToUpperInvariant(text[0]).ToString();
+        }
+    }
+}
 
 internal sealed class PasswordVaultData
 {

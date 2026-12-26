@@ -3138,6 +3138,41 @@ public partial class MainWindow : Window
 
     // ---- Updates ----
 
+    /// <summary>Shows a short message in the existing toast popup.</summary>
+    private void ShowNotice(string text)
+    {
+        ZoomToastText.Text = text;
+        ZoomToastPopup.IsOpen = true;
+        _zoomToastTimer.Stop();
+        _zoomToastTimer.Start();
+    }
+
+    /// <summary>Saves a PNG of the visible page to the downloads folder (native WebView2 capture).</summary>
+    private async Task SaveSnapshotAsync()
+    {
+        var core = _activeTab?.View?.CoreWebView2;
+        if (core is null)
+        {
+            ShowNotice("Снимок недоступен на этой странице");
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(DownloadsPath);
+            var name = $"3rad-snapshot-{DateTime.Now:yyyyMMdd-HHmmss}.png";
+            var path = Path.Combine(DownloadsPath, name);
+            await using var stream = File.Create(path);
+            await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
+            ShowNotice("Снимок сохранён в загрузки");
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("snapshot", ex);
+            ShowNotice("Не удалось сохранить снимок");
+        }
+    }
+
     private void SetUpdateStatus(string status, bool busy)
     {
         _updateStatus = status;
@@ -3311,6 +3346,7 @@ public partial class MainWindow : Window
         MenuCheckUpdates.Click += async (_, _) => await CheckForUpdatesAsync(force: true);
         AddItem(MenuNewTab, () => _ = CreateTabAsync(InternalPages.StartUrl));
         AddItem(MenuDownloads, () => _ = OpenDownloadsAsync());
+        AddItem(MenuSnapshot, () => _ = SaveSnapshotAsync());
         AddItem(MenuHistory, () => _ = OpenHistoryAsync());
         AddItem(MenuManagePasswords, () => _ = OpenPasswordManagerAsync());
         AddItem(MenuBookmarks, () => _ = OpenBookmarksAsync());
