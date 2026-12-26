@@ -17,7 +17,14 @@
             </Grid.RowDefinitions>
             <DockPanel>
                 <Border Width="38" Height="38" CornerRadius="13" Background="#202F42" BorderBrush="#345B7C" BorderThickness="1">
-                    <TextBlock Text="↻" FontSize="23" Foreground="#63D7FF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Path x:Name="SpinnerArc" Width="20" Height="20" Stroke="#63D7FF" StrokeThickness="3"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                          RenderTransformOrigin="0.5,0.5" Data="M 10,1.5 A 8.5,8.5 0 1 1 1.5,10">
+                        <Path.RenderTransform>
+                            <RotateTransform x:Name="SpinnerRotation"/>
+                        </Path.RenderTransform>
+                    </Path>
                 </Border>
                 <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
                     <TextBlock Text="Обновление 3rad" FontSize="17" FontWeight="SemiBold"/>
