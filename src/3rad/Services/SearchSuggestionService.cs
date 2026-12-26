@@ -15,11 +15,11 @@ internal static class SearchSuggestionService
     private static readonly HttpClient Client = new(new SocketsHttpHandler
     {
         AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
-        ConnectTimeout = TimeSpan.FromMilliseconds(850),
+        ConnectTimeout = TimeSpan.FromMilliseconds(500),
         PooledConnectionLifetime = TimeSpan.FromMinutes(3)
     })
     {
-        Timeout = TimeSpan.FromMilliseconds(1700)
+        Timeout = TimeSpan.FromMilliseconds(1000)
     };
 
     public static async Task<IReadOnlyList<SearchSuggestion>> GetRemoteAsync(

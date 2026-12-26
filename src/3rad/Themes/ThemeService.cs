@@ -13,6 +13,8 @@ internal static class ThemeService
         Brush Matte(Color color) => MatteBrush.Create(color, palette.Grain);
 
         resources["PageBackground"] = Matte(palette.Page);
+        // Solid copy for code that needs a color, not a brush (WebView2 background before first paint).
+        resources["PageColor"] = palette.Page;
         resources["TabStripBackground"] = Matte(theme.TabStrip);
         resources["ActiveTabBackground"] = Matte(palette.SurfaceStrong);
         resources["ToolbarBackground"] = Matte(theme.Toolbar);
