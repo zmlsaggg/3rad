@@ -74,24 +74,6 @@ internal sealed class TorService : IDisposable
     });
 
     /// <summary>Serves PAC over a loopback HTTP endpoint and never binds to a public interface.</summary>
-    public Uri StartPacServer()
-    {
-        ThrowIfDisposed();
-        if (_pacListener is not null)
-        {
-            var active = (IPEndPoint)_pacListener.LocalEndpoint;
-            return new Uri($"http://127.0.0.1:{active.Port}/onion-proxy.pac");
-        }
-
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start(8);
-        _pacListener = listener;
-        _pacCancellation = new CancellationTokenSource();
-        _pacServerTask = Task.Run(() => ServePacRequestsAsync(listener, _pacCancellation.Token));
-        var endpoint = (IPEndPoint)listener.LocalEndpoint;
-        return new Uri($"http://127.0.0.1:{endpoint.Port}/onion-proxy.pac");
-    }
-
     private async Task ServePacRequestsAsync(TcpListener listener, CancellationToken token)
     {
         while (!token.IsCancellationRequested)
@@ -102,30 +84,41 @@ internal sealed class TorService : IDisposable
             catch (ObjectDisposedException) { break; }
             catch (SocketException) when (token.IsCancellationRequested) { break; }
 
-            using (client)
-            {
-                try
-                {
-                    await using var stream = client.GetStream();
-                    using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, leaveOpen: true);
-                    var requestLine = await reader.ReadLineAsync(token).ConfigureAwait(false);
-                    if (string.IsNullOrWhiteSpace(requestLine)) continue;
-                    while (!string.IsNullOrEmpty(await reader.ReadLineAsync(token).ConfigureAwait(false))) { }
+            // Each connection gets its own task. Browsers open speculative connections for PAC;
+            // one silent client must not block the accept loop and stall every network request.
+            _ = Task.Run(() => ServePacClientAsync(client, token), token);
+        }
+    }
 
-                    var ok = requestLine.StartsWith("GET /onion-proxy.pac ", StringComparison.Ordinal);
-                    var body = Encoding.UTF8.GetBytes(ok ? BuildPacContents() : "Not Found");
-                    var header = Encoding.ASCII.GetBytes(
-                        $"HTTP/1.1 {(ok ? "200 OK" : "404 Not Found")}\r\n" +
-                        $"Content-Type: {(ok ? "application/x-ns-proxy-autoconfig" : "text/plain")}\r\n" +
-                        $"Content-Length: {body.Length}\r\n" +
-                        "Cache-Control: no-store\r\nConnection: close\r\n\r\n");
-                    await stream.WriteAsync(header, token).ConfigureAwait(false);
-                    await stream.WriteAsync(body, token).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is IOException or OperationCanceledException or SocketException)
-                {
-                    // Browser PAC probes can disconnect once the response is received.
-                }
+    private async Task ServePacClientAsync(TcpClient client, CancellationToken token)
+    {
+        using (client)
+        {
+            try
+            {
+                using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
+                idle.CancelAfter(TimeSpan.FromSeconds(5));
+                var readToken = idle.Token;
+
+                await using var stream = client.GetStream();
+                using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, leaveOpen: true);
+                var requestLine = await reader.ReadLineAsync(readToken).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(requestLine)) return;
+                while (!string.IsNullOrEmpty(await reader.ReadLineAsync(readToken).ConfigureAwait(false))) { }
+
+                var ok = requestLine.StartsWith("GET /onion-proxy.pac ", StringComparison.Ordinal);
+                var body = Encoding.UTF8.GetBytes(ok ? BuildPacContents() : "Not Found");
+                var header = Encoding.ASCII.GetBytes(
+                    $"HTTP/1.1 {(ok ? "200 OK" : "404 Not Found")}\r\n" +
+                    $"Content-Type: {(ok ? "application/x-ns-proxy-autoconfig" : "text/plain")}\r\n" +
+                    $"Content-Length: {body.Length}\r\n" +
+                    "Cache-Control: no-store\r\nConnection: close\r\n\r\n");
+                await stream.WriteAsync(header, token).ConfigureAwait(false);
+                await stream.WriteAsync(body, token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or SocketException or ObjectDisposedException)
+            {
+                // Browser PAC probes can disconnect once the response is received, or stay idle.
             }
         }
     }
