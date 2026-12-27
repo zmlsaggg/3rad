@@ -20,6 +20,8 @@
   "ui.hideBookmarksBar": "Hide bookmarks bar",
   "ui.hide": "Hide",
   "ui.starting": "3rad is starting…",
+  "ui.tabCrashed": "The page stopped unexpectedly. Press Reload to load it again.",
+  "ui.browserProcessFailed": "The WebView2 browser process stopped. Restart 3rad to continue.",
   "ui.bookmarks": "Bookmarks",
   "ui.history": "History",
   "ui.passwords": "Password manager",

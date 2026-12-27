@@ -20,6 +20,8 @@
   "ui.hideBookmarksBar": "隐藏书签栏",
   "ui.hide": "隐藏",
   "ui.starting": "3rad 正在启动…",
+  "ui.tabCrashed": "页面意外停止。请点击“刷新”重新加载。",
+  "ui.browserProcessFailed": "WebView2 浏览器进程已停止。请重新启动 3rad 以继续。",
   "ui.bookmarks": "书签",
   "ui.history": "历史记录",
   "ui.passwords": "密码管理器",
