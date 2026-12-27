@@ -33,6 +33,10 @@ internal sealed class BrowserSettings
     public List<string> PinnedTabUrls { get; set; } = [];
     /// <summary>Search engines the user added by address.</summary>
     public List<CustomSearchEngine> CustomSearchEngines { get; set; } = [];
+    /// <summary>Per-site overrides for start-page tiles, keyed by domain.</summary>
+    public Dictionary<string, TopSiteOverride> TopSiteOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Open the Windows touch keyboard when the start-page search field gets focus.</summary>
+    public bool OnScreenKeyboardForSearch { get; set; }
     public bool AskWhereToSaveDownloads { get; set; }
     public bool UseWindowsHelloForPasswords { get; set; }
     public string TorBridges { get; set; } = "";
@@ -59,6 +63,7 @@ internal sealed class BrowserSettings
         settings.Extensions ??= [];
         settings.TopSitesOrder ??= [];
         settings.HiddenTopSites ??= [];
+        settings.TopSiteOverrides ??= new(StringComparer.OrdinalIgnoreCase);
         return settings;
     }
 
@@ -67,3 +72,6 @@ internal sealed class BrowserSettings
 
 /// <summary>A search engine added by the user. UrlTemplate contains %s where the query goes.</summary>
 public sealed record CustomSearchEngine(string Id, string Name, string UrlTemplate);
+
+/// <summary>User changes to one start-page tile. Null means "not changed".</summary>
+public sealed record TopSiteOverride(string? Title, string? IconDataUrl);

@@ -1659,6 +1659,57 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Saves a new name and/or picture for a start-page tile. "keep" leaves the picture, "reset" removes it.</summary>
+    private async Task EditTopSiteAsync(CoreWebView2 core, JsonElement root)
+    {
+        var domain = root.TryGetProperty("domain", out var domainElement) ? domainElement.GetString() : null;
+        if (string.IsNullOrWhiteSpace(domain) || domain.Length > 253)
+            return;
+        var key = domain.Trim().ToLowerInvariant();
+
+        var title = root.TryGetProperty("title", out var titleElement) ? titleElement.GetString()?.Trim() : null;
+        if (title is { Length: > 60 })
+            title = title[..60];
+        var iconChoice = root.TryGetProperty("iconDataUrl", out var iconElement) ? iconElement.GetString() : "keep";
+
+        var existing = _settings.TopSiteOverrides.TryGetValue(key, out var current)
+            ? current
+            : new TopSiteOverride(null, null);
+        string? icon = iconChoice switch
+        {
+            "reset" => null,
+            "keep" or null => existing.IconDataUrl,
+            _ when iconChoice?.StartsWith("data:image/png;base64,", StringComparison.Ordinal) == true && iconChoice.Length <= 200_000 => iconChoice,
+            _ => existing.IconDataUrl
+        };
+        var newTitle = string.IsNullOrWhiteSpace(title) ? null : title;
+
+        if (newTitle is null && icon is null)
+            _settings.TopSiteOverrides.Remove(key);
+        else
+            _settings.TopSiteOverrides[key] = new TopSiteOverride(newTitle, icon);
+
+        if (!_isPrivateBrowsing)
+            _settings.Save(SettingsPath);
+        await SendTopSitesAsync(core);
+    }
+
+    /// <summary>Starts Windows' touch keyboard, the same keyboard Edge and Chrome use on Windows.</summary>
+    private static void OpenTouchKeyboard()
+    {
+        try
+        {
+            var tabTip = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                "Common Files", "microsoft shared", "ink", "TabTip.exe");
+            if (File.Exists(tabTip))
+                Process.Start(new ProcessStartInfo(tabTip) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("touch keyboard", ex);
+        }
+    }
+
     private void PostTopSites(CoreWebView2 core, IReadOnlyList<BrowserTopSite> sites)
     {
         var hidden = new HashSet<string>(_settings.HiddenTopSites ?? [], StringComparer.OrdinalIgnoreCase);
@@ -1671,7 +1722,15 @@ public partial class MainWindow : Window
             .OrderBy(item => order.TryGetValue(item.Domain, out var index) ? index : int.MaxValue)
             .ThenByDescending(item => item.Visits)
             .Take(12)
-            .Select(item => item with { IconDataUrl = _faviconStore.GetDataUrl(item.Url) })
+            .Select(item =>
+            {
+                _settings.TopSiteOverrides.TryGetValue(item.Domain.ToLowerInvariant(), out var edit);
+                return item with
+                {
+                    Title = string.IsNullOrWhiteSpace(edit?.Title) ? item.Title : edit!.Title!,
+                    IconDataUrl = edit?.IconDataUrl ?? _faviconStore.GetDataUrl(item.Url)
+                };
+            })
             .ToArray();
         core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "topSites", items = visible }, JsonSerializerOptions.Web));
     }
@@ -3508,6 +3567,17 @@ public partial class MainWindow : Window
             await UpdateTopSitesAsync(core, root, type);
             return;
         }
+        if (type == "editTopSite")
+        {
+            await EditTopSiteAsync(core, root);
+            return;
+        }
+        if (type == "focusSearch")
+        {
+            if (_settings.OnScreenKeyboardForSearch)
+                OpenTouchKeyboard();
+            return;
+        }
         if (type == "searchSuggest")
         {
             var query = root.TryGetProperty("query", out var queryElement) ? queryElement.GetString() : null;
@@ -3689,6 +3759,9 @@ public partial class MainWindow : Window
                 break;
             case "tabsNextToCurrent":
                 _settings.TabsNextToCurrent = value.GetBoolean();
+                break;
+            case "onScreenKeyboardForSearch":
+                _settings.OnScreenKeyboardForSearch = value.GetBoolean();
                 break;
             case "confirmCloseMultipleTabs":
                 _settings.ConfirmCloseMultipleTabs = value.GetBoolean();
@@ -3878,6 +3951,7 @@ public partial class MainWindow : Window
             trustedScriptSites = string.Join(Environment.NewLine, _settings.TrustedScriptSites),
             restoreTabsOnStartup = _settings.RestoreTabsOnStartup,
             tabsNextToCurrent = _settings.TabsNextToCurrent,
+            onScreenKeyboardForSearch = _settings.OnScreenKeyboardForSearch,
             confirmCloseMultipleTabs = _settings.ConfirmCloseMultipleTabs,
             siteNotificationsEnabled = _settings.SiteNotificationsEnabled,
             askWhereToSaveDownloads = _settings.AskWhereToSaveDownloads,
