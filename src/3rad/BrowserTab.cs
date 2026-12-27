@@ -4,12 +4,18 @@ using Microsoft.Web.WebView2.Wpf;
 
 namespace ThreeRad;
 
+/// <summary>One tab in the saved session: its address and the title it had when the session was saved.</summary>
+internal sealed record SavedTab(string Url, string? Title);
+
 internal sealed class BrowserTab(string url, Button header, TextBlock headerText)
 {
+    /// <summary>Title of a tab whose page has not reported one yet.</summary>
+    public const string NewTabTitle = "Новая вкладка";
+
     public string Url { get; set; } = url;
     public string? AddressOverride { get; set; }
     public string? PendingNavigation { get; set; }
-    public string Title { get; set; } = "Новая вкладка";
+    public string Title { get; set; } = NewTabTitle;
     public Button Header { get; } = header;
     public TextBlock HeaderText { get; } = headerText;
     public WebView2CompositionControl? View { get; set; }

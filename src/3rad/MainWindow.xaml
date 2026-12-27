@@ -212,7 +212,7 @@
                     <Button x:Name="MenuSnapshot" Tag="&#xE722;" Content="{local:T ui.snapshot}" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuHistory" Tag="&#xE81C;" Content="{local:T ui.history}" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuManagePasswords" Tag="&#xE72E;" Content="{local:T ui.passwords}" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuBookmarks" Tag="★" Content="{local:T ui.bookmarks}" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuBookmarks" Tag="&#xE734;" Content="{local:T ui.bookmarks}" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuSync" Tag="&#xE753;" Content="{local:T ui.sync}" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuPrivateWindow" Tag="&#xE8F1;" Content="{local:T ui.newPrivate}" Style="{StaticResource MenuItemButton}" />
                     <Border Height="1" Margin="12,6" Background="{DynamicResource StrokeBrush}" />
