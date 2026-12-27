@@ -609,6 +609,13 @@ public partial class MainWindow : Window
         if (BrowserHistoryStore.IsWebUrl(tab.Url) && !InternalPages.IsInternal(tab.Url))
             _lastExternalUrl = tab.Url;
 
+        // A page whose renderer died while it was in the background reloads when it is selected again.
+        if (tab.Crashed && tab.View?.CoreWebView2 is { } crashedCore)
+        {
+            tab.Crashed = false;
+            crashedCore.Reload();
+        }
+
         // The previous page stays on screen until the new one has painted. Hiding it first showed an
         // empty frame (the "blink"). The selected view is drawn on top; the rest are hidden afterwards.
         // Views are never re-parented, because WebView2 controls can lose their native surface then.
@@ -1103,6 +1110,16 @@ public partial class MainWindow : Window
         core.NavigationCompleted += (_, _) =>
         {
             UpdateTitle(tab, core);
+            // A page that had crashed is back on screen once its reload completes.
+            if (tab.Crashed)
+            {
+                tab.Crashed = false;
+                if (_activeTab == tab && tab.View is not null)
+                {
+                    tab.View.Visibility = Visibility.Visible;
+                    StartupMessage.Visibility = Visibility.Collapsed;
+                }
+            }
             _ = CaptureFaviconAsync(tab, core);
             core.Settings.IsScriptEnabled = IsScriptEnabledFor(core.Source);
             if (BrowserHistoryStore.IsWebUrl(core.Source) || InternalPages.IsInternal(core.Source))
@@ -1117,11 +1134,7 @@ public partial class MainWindow : Window
             RevealTabAfterFirstDocument(tab);
         };
 
-        core.ProcessFailed += (_, _) =>
-        {
-            if (_activeTab == tab)
-                Title = "3rad — ошибка процесса страницы";
-        };
+        core.ProcessFailed += (_, args) => OnTabProcessFailed(tab, args.ProcessFailedKind);
 
         tab.View!.GotFocus += (_, _) => SoftMenu.CloseOpen();
 
@@ -1129,6 +1142,43 @@ public partial class MainWindow : Window
         {
             _extensionsStarted = true;
             _ = StartExtensionsAsync(core.Profile);
+        }
+    }
+
+    /// <summary>
+    /// Reacts to a process exit reported by WebView2. A renderer exit loses only that page: the tab is
+    /// marked crashed and reloads when the user presses Reload or selects it again. A browser process exit
+    /// affects every tab of the environment, so the user is asked to restart. Frame, GPU and utility exits
+    /// are recovered by WebView2 itself.
+    /// </summary>
+    private void OnTabProcessFailed(BrowserTab tab, CoreWebView2ProcessFailedKind kind)
+    {
+        CrashLog.Write($"tab process failed: {kind}, url='{tab.Url}'", null);
+        if (!_tabs.Contains(tab))
+            return;
+
+        switch (kind)
+        {
+            case CoreWebView2ProcessFailedKind.RenderProcessExited:
+                tab.Crashed = true;
+                if (_activeTab == tab && tab.View is not null)
+                {
+                    tab.View.Visibility = Visibility.Collapsed;
+                    StartupMessage.Text = Loc.T("ui.tabCrashed");
+                    StartupMessage.Visibility = Visibility.Visible;
+                }
+                break;
+            case CoreWebView2ProcessFailedKind.BrowserProcessExited:
+                if (_activeTab == tab)
+                {
+                    if (tab.View is not null)
+                        tab.View.Visibility = Visibility.Collapsed;
+                    StartupMessage.Text = Loc.T("ui.browserProcessFailed");
+                    StartupMessage.Visibility = Visibility.Visible;
+                }
+                break;
+            default:
+                break;
         }
     }
 
@@ -1273,8 +1323,11 @@ public partial class MainWindow : Window
         var idleSince = DateTime.UtcNow.AddSeconds(-_settings.MemorySaverIdleSeconds);
         foreach (var tab in _tabs.ToArray())
         {
-            if (tab == _activeTab || tab.LastActiveUtc > idleSince || IsMemorySaverExcluded(tab.Url) ||
-                tab.View?.CoreWebView2 is not { IsSuspended: false } core || IsMediaTab(tab, core))
+            if (tab == _activeTab || tab.LastActiveUtc > idleSince || IsMemorySaverExcluded(tab.Url))
+                continue;
+            // TrySuspendAsync is only valid while the view is hidden; on a visible view it throws.
+            if (tab.View is not { } view || view.IsVisible ||
+                view.CoreWebView2 is not { IsSuspended: false } core || IsMediaTab(tab, core))
                 continue;
 
             try
@@ -1282,9 +1335,11 @@ public partial class MainWindow : Window
                 // Returns false for tabs that are busy, for example playing audio.
                 await core.TrySuspendAsync();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // The tab was shown or closed in the meantime.
+                // Closing the tab during the call is expected; any other failure is kept in the log.
+                if (_tabs.Contains(tab))
+                    CrashLog.Write($"TrySuspendAsync failed for '{tab.Url}'", ex);
             }
         }
     }

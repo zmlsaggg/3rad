@@ -43,5 +43,8 @@ internal sealed class BrowserTab(string url, Button header, TextBlock headerText
     /// <summary>True after the first document has reached the DOM or navigation completion.</summary>
     public bool HasCompletedFirstNavigation { get; set; }
 
+    /// <summary>True after the page's renderer process exited, until it is reloaded.</summary>
+    public bool Crashed { get; set; }
+
     public DateTime LastActiveUtc { get; set; } = DateTime.UtcNow;
 }

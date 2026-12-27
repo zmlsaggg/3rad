@@ -20,6 +20,8 @@
   "ui.hideBookmarksBar": "Ocultar barra de marcadores",
   "ui.hide": "Ocultar",
   "ui.starting": "3rad se está iniciando…",
+  "ui.tabCrashed": "La página se detuvo inesperadamente. Pulsa Recargar para cargarla de nuevo.",
+  "ui.browserProcessFailed": "El proceso del navegador WebView2 se detuvo. Reinicia 3rad para continuar.",
   "ui.bookmarks": "Marcadores",
   "ui.history": "Historial",
   "ui.passwords": "Administrador de contraseñas",
