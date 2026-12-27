@@ -12,6 +12,11 @@
     <Platforms>x64</Platforms>
     <Version>0.1.0</Version>
     <StartupObject>ThreeRad.App</StartupObject>
+    <!-- The UI strings are in code, so only the framework's Russian and English resources are needed.
+         WPF and .NET ship localized satellite assemblies for dozens of other cultures. -->
+    <SatelliteResourceLanguages>ru;en</SatelliteResourceLanguages>
+    <!-- Precompiled code: the window and its XAML start without waiting for JIT compilation. Applied on publish only. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
 
   <ItemGroup>
@@ -30,6 +35,7 @@
     <Resource Include="Pages\store.html" />
     <Resource Include="Pages\bookmarks.html" />
     <Resource Include="Pages\controls.css" />
+    <EmbeddedResource Include="Localization\*.json" LogicalName="%(Filename)%(Extension)" />
     <Resource Include="..\..\web\index.html" Link="Pages\index.html" />
     <Resource Include="..\..\web\base.css" Link="Pages\base.css" />
     <Resource Include="..\..\web\noise.png" Link="Pages\noise.png" />

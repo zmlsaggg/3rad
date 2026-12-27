@@ -33,6 +33,7 @@ public partial class App : System.Windows.Application
     {
         VelopackApp.Build().Run();
         LaunchArguments.Capture(args);
+        Loc.Initialize();
 
         var app = new App();
         app.InitializeComponent();

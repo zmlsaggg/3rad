@@ -27,11 +27,11 @@
         <Border x:Name="WindowDragRegion" Grid.Row="0" Background="{DynamicResource TabStripBackground}" Padding="8,6" PreviewMouseLeftButtonDown="WindowDragRegion_PreviewMouseLeftButtonDown">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0">
-                    <Button x:Name="MinimizeButton" Content="&#xE921;" ToolTip="Свернуть"
+                    <Button x:Name="MinimizeButton" Content="&#xE921;" ToolTip="{local:T ui.minimize}"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource WindowButton}" />
                     <Button x:Name="MaximizeButton" shell:WindowChrome.IsHitTestVisibleInChrome="True"
                             Style="{StaticResource WindowButton}" />
-                    <Button x:Name="CloseButton" Content="&#xE8BB;" ToolTip="Закрыть"
+                    <Button x:Name="CloseButton" Content="&#xE8BB;" ToolTip="{local:T ui.close}"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True">
                         <Button.Resources>
                             <SolidColorBrush x:Key="HoverBackground" Color="#D9363E" />
@@ -52,7 +52,7 @@
                 <!-- As wide as the tabs, and scrollable once they no longer fit. -->
                 <DockPanel HorizontalAlignment="Left">
                     <Button x:Name="NewTabButton" DockPanel.Dock="Right" Width="32" Height="32" FontSize="12"
-                            Content="&#xE710;" ToolTip="Новая вкладка (Ctrl+T)"
+                            Content="&#xE710;" ToolTip="{local:T ui.newTab}"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True"
                             Style="{StaticResource ToolbarButton}" />
                     <ScrollViewer x:Name="TabScroller" HorizontalScrollBarVisibility="Hidden"
@@ -67,11 +67,11 @@
                 BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="0,0,0,1">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                    <Button x:Name="BackButton" Content="&#xE72B;" ToolTip="Назад (Alt+←)" IsEnabled="False"
+                    <Button x:Name="BackButton" Content="&#xE72B;" ToolTip="{local:T ui.back}" IsEnabled="False"
                             Style="{StaticResource ToolbarButton}" />
-                    <Button x:Name="ForwardButton" Content="&#xE72A;" ToolTip="Вперёд (Alt+→)" IsEnabled="False"
+                    <Button x:Name="ForwardButton" Content="&#xE72A;" ToolTip="{local:T ui.forward}" IsEnabled="False"
                             Style="{StaticResource ToolbarButton}" />
-                    <Button x:Name="ReloadButton" Content="&#xE72C;" ToolTip="Обновить (F5)"
+                    <Button x:Name="ReloadButton" Content="&#xE72C;" ToolTip="{local:T ui.reload}"
                             Style="{StaticResource ToolbarButton}" />
                 </StackPanel>
 
@@ -80,15 +80,16 @@
                             Style="{StaticResource ToolbarButton}" />
                     <StackPanel x:Name="PinnedExtensionsPanel" Orientation="Horizontal" VerticalAlignment="Center"
                                 Margin="2,0" />
-                    <Button x:Name="DownloadsButton" Content="&#xE896;" ToolTip="Загрузки"
+                    <Button x:Name="DownloadsButton" Content="&#xE896;" ToolTip="{local:T ui.downloads}"
                             Style="{StaticResource ToolbarButton}" />
-                    <Button x:Name="SyncButton" Content="&#xE753;" ToolTip="Синхронизация устройств"
+                    <Button x:Name="SyncButton" Content="&#xE753;" ToolTip="{local:T ui.sync}"
                             Style="{StaticResource ToolbarButton}" />
-                    <Button x:Name="MenuButton" Content="&#xE712;" ToolTip="Меню (магазин, расширения, настройки)"
-                            Style="{StaticResource ToolbarButton}" />
-                    <Button x:Name="AiButton" Content="&#xE99A;" ToolTip="ИИ" Visibility="Collapsed"
+                    <Button x:Name="AiButton" Content="&#xE99A;" ToolTip="{local:T ui.ai}" Visibility="Collapsed"
                             Style="{StaticResource ToolbarButton}" Margin="8,0,0,0" />
-                    <Button x:Name="ShieldButton" Content="&#xEA18;" ToolTip="Защита от отслеживания"
+                    <Button x:Name="ShieldButton" Content="&#xEA18;" ToolTip="{local:T ui.tracking}"
+                            Style="{StaticResource ToolbarButton}" />
+                    <!-- Last on the right: the menu is the full control panel, so it stays at the edge. -->
+                    <Button x:Name="MenuButton" Content="&#xE712;" ToolTip="{local:T ui.menu}"
                             Style="{StaticResource ToolbarButton}" />
                     <!-- Store moved into the menu (three dots) to keep the toolbar quiet. -->
                     <Button x:Name="StoreButton" Content="&#xE719;" Visibility="Collapsed"
@@ -101,10 +102,10 @@
                         <!-- Site security: closed lock for HTTPS, red open lock for HTTP. Opens site info. -->
                         <Button x:Name="SiteInfoButton" DockPanel.Dock="Left" Content="&#xE721;"
                                 Width="34" Height="34" Padding="0" Margin="4,0,0,0"
-                                ToolTip="Сведения о сайте" Style="{StaticResource ToolbarButton}"
+                                ToolTip="{local:T ui.siteInfo}" Style="{StaticResource ToolbarButton}"
                                 Click="SiteInfoButton_Click" />
                         <Grid>
-                            <TextBlock Text="Введите запрос или адрес" FontSize="14" VerticalAlignment="Center"
+                            <TextBlock Text="{local:T ui.addressPlaceholder}" FontSize="14" VerticalAlignment="Center"
                                        Margin="4,0,82,0" IsHitTestVisible="False"
                                        Foreground="{DynamicResource MutedForeground}">
                                 <TextBlock.Style>
@@ -123,10 +124,10 @@
                                      VerticalContentAlignment="Center" FontSize="14" Padding="2,0,82,0" />
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
                                         Margin="0,0,5,0">
-                                <Button x:Name="CredentialAutofillButton" Content="&#xE8D7;" ToolTip="Заполнить сохранённый пароль"
+                                <Button x:Name="CredentialAutofillButton" Content="&#xE8D7;" ToolTip="{local:T ui.autofill}"
                                         Visibility="Collapsed" Width="34" Height="34" Padding="0"
                                         Style="{StaticResource ToolbarButton}" />
-                                <Button x:Name="BookmarkCurrentButton" Content="&#xE734;" ToolTip="Добавить в закладки"
+                                <Button x:Name="BookmarkCurrentButton" Content="&#xE734;" ToolTip="{local:T ui.bookmarkAdd}"
                                         Width="34" Height="34" Padding="0"
                                         Style="{StaticResource ToolbarButton}" />
                             </StackPanel>
@@ -144,7 +145,7 @@
                 <Button x:Name="BookmarksBarCloseButton" DockPanel.Dock="Right"
                         Style="{DynamicResource ToolbarButton}" Content="&#xE711;"
                         Width="24" Height="24" FontSize="9" Margin="6,0,0,0"
-                        ToolTip="Скрыть панель закладок" />
+                        ToolTip="{local:T ui.hideBookmarksBar}" />
                 <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="BookmarksBar" Orientation="Horizontal" />
                 </ScrollViewer>
@@ -157,16 +158,16 @@
             <DockPanel>
                 <Button x:Name="AdultNoticeCloseButton" DockPanel.Dock="Right" Style="{DynamicResource ToolbarButton}"
                         Content="&#xE711;" Width="24" Height="24" FontSize="9" Margin="6,0,0,0"
-                        ToolTip="Скрыть" Click="AdultNoticeClose_Click" />
+                        ToolTip="{local:T ui.hide}" Click="AdultNoticeClose_Click" />
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
-                    <Button x:Name="AdultNoticePrivateButton" Content="Открыть в инкогнито" Margin="0,0,8,0"
+                    <Button x:Name="AdultNoticePrivateButton" Content="{local:T ui.openIncognito}" Margin="0,0,8,0"
                             Padding="12,5" Style="{DynamicResource ToolbarButton}" Click="AdultNoticePrivate_Click" />
-                    <Button x:Name="AdultNoticeContinueButton" Content="Продолжить здесь" Padding="12,5"
+                    <Button x:Name="AdultNoticeContinueButton" Content="{local:T ui.continueHere}" Padding="12,5"
                             Style="{DynamicResource ToolbarButton}" Click="AdultNoticeContinue_Click" />
                 </StackPanel>
                 <TextBlock x:Name="AdultNoticeText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                            FontSize="12.5" Foreground="{DynamicResource MutedForeground}"
-                           Text="Этот сайт в списке 18+." />
+                           Text="{local:T ui.adultNotice}" />
             </DockPanel>
         </Border>
 
@@ -178,7 +179,7 @@
             </Grid.ColumnDefinitions>
 
             <Grid x:Name="BrowserHost" Background="{DynamicResource PageBackground}">
-                <TextBlock x:Name="StartupMessage" Text="3rad запускается…" TextWrapping="Wrap" MaxWidth="640"
+                <TextBlock x:Name="StartupMessage" Text="{local:T ui.starting}" TextWrapping="Wrap" MaxWidth="640"
                            TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
                            Foreground="{DynamicResource MutedForeground}" FontSize="14" />
             </Grid>
@@ -197,30 +198,30 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <Button x:Name="MenuCheckUpdates" Content="&#xE72C;"
-                                ToolTip="Повторно проверить обновления"
+                                ToolTip="{local:T ui.checkUpdates}"
                                 Width="36" Height="40" Padding="0"
                                 Style="{StaticResource ToolbarButton}" />
                         <Button x:Name="MenuUpdate" Grid.Column="1" Tag="&#xE74A;"
                                 Style="{StaticResource MenuItemButton}"
                                 Background="{DynamicResource ActionBrush}" Foreground="{DynamicResource OnActionBrush}" />
                     </Grid>
-                    <Button x:Name="MenuNewTab" Tag="&#xE710;" Content="Новая вкладка" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuDownloads" Tag="&#xE896;" Content="Загрузки" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuSnapshot" Tag="&#xE722;" Content="Снимок страницы" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuHistory" Tag="&#xE81C;" Content="История" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuManagePasswords" Tag="&#xE72E;" Content="Менеджер паролей" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuBookmarks" Tag="★" Content="Закладки" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuSync" Tag="&#xE753;" Content="Синхронизация устройств" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuPrivateWindow" Tag="&#xE8F1;" Content="Новое окно инкогнито" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuNewTab" Tag="&#xE710;" Content="{local:T ui.newTabShort}" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuDownloads" Tag="&#xE896;" Content="{local:T ui.downloads}" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuSnapshot" Tag="&#xE722;" Content="{local:T ui.snapshot}" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuHistory" Tag="&#xE81C;" Content="{local:T ui.history}" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuManagePasswords" Tag="&#xE72E;" Content="{local:T ui.passwords}" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuBookmarks" Tag="★" Content="{local:T ui.bookmarks}" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuSync" Tag="&#xE753;" Content="{local:T ui.sync}" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuPrivateWindow" Tag="&#xE8F1;" Content="{local:T ui.newPrivate}" Style="{StaticResource MenuItemButton}" />
                     <Border Height="1" Margin="12,6" Background="{DynamicResource StrokeBrush}" />
-                    <CheckBox x:Name="MenuTracking" Tag="&#xEA18;" Content="Защита от отслеживания" Style="{StaticResource MenuSwitch}" />
-                    <CheckBox x:Name="MenuMemory" Tag="&#xE945;" Content="Экономия памяти" Style="{StaticResource MenuSwitch}" />
+                    <CheckBox x:Name="MenuTracking" Tag="&#xEA18;" Content="{local:T ui.tracking}" Style="{StaticResource MenuSwitch}" />
+                    <CheckBox x:Name="MenuMemory" Tag="&#xE945;" Content="{local:T ui.memory}" Style="{StaticResource MenuSwitch}" />
                     <Border Height="1" Margin="12,6" Background="{DynamicResource StrokeBrush}" />
-                    <Button x:Name="MenuAi" Tag="&#xE99A;" Content="ИИ (искусственный интеллект)" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuExtensions" Tag="&#xEA86;" Content="Расширения" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuStore" Tag="&#xE719;" Content="Магазин приложений, игр и тем" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuThemes" Tag="&#xE790;" Content="Оформление" Style="{StaticResource MenuItemButton}" />
-                    <Button x:Name="MenuSettings" Tag="&#xE713;" Content="Настройки" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuAi" Tag="&#xE99A;" Content="{local:T ui.aiFull}" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuExtensions" Tag="&#xEA86;" Content="{local:T ui.extensions}" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuStore" Tag="&#xE719;" Content="{local:T ui.store}" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuThemes" Tag="&#xE790;" Content="{local:T ui.themes}" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuSettings" Tag="&#xE713;" Content="{local:T ui.settings}" Style="{StaticResource MenuItemButton}" />
                 </StackPanel>
             </ContentControl>
         </local:SoftMenu>
@@ -321,30 +322,29 @@
             <StackPanel>
                 <TextBlock x:Name="SiteInfoHost" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="SiteInfoConnection" TextWrapping="Wrap" Margin="0,8,0,0" FontSize="12.5" />
-                <Button x:Name="SiteInfoUpgradeButton" Content="Открыть версию с HTTPS" Margin="0,10,0,0"
-                        HorizontalAlignment="Left" Padding="14,7" Click="SiteInfoUpgrade_Click" Visibility="Collapsed" />
+                <Button Style="{StaticResource SoftButton}" HorizontalContentAlignment="Left" Height="42" Padding="14,0" Margin="0,0,0,6" x:Name="SiteInfoUpgradeButton" Content="{local:T ui.openHttps}" Click="SiteInfoUpgrade_Click" Visibility="Collapsed" />
 
                 <Border Height="1" Margin="0,14,0,12" Background="{DynamicResource StrokeBrush}" />
 
-                <TextBlock Text="Данные этого сайта" FontSize="12" FontWeight="SemiBold"
+                <TextBlock Text="{local:T ui.siteData}" FontSize="12" FontWeight="SemiBold"
                            Foreground="{DynamicResource MutedForeground}" Margin="0,0,0,6" />
                 <TextBlock x:Name="SiteInfoCookies" FontSize="13" Margin="0,0,0,8" />
-                <Button Content="Очистить cookies этого сайта" HorizontalAlignment="Stretch" Padding="12,8"
+                <Button Style="{StaticResource SoftButton}" HorizontalContentAlignment="Left" Height="42" Padding="14,0" Margin="0,0,0,6" Content="{local:T ui.clearCookies}"
                         Click="SiteInfoClearCookies_Click" />
 
                 <Border Height="1" Margin="0,14,0,12" Background="{DynamicResource StrokeBrush}" />
 
-                <TextBlock Text="Разрешения" FontSize="12" FontWeight="SemiBold"
+                <TextBlock Text="{local:T ui.permissions}" FontSize="12" FontWeight="SemiBold"
                            Foreground="{DynamicResource MutedForeground}" Margin="0,0,0,6" />
                 <TextBlock TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource MutedForeground}"
-                           Text="Уведомления управляются в настройках приватности. Камера, микрофон и геолокация спрашиваются при каждом запросе сайта." />
-                <Button x:Name="SiteInfoSoundButton" HorizontalAlignment="Stretch" Padding="12,8" Margin="0,0,0,6"
+                           Text="{local:T ui.permissionsText}" />
+                <Button Style="{StaticResource SoftButton}" HorizontalContentAlignment="Left" Height="42" Padding="14,0" Margin="0,0,0,6" x:Name="SiteInfoSoundButton"
                         Click="SiteInfoSound_Click" />
-                <Button x:Name="SiteInfoMicButton" HorizontalAlignment="Stretch" Padding="12,8" Margin="0,0,0,6"
+                <Button Style="{StaticResource SoftButton}" HorizontalContentAlignment="Left" Height="42" Padding="14,0" Margin="0,0,0,6" x:Name="SiteInfoMicButton"
                         Click="SiteInfoMic_Click" />
-                <Button x:Name="SiteInfoCamButton" HorizontalAlignment="Stretch" Padding="12,8" Margin="0,0,0,6"
+                <Button Style="{StaticResource SoftButton}" HorizontalContentAlignment="Left" Height="42" Padding="14,0" Margin="0,0,0,6" x:Name="SiteInfoCamButton"
                         Click="SiteInfoCam_Click" />
-                <Button Content="Настройки приватности" HorizontalAlignment="Stretch" Padding="12,8" Margin="0,8,0,0"
+                <Button Style="{StaticResource SoftButton}" HorizontalContentAlignment="Left" Height="42" Padding="14,0" Margin="0,0,0,6" Content="{local:T ui.privacySettings}"
                         Click="SiteInfoPrivacy_Click" />
             </StackPanel>
         </Border>
@@ -360,14 +360,14 @@
         <DockPanel>
             <Button x:Name="DefaultBrowserCloseButton" DockPanel.Dock="Right" Style="{DynamicResource ToolbarButton}"
                     Content="&#xE711;" Width="24" Height="24" FontSize="9" VerticalAlignment="Top" Margin="8,0,0,0"
-                    ToolTip="Скрыть" Click="DefaultBrowserClose_Click" />
+                    ToolTip="{local:T ui.hide}" Click="DefaultBrowserClose_Click" />
             <StackPanel>
-                <TextBlock Text="Сделать 3rad основным браузером?" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
-                <TextBlock Text="Ссылки из других программ будут открываться в 3rad." Margin="0,4,0,0" FontSize="12.5"
+                <TextBlock Text="{local:T ui.defaultQuestion}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{local:T ui.defaultText}" Margin="0,4,0,0" FontSize="12.5"
                            TextWrapping="Wrap" Foreground="{DynamicResource MutedForeground}" />
                 <TextBlock x:Name="DefaultBrowserHint" Visibility="Collapsed" Margin="0,6,0,0" FontSize="12"
                            TextWrapping="Wrap" Foreground="{DynamicResource MutedForeground}" />
-                <Button x:Name="DefaultBrowserMakeButton" Content="Сделать основным" HorizontalAlignment="Left"
+                <Button x:Name="DefaultBrowserMakeButton" Content="{local:T ui.makeDefault}" HorizontalAlignment="Left"
                         Margin="0,10,0,0" Padding="14,6" Click="DefaultBrowserMake_Click" />
             </StackPanel>
         </DockPanel>
