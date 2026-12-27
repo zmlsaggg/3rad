@@ -129,6 +129,7 @@ public partial class MainWindow : Window
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         _settings = BrowserSettings.Load(SettingsPath);
+        SearchEngines.SetCustom(_settings.CustomSearchEngines);
         if (_privateProfilePath is not null)
             Directory.CreateDirectory(_privateProfilePath);
         _torService = new TorService(_dataRoot);
@@ -3351,6 +3352,33 @@ public partial class MainWindow : Window
                 _torService.Stop();
                 SendSettingsState();
                 break;
+            case "addSearchEngine":
+                {
+                    var name = root.TryGetProperty("name", out var nameElement) ? nameElement.GetString()?.Trim() : null;
+                    var template = SearchEngines.NormalizeCustomTemplate(
+                        root.TryGetProperty("url", out var urlElement) ? urlElement.GetString() : null);
+                    if (string.IsNullOrWhiteSpace(name) || name.Length > 40 || template is null)
+                    {
+                        ShowNotice("Введите название и адрес, начинающийся с https://");
+                        break;
+                    }
+                    var engines = _settings.CustomSearchEngines.ToList();
+                    engines.Add(new CustomSearchEngine("custom-" + Guid.NewGuid().ToString("N")[..10], name, template));
+                    _settings.CustomSearchEngines = engines;
+                    SaveCustomSearchEngines();
+                    SendSettingsState();
+                    break;
+                }
+            case "removeSearchEngine":
+                {
+                    var id = root.TryGetProperty("id", out var idElement) ? idElement.GetString() : null;
+                    _settings.CustomSearchEngines = _settings.CustomSearchEngines.Where(engine => engine.Id != id).ToList();
+                    if (_settings.SearchEngine == id)
+                        _settings.SearchEngine = "duckduckgo";
+                    SaveCustomSearchEngines();
+                    SendSettingsState();
+                    break;
+                }
             case "update":
                 // Always re-check first: a cached result may be an older release than the newest one.
                 await CheckForUpdatesAsync(force: true);
@@ -3775,6 +3803,13 @@ public partial class MainWindow : Window
         catch { /* Preconnect is only a latency hint; it must never delay page navigation. */ }
     }
 
+    private void SaveCustomSearchEngines()
+    {
+        SearchEngines.SetCustom(_settings.CustomSearchEngines);
+        if (!_isPrivateBrowsing)
+            _settings.Save(SettingsPath);
+    }
+
     private void SendSettingsState()
     {
         foreach (var tab in _tabs)
@@ -3789,6 +3824,7 @@ public partial class MainWindow : Window
         type = "state",
         version = UpdateService.CurrentVersion.ToString(),
         engines = SearchEngines.All.Select(engine => new { id = engine.Id, name = engine.Name, category = engine.Category }),
+        customSearchEngines = _settings.CustomSearchEngines.Select(engine => new { id = engine.Id, name = engine.Name, url = engine.UrlTemplate }),
         themes = ThemeCatalog.GetAll(_settings.ImportedThemes).Select(theme => new
         {
             id = theme.Id,

@@ -154,6 +154,11 @@
     .engine-group h3 { margin:0 0 9px; color:var(--muted); font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
     .engine-options { display:flex; flex-wrap:wrap; gap:7px; }
     .engine-more { display:flex; justify-content:center; margin:4px auto 2px; }
+    .custom-engine-form { display:grid; grid-template-columns:minmax(120px,1fr) minmax(200px,2fr) auto; gap:8px; padding:0 22px 10px; }
+    .custom-engine-form > div { grid-column:1/-1; }
+    .custom-engine-list { display:grid; gap:6px; padding:0 22px 16px; }
+    .custom-engine-item { display:flex; justify-content:space-between; align-items:center; gap:10px; min-height:36px; padding:0 12px; border:1px solid var(--stroke); border-radius:12px; }
+    .custom-engine-item span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12px; }
     .engine-option { position:relative; }
     .engine-option input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
     .engine-option span { display:grid; place-items:center; min-height:36px; padding:0 13px; border:1px solid var(--stroke); border-radius:18px; color:var(--text); font-size:13px; font-weight:600; }
@@ -232,6 +237,15 @@
           <div class="row"><div><b>Популярные поисковики</b><span>Сначала показаны основные варианты. Остальные можно раскрыть ниже или найти через поиск.</span></div></div>
           <div class="row"><input id="engine-filter" class="wide-input" type="search" placeholder="Найти любой поисковик…" autocomplete="off"></div>
           <div id="engines" class="engine-groups" role="radiogroup" aria-label="Поисковая система"></div>
+          <div class="row custom-engine-form">
+            <div><b>Свой поисковик</b><span>Адрес с %s вместо запроса, например https://site.ru/search?q=%s</span></div>
+          </div>
+          <div class="custom-engine-form">
+            <input id="custom-name" class="wide-input" placeholder="Название" maxlength="40" autocomplete="off">
+            <input id="custom-url" class="wide-input" placeholder="https://site.ru/search?q=%s" maxlength="400" autocomplete="off">
+            <button class="button" id="custom-add" type="button">Добавить</button>
+          </div>
+          <div id="custom-engines" class="custom-engine-list"></div>
         </div>
       </section>
 
@@ -423,11 +437,29 @@
 
     let showAllSearchEngines = false;
 
+    function renderCustomEngines(engines) {
+      const list = $('custom-engines');
+      list.replaceChildren(...engines.map(engine => {
+        const item = Object.assign(document.createElement('div'), { className: 'custom-engine-item' });
+        const name = Object.assign(document.createElement('b'), { textContent: engine.name });
+        const url = Object.assign(document.createElement('span'), { textContent: engine.url });
+        const remove = Object.assign(document.createElement('button'), { className: 'button', type: 'button', textContent: 'Удалить' });
+        remove.addEventListener('click', () => post({ type: 'removeSearchEngine', id: engine.id }));
+        item.append(name, url, remove);
+        return item;
+      }));
+    }
+    $('custom-add').addEventListener('click', () => {
+      post({ type: 'addSearchEngine', name: $('custom-name').value, url: $('custom-url').value });
+      $('custom-name').value = '';
+      $('custom-url').value = '';
+    });
+
     function renderEngineList(engines, selected) {
       const query = $('engine-filter').value.trim().toLocaleLowerCase();
       const filtered = engines.filter(engine => !query ||
         (engine.name + ' ' + engine.category + ' ' + engine.id).toLocaleLowerCase().includes(query));
-      const common = filtered.filter(engine => engine.category === 'Общие');
+      const common = filtered.filter(engine => engine.category === 'Общие' || engine.category === 'Свои');
       const visible = query || showAllSearchEngines ? filtered : common;
       const categories = [...new Set(visible.map(engine => engine.category))];
       const groups = categories.map(category => {
@@ -539,6 +571,7 @@
 
       const { settings, update } = state;
       renderEngineList(state.engines, settings.searchEngine);
+      renderCustomEngines(state.customSearchEngines || []);
       renderChoices($('tracking-level'), 'tracking-level', [
         ['off', 'Выкл.'], ['basic', 'Базовая'], ['balanced', 'Сбалансированная'], ['strict', 'Строгая']
       ], settings.trackingProtectionLevel, 'trackingProtectionLevel');
