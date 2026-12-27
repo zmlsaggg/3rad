@@ -558,11 +558,8 @@ public partial class MainWindow : Window
         header.MouseEnter += (_, _) => StartTabPreviewHover(tab, header);
         header.MouseLeave += (_, _) => StopTabPreviewHover(tab);
 
-        var insertAt = _settings.TabsNextToCurrent && _activeTab is not null
-            ? Math.Max(0, _tabs.IndexOf(_activeTab) + 1)
-            : _tabs.Count;
-        // New tabs never land inside the block of pinned tabs.
-        insertAt = Math.Max(insertAt, _tabs.Count(item => item.IsPinned));
+        // New tabs always open at the far right end of the bar.
+        var insertAt = _tabs.Count;
         _tabs.Insert(insertAt, tab);
         TabBar.Children.Insert(insertAt, header);
         UpdateHeader(tab);
@@ -857,6 +854,7 @@ public partial class MainWindow : Window
         core.IsDocumentPlayingAudioChanged += (_, _) => UpdateTabIndicators(tab);
         core.IsMutedChanged += (_, _) => UpdateTabIndicators(tab);
         _ = core.AddScriptToExecuteOnDocumentCreatedAsync(MediaWatchScript);
+        _ = core.AddScriptToExecuteOnDocumentCreatedAsync(ClientHintsScript());
 
         core.Settings.IsScriptEnabled = IsScriptEnabledFor(core.Source);
         if (!_isPrivateBrowsing)
@@ -950,6 +948,13 @@ public partial class MainWindow : Window
             {
                 try { args.Request.Headers.SetHeader("DNT", "1"); }
                 catch { /* Some Chromium-internal requests do not permit changing headers. */ }
+            }
+
+            // Client Hints only on top-level/frame documents: sub-resources are left untouched.
+            if (args.ResourceContext == CoreWebView2WebResourceContext.Document)
+            {
+                try { args.Request.Headers.SetHeader("Sec-CH-UA", ClientHintBrandHeader()); }
+                catch { /* Navigations that Chromium does not let us change keep their own hints. */ }
             }
 
             if (args.ResourceContext == CoreWebView2WebResourceContext.Script &&
@@ -1889,6 +1894,39 @@ public partial class MainWindow : Window
         if (tab.CloseButton is { } close)
             close.Visibility = pinned ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    private string ChromiumFullVersion => _environment?.BrowserVersionString ?? "0.0.0.0";
+
+    private string ChromiumMajorVersion => ChromiumFullVersion.Split('.')[0];
+
+    /// <summary>Sec-CH-UA: 3rad is the product, Chromium is kept as the engine base (as Chrome does).</summary>
+    private string ClientHintBrandHeader() =>
+        $"\"3rad\";v=\"1\", \"Chromium\";v=\"{ChromiumMajorVersion}\", \"Not?A_Brand\";v=\"99\"";
+
+    /// <summary>Makes navigator.userAgentData report the same brands as the Sec-CH-UA header.</summary>
+    private string ClientHintsScript() => """
+        (() => {
+          const real = navigator.userAgentData;
+          if (!real) return;
+          const brands = [{brand:'3rad',version:'1'},{brand:'Chromium',version:'__MAJOR__'},{brand:'Not?A_Brand',version:'99'}];
+          const fullBrands = [{brand:'3rad',version:'1.0'},{brand:'Chromium',version:'__FULL__'},{brand:'Not?A_Brand',version:'99.0.0.0'}];
+          const fake = {
+            get brands() { return brands; },
+            get mobile() { return real.mobile; },
+            get platform() { return real.platform; },
+            getHighEntropyValues(hints) {
+              return real.getHighEntropyValues(hints).then(values => {
+                const out = { ...values };
+                if ('brands' in out) out.brands = brands;
+                if ('fullVersionList' in out) out.fullVersionList = fullBrands;
+                return out;
+              });
+            },
+            toJSON() { return { brands, mobile: real.mobile, platform: real.platform }; }
+          };
+          Object.defineProperty(navigator, 'userAgentData', { get: () => fake, configurable: true });
+        })();
+        """.Replace("__MAJOR__", ChromiumMajorVersion).Replace("__FULL__", ChromiumFullVersion);
 
     /// <summary>
     /// Keeps the standard Chrome-compatible user agent (so sites work) but names the browser 3rad
@@ -4331,9 +4369,9 @@ public partial class MainWindow : Window
     {
         if (!_restartForUpdate && !_closeConfirmed && _settings.ConfirmCloseMultipleTabs && _tabs.Count > 1)
         {
-            var answer = MessageBox.Show(this, $"Открыто вкладок: {_tabs.Count}. Закрыть все?",
-                "Закрытие 3rad", MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (answer != MessageBoxResult.Yes)
+            var confirmed = DialogWindow.Show(this, "Закрытие 3rad",
+                $"Открыто вкладок: {_tabs.Count}. Закрыть все?", accept: "Закрыть все", cancel: "Отмена");
+            if (!confirmed)
             {
                 e.Cancel = true;
                 return;
