@@ -63,7 +63,7 @@ internal static class TabAccent
                 continue;
             var saturation = (double)(max - min) / max;
             var value = max / 255.0;
-            if (saturation < 0.25 || value < 0.2)
+            if (saturation < 0.18 || value < 0.12)
                 continue;
 
             double hue;
@@ -84,7 +84,7 @@ internal static class TabAccent
         }
 
         // Mostly grey, black or white icons do not have a colour to borrow.
-        if (opaque == 0 || colored < opaque * 0.08)
+        if (opaque == 0 || colored < opaque * 0.03)
             return null;
 
         var total = weight.Sum();

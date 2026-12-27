@@ -1089,7 +1089,11 @@ public partial class MainWindow : Window
         };
         core.DOMContentLoaded += (_, _) => _ = RevealAfterFirstFrameAsync(tab, core);
         // Lazy content (GitHub, arena.ai) keeps rendering after NavigationCompleted, so wait a little.
-        core.NavigationCompleted += (_, _) => _ = CaptureTabPreviewAsync(tab, core, delayMs: 2500);
+        core.NavigationCompleted += (_, _) =>
+        {
+            _ = CaptureTabPreviewAsync(tab, core, delayMs: 2500);
+            _ = DetectPageThemeAsync(tab, core);
+        };
         core.NavigationCompleted += (_, _) =>
         {
             UpdateTitle(tab, core);
@@ -1277,10 +1281,10 @@ public partial class MainWindow : Window
                 tab.Header.Background = Brushes.Transparent;
 
             // The active tab is outlined in the colour of its site; others keep the default outline.
-            if (active && tab.AccentBrush is { } accent)
+            if (active && tab.AccentBrush is { } accent && !tab.PageIsDark)
             {
                 tab.Header.BorderBrush = accent;
-                tab.Header.BorderThickness = new Thickness(2);
+                tab.Header.BorderThickness = new Thickness(2.5);
             }
             else
             {
@@ -1775,13 +1779,50 @@ public partial class MainWindow : Window
 
         var muted = core?.IsMuted ?? false;
         var playing = core?.IsDocumentPlayingAudio ?? false;
-        audio.Visibility = muted || playing ? Visibility.Visible : Visibility.Collapsed;
+        FadeIndicator(audio, muted || playing);
         audio.Content = muted ? "\uE74F" : "\uE767";
         audio.ToolTip = muted ? "Звук выключен — нажмите, чтобы включить" : "Вкладка воспроизводит звук — нажмите, чтобы выключить";
         if (tab.MicIcon is { } mic)
-            mic.Visibility = tab.MicActive ? Visibility.Visible : Visibility.Collapsed;
+            FadeIndicator(mic, tab.MicActive);
         if (tab.CamIcon is { } cam)
-            cam.Visibility = tab.CamActive ? Visibility.Visible : Visibility.Collapsed;
+            FadeIndicator(cam, tab.CamActive);
+    }
+
+    private readonly HashSet<UIElement> _fadingOutIndicators = new();
+
+    /// <summary>
+    /// Shows an indicator with a short fade-in, and hides it with a slow fade-out (about 1.4 s),
+    /// so a sound that stops does not make the icon blink off.
+    /// </summary>
+    private void FadeIndicator(UIElement element, bool visible)
+    {
+        if (visible)
+        {
+            _fadingOutIndicators.Remove(element);
+            if (element.Visibility == Visibility.Visible && element.Opacity >= 1)
+                return;
+            if (element.Visibility != Visibility.Visible)
+            {
+                element.Visibility = Visibility.Visible;
+                element.Opacity = 0;
+            }
+            element.BeginAnimation(UIElement.OpacityProperty,
+                new System.Windows.Media.Animation.DoubleAnimation(1, TimeSpan.FromMilliseconds(250)));
+            return;
+        }
+
+        if (element.Visibility != Visibility.Visible || !_fadingOutIndicators.Add(element))
+            return;
+        var fade = new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(1400));
+        fade.Completed += (_, _) =>
+        {
+            // A replaced animation does not raise Completed, so only a real fade-out reaches this point.
+            _fadingOutIndicators.Remove(element);
+            element.BeginAnimation(UIElement.OpacityProperty, null);
+            element.Opacity = 1;
+            element.Visibility = Visibility.Collapsed;
+        };
+        element.BeginAnimation(UIElement.OpacityProperty, fade);
     }
 
     private void ToggleTabMute(BrowserTab tab)
@@ -2098,6 +2139,35 @@ public partial class MainWindow : Window
         {
             // A preview is cosmetic; a failed capture must never disturb browsing.
             CrashLog.Write("tab preview", ex);
+        }
+    }
+
+    /// <summary>
+    /// Reads the page background so dark sites do not get a bright outline from their icon.
+    /// Unknown backgrounds are treated as light (the icon colour is used).
+    /// </summary>
+    private async Task DetectPageThemeAsync(BrowserTab tab, CoreWebView2 core)
+    {
+        try
+        {
+            var json = await core.ExecuteScriptAsync("""
+                (() => {
+                  const read = el => el ? getComputedStyle(el).backgroundColor : '';
+                  let c = read(document.body);
+                  if (!c || /transparent|rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)/.test(c)) c = read(document.documentElement);
+                  const m = c.match(/[\d.]+/g);
+                  if (!m || m.length < 3 || (m.length > 3 && Number(m[3]) === 0)) return 'unknown';
+                  const luminance = 0.2126 * Number(m[0]) + 0.7152 * Number(m[1]) + 0.0722 * Number(m[2]);
+                  return luminance < 110 ? 'dark' : 'light';
+                })()
+                """);
+            var result = JsonSerializer.Deserialize<string>(json);
+            tab.PageIsDark = result == "dark";
+            UpdateSelectedTabHeaders();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("page theme", ex);
         }
     }
 

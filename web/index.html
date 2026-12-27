@@ -193,7 +193,7 @@
     .top-site-text b { display:block; overflow:hidden; font-size:13px; font-weight:650; text-overflow:ellipsis; white-space:nowrap; }
     .top-site-text small { display:block; overflow:hidden; margin-top:3px; color:var(--muted); font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
     @media (max-width:760px) { .top-sites { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-    .brand-logo { display:block; width:min(230px,50vw); max-height:86px; height:auto; object-fit:contain; margin:0 0 16px; padding:0; border:0; border-radius:0; background:transparent; user-select:none; }
+    .brand-logo { display:block; width:min(360px,72vw); max-height:300px; height:auto; object-fit:contain; margin:0 0 16px; padding:0; border:0; border-radius:0; background:transparent; user-select:none; }
     h1 { margin:20px 0 28px; font-size:clamp(56px,7vw,84px); font-weight:700; line-height:1; letter-spacing:-.055em; user-select:none; }
     .mode-switch { display:flex; flex-direction:column; gap:5px; margin:0; padding:5px; border:1px solid var(--stroke); border-radius:22px; background:var(--surface); box-shadow:0 10px 28px -16px rgb(0 0 0 / .2); }
     .mode-switch button { width:100%; min-width:0; height:44px; padding:0 15px; border:0; border-radius:17px; color:var(--muted); background:transparent; text-align:left; font-size:14px; font-weight:600; transition:background .15s ease,color .15s ease,transform .15s ease; }
@@ -251,7 +251,7 @@
       .search-workspace { grid-template-columns:minmax(0,1fr); gap:16px; }
       .mode-switch { flex-direction:row; width:100%; justify-content:center; }
       .mode-switch button { flex:1; text-align:center; padding:0 8px; }
-      .brand-logo { width:min(200px,60vw); max-height:72px; }
+      .brand-logo { width:min(280px,70vw); max-height:230px; }
       .variants { grid-template-columns:repeat(2,minmax(0,1fr)); }
       .studio-actions { align-items:stretch; flex-direction:column; }
       .primary-button { width:100%; }
@@ -1249,6 +1249,36 @@
     });
     const initialMode = new URLSearchParams(location.search).get('mode');
     if (initialMode === 'images' || initialMode === 'ai') setMode(initialMode);
+  </script>
+  <script>
+    // Search placeholder: cycles through popular queries while the box is empty and in search mode.
+    (() => {
+      const input = document.getElementById('search-input');
+      if (!input || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const phrases = () => {
+        const now = new Date();
+        const days = Math.ceil((new Date(now.getFullYear() + 1, 0, 1) - now) / 86400000);
+        return [`Через сколько дней Новый год? (${days})`, 'Новая модель ИИ', 'Популярные мировые новости', 'Погода сегодня', 'Курс доллара'];
+      };
+      const list = phrases();
+      let index = 0, shown = 0, deleting = false;
+      const step = () => {
+        const searching = input.getAttribute('aria-label') === 'Поиск' && !input.value;
+        if (!searching) return setTimeout(step, 400);
+        const text = list[index];
+        if (!deleting) {
+          shown = Math.min(shown + 1, text.length);
+          input.placeholder = text.slice(0, shown);
+          if (shown === text.length) { deleting = true; return setTimeout(step, 1800); }
+          return setTimeout(step, 55);
+        }
+        shown = Math.max(shown - 1, 0);
+        input.placeholder = text.slice(0, shown) || 'Поиск';
+        if (shown === 0) { deleting = false; index = (index + 1) % list.length; return setTimeout(step, 400); }
+        return setTimeout(step, 28);
+      };
+      step();
+    })();
   </script>
 </body>
 </html>
