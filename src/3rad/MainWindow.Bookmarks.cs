@@ -106,6 +106,33 @@ public partial class MainWindow
         SendBookmarksState();
     }
 
+    /// <summary>
+    /// Bookmark ribbon (Lucide "bookmark", ISC licence): outline when the page is not saved,
+    /// filled when it is. Vector, so it does not depend on which font has the glyph.
+    /// </summary>
+    private System.Windows.Shapes.Path CreateBookmarkIcon(bool filled)
+    {
+        var icon = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"),
+            Width = 17,
+            Height = 17,
+            Stretch = Stretch.Uniform,
+            StrokeThickness = 2.2,
+            StrokeLineJoin = PenLineJoin.Round,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        icon.SetResourceReference(System.Windows.Shapes.Path.StrokeProperty, "AppForeground");
+        if (filled)
+            icon.SetResourceReference(System.Windows.Shapes.Path.FillProperty, "AppForeground");
+        else
+            icon.Fill = Brushes.Transparent;
+        return icon;
+    }
+
     private void UpdateCurrentBookmarkButton()
     {
         if (BookmarkCurrentButton is null)
@@ -120,8 +147,7 @@ public partial class MainWindow
         BookmarkCurrentButton.Visibility = Visibility.Visible;
         var url = _activeTab?.View?.CoreWebView2?.Source ?? _activeTab?.Url ?? string.Empty;
         var saved = BrowserHistoryStore.IsWebUrl(url) && _bookmarkStore.FindForUrl(url) is not null;
-        BookmarkCurrentButton.Content = saved ? "★" : "☆";
-        BookmarkCurrentButton.FontSize = 17;
+        BookmarkCurrentButton.Content = CreateBookmarkIcon(saved);
         BookmarkCurrentButton.ToolTip = saved ? "Удалить из закладок" : "Добавить в закладки";
     }
 
