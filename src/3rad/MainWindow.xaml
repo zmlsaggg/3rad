@@ -20,6 +20,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -77,18 +78,20 @@
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button x:Name="UpdateButton" Content="&#xE74A;" Visibility="Collapsed"
                             Style="{StaticResource ToolbarButton}" />
-                    <Button x:Name="AiButton" Content="&#xE99A;" ToolTip="ИИ" Visibility="Collapsed"
-                            Style="{StaticResource ToolbarButton}" />
-                    <Button x:Name="ShieldButton" Content="&#xEA18;" Style="{StaticResource ToolbarButton}" />
                     <StackPanel x:Name="PinnedExtensionsPanel" Orientation="Horizontal" VerticalAlignment="Center"
                                 Margin="2,0" />
                     <Button x:Name="DownloadsButton" Content="&#xE896;" ToolTip="Загрузки"
                             Style="{StaticResource ToolbarButton}" />
-                    <Button x:Name="StoreButton" Content="&#xE719;" ToolTip="Магазин приложений, игр и тем"
-                            Style="{StaticResource ToolbarButton}" />
                     <Button x:Name="SyncButton" Content="&#xE753;" ToolTip="Синхронизация устройств"
                             Style="{StaticResource ToolbarButton}" />
-                    <Button x:Name="MenuButton" Content="&#xE712;" ToolTip="Меню"
+                    <Button x:Name="MenuButton" Content="&#xE712;" ToolTip="Меню (магазин, расширения, настройки)"
+                            Style="{StaticResource ToolbarButton}" />
+                    <Button x:Name="AiButton" Content="&#xE99A;" ToolTip="ИИ" Visibility="Collapsed"
+                            Style="{StaticResource ToolbarButton}" Margin="8,0,0,0" />
+                    <Button x:Name="ShieldButton" Content="&#xEA18;" ToolTip="Защита от отслеживания"
+                            Style="{StaticResource ToolbarButton}" />
+                    <!-- Store moved into the menu (three dots) to keep the toolbar quiet. -->
+                    <Button x:Name="StoreButton" Content="&#xE719;" Visibility="Collapsed"
                             Style="{StaticResource ToolbarButton}" />
                 </StackPanel>
 
@@ -146,7 +149,26 @@
             </DockPanel>
         </Border>
 
-        <Grid Grid.Row="3">
+        <Border x:Name="AdultNoticeBar" Grid.Row="3" Visibility="Collapsed"
+                Background="{DynamicResource ToolbarBackground}"
+                BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="0,0,0,1" Padding="12,8">
+            <DockPanel>
+                <Button x:Name="AdultNoticeCloseButton" DockPanel.Dock="Right" Style="{DynamicResource ToolbarButton}"
+                        Content="&#xE711;" Width="24" Height="24" FontSize="9" Margin="6,0,0,0"
+                        ToolTip="Скрыть" Click="AdultNoticeClose_Click" />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
+                    <Button x:Name="AdultNoticePrivateButton" Content="Открыть в инкогнито" Margin="0,0,8,0"
+                            Padding="12,5" Style="{DynamicResource ToolbarButton}" Click="AdultNoticePrivate_Click" />
+                    <Button x:Name="AdultNoticeContinueButton" Content="Продолжить здесь" Padding="12,5"
+                            Style="{DynamicResource ToolbarButton}" Click="AdultNoticeContinue_Click" />
+                </StackPanel>
+                <TextBlock x:Name="AdultNoticeText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           FontSize="12.5" Foreground="{DynamicResource MutedForeground}"
+                           Text="Этот сайт в списке 18+." />
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="4">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition MinWidth="400" />
                 <ColumnDefinition Width="Auto" />
@@ -194,6 +216,7 @@
                     <Border Height="1" Margin="12,6" Background="{DynamicResource StrokeBrush}" />
                     <Button x:Name="MenuAi" Tag="&#xE99A;" Content="ИИ (искусственный интеллект)" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuExtensions" Tag="&#xEA86;" Content="Расширения" Style="{StaticResource MenuItemButton}" />
+                    <Button x:Name="MenuStore" Tag="&#xE719;" Content="Магазин приложений, игр и тем" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuThemes" Tag="&#xE790;" Content="Оформление" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuSettings" Tag="&#xE713;" Content="Настройки" Style="{StaticResource MenuItemButton}" />
                 </StackPanel>

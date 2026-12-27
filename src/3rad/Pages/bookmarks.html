@@ -11,6 +11,8 @@
     * { box-sizing:border-box; }
     body { margin:0; color:var(--text); background:var(--page); font:14px/1.5 "Segoe UI",system-ui,sans-serif; }
     main { max-width:1100px; margin:auto; padding:42px clamp(22px,4vw,60px) 80px; }
+    .title-row { display:flex; align-items:center; gap:14px; }
+    .brand-mark { width:48px; height:48px; border-radius:16px; display:grid; place-items:center; flex:none; background:var(--action); color:var(--on-action); }
     header { display:flex; align-items:center; justify-content:space-between; gap:18px; margin-bottom:28px; }
     h1 { margin:0; font-size:clamp(30px,4vw,42px); letter-spacing:-.04em; }
     .subtitle { margin:7px 0 0; color:var(--muted); }
@@ -41,7 +43,7 @@
 <body>
   <main>
     <header>
-      <div><h1>Закладки</h1><p class="subtitle">Сохранённые страницы и быстрый доступ из панели браузера.</p></div>
+      <div class="title-row"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg></span><div><h1>Закладки</h1><p class="subtitle">Сохранённые страницы и быстрый доступ из панели браузера.</p></div></div>
       <button class="button" id="add-current" type="button">＋ Текущая страница</button>
     </header>
     <div class="tools"><input id="search" type="search" placeholder="Поиск по названию или адресу" autocomplete="off"><span id="count"></span></div>

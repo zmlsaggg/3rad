@@ -149,6 +149,11 @@ public partial class MainWindow : Window
             _zoomToastTimer.Stop();
             ZoomToastPopup.IsOpen = false;
             _torService.Dispose();
+            if (_spareView is { } spare)
+            {
+                _spareView = null;
+                spare.Dispose();
+            }
             if (_isPrivateBrowsing)
                 await CleanupPrivateProfileAsync();
         };
@@ -166,7 +171,7 @@ public partial class MainWindow : Window
         AddressBox.KeyDown += OnAddressKeyDown;
         AddressBox.TextChanged += AddressBox_TextChanged;
         ShieldButton.Click += (_, _) => ToggleTrackingProtection();
-        SyncButton.Click += async (_, _) => await SyncDevicesAsync();
+        SyncButton.Click += async (_, _) => await SyncDevicesAsync(SyncButton);
         CredentialAutofillButton.Click += async (_, _) => await FillSavedCredentialAsync();
         BookmarksBarCloseButton.Click += (_, _) =>
         {
@@ -315,6 +320,7 @@ public partial class MainWindow : Window
                     await ActivateTabAsync(lastTab);
             }
             _updateCheckTimer.Start();
+            _ = WarmSpareAfterDelayAsync();
         }
         catch (Exception ex)
         {
@@ -354,6 +360,8 @@ public partial class MainWindow : Window
         var header = new Button
         {
             Style = (Style)FindResource("SoftButton"),
+            BorderBrush = (Brush)FindResource("StrokeBrush"),
+            BorderThickness = new Thickness(1),
             Content = new DockPanel { Children = { closeButton, title } },
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Width = 200,
@@ -430,7 +438,9 @@ public partial class MainWindow : Window
 
         if (tab.View is null)
         {
-            var view = new WebView2CompositionControl
+            // A ready spare control skips the 1–2 s WebView2 start that made links open slowly.
+            var spare = TakeSpareView();
+            var view = spare ?? new WebView2CompositionControl
             {
                 // Hidden (not Collapsed): WebView2 needs a laid-out control to initialize, but its
                 // blank surface must not show before the first page is ready (black flash).
@@ -438,9 +448,14 @@ public partial class MainWindow : Window
             };
             // PageBackground is a textured brush, not a SolidColorBrush, so read the solid PageColor.
             var pageColor = FindResource("PageColor") is Color themed ? themed : Color.FromRgb(0xF1, 0xF3, 0xF5);
-            view.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, pageColor.R, pageColor.G, pageColor.B);
+            // A spare was given its color before initialization; changing it afterwards is not needed.
+            if (spare is null)
+                view.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, pageColor.R, pageColor.G, pageColor.B);
             tab.View = view;
-            BrowserHost.Children.Add(view);
+            if (spare is null)
+                BrowserHost.Children.Add(view);
+            else
+                _ = WarmSpareAfterDelayAsync();
 
             try
             {
@@ -538,6 +553,74 @@ public partial class MainWindow : Window
             // Native history cleanup must not prevent the browser from opening. A later tab
             // initialization may retry if the profile was temporarily unavailable.
             _nativeProfilePrivacyInitialized = false;
+        }
+    }
+
+    // Tabs whose reveal is already waiting for a frame; prevents a second reveal from racing the first.
+    private readonly HashSet<BrowserTab> _revealPending = new();
+
+    /// <summary>
+    /// Shows the tab after the page has painted once. DOMContentLoaded fires before the stylesheet
+    /// and theme colors apply, which is what users saw as a flash of unstyled or black content.
+    /// </summary>
+    private async Task RevealAfterFirstFrameAsync(BrowserTab tab, CoreWebView2 core)
+    {
+        if (tab.HasCompletedFirstNavigation || !_revealPending.Add(tab))
+            return;
+        try
+        {
+            await core.ExecuteScriptAsync("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+                .WaitAsync(TimeSpan.FromMilliseconds(800));
+        }
+        catch (Exception)
+        {
+            // The page may be navigating away; reveal anyway so the tab is never stuck hidden.
+        }
+        finally
+        {
+            _revealPending.Remove(tab);
+        }
+        RevealTabAfterFirstDocument(tab);
+    }
+
+    // A hidden, already initialized WebView2 with no tab yet. The next new tab takes it.
+    private WebView2CompositionControl? _spareView;
+    private bool _spareReady;
+
+    private WebView2CompositionControl? TakeSpareView()
+    {
+        if (_spareView is not { } view || !_spareReady)
+            return null;
+        _spareView = null;
+        _spareReady = false;
+        return view;
+    }
+
+    private async Task WarmSpareAfterDelayAsync()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        if (Dispatcher.HasShutdownStarted || _environment is null || _spareView is not null)
+            return;
+
+        var view = new WebView2CompositionControl { Visibility = Visibility.Hidden };
+        var pageColor = FindResource("PageColor") is Color themed ? themed : Color.FromRgb(0xF1, 0xF3, 0xF5);
+        view.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, pageColor.R, pageColor.G, pageColor.B);
+        _spareView = view;
+        BrowserHost.Children.Add(view);
+        try
+        {
+            await view.EnsureCoreWebView2Async(_environment).WaitAsync(TimeSpan.FromSeconds(30));
+            if (_spareView == view)
+                _spareReady = true;
+        }
+        catch (Exception ex)
+        {
+            // Warming is an optimization; a failure must not affect normal tab creation.
+            CrashLog.Write("spare WebView2", ex);
+            if (_spareView == view)
+                _spareView = null;
+            BrowserHost.Children.Remove(view);
+            view.Dispose();
         }
     }
 
@@ -784,7 +867,7 @@ public partial class MainWindow : Window
             });
             args.MenuItems.Insert(0, searchItem);
         };
-        core.DOMContentLoaded += (_, _) => RevealTabAfterFirstDocument(tab);
+        core.DOMContentLoaded += (_, _) => _ = RevealAfterFirstFrameAsync(tab, core);
         core.NavigationCompleted += (_, _) =>
         {
             UpdateTitle(tab, core);
@@ -825,10 +908,11 @@ public partial class MainWindow : Window
             if (_adultAllowedNavigations.Remove((core, args.Uri)))
                 return;
 
-            if (!_isPrivateBrowsing && ownerTab is not null && _adultSiteFilter.IsAdultUrl(args.Uri))
+            if (!_isPrivateBrowsing && ownerTab is not null && _adultSiteFilter.IsAdultUrl(args.Uri) &&
+                !_adultHostsAllowed.Contains(HostKey(args.Uri)))
             {
                 args.Cancel = true;
-                Dispatcher.BeginInvoke(() => AskToOpenAdultSitePrivately(ownerTab!, core, args.Uri));
+                ShowAdultNotice(ownerTab, core, args.Uri);
                 return;
             }
 
@@ -924,7 +1008,9 @@ public partial class MainWindow : Window
             if (tab.View?.CoreWebView2 is not { } core)
                 continue;
 
-            var background = _settings.MemorySaverEnabled && tab != _activeTab;
+            // Streams and video keep full resources in the background; they lag when throttled.
+            var background = _settings.MemorySaverEnabled && tab != _activeTab &&
+                             !IsMediaTab(tab, core);
             var level = background ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
             if (core.MemoryUsageTargetLevel != level)
                 core.MemoryUsageTargetLevel = level;
@@ -942,7 +1028,7 @@ public partial class MainWindow : Window
         foreach (var tab in _tabs.ToArray())
         {
             if (tab == _activeTab || tab.LastActiveUtc > idleSince || IsMemorySaverExcluded(tab.Url) ||
-                tab.View?.CoreWebView2 is not { IsSuspended: false } core)
+                tab.View?.CoreWebView2 is not { IsSuspended: false } core || IsMediaTab(tab, core))
                 continue;
 
             try
@@ -1198,28 +1284,58 @@ public partial class MainWindow : Window
     }
 
 
-    private void AskToOpenAdultSitePrivately(BrowserTab tab, CoreWebView2 core, string url)
+    // Hosts the user chose to continue on, for this app session. Such a site is not asked about again.
+    private readonly HashSet<string> _adultHostsAllowed = new(StringComparer.OrdinalIgnoreCase);
+    // Hosts with a notice on screen. Navigations to them are blocked silently meanwhile.
+    private readonly HashSet<string> _adultHostsPending = new(StringComparer.OrdinalIgnoreCase);
+    private PendingAdultNotice? _adultNotice;
+
+    private sealed record PendingAdultNotice(BrowserTab Tab, CoreWebView2 Core, string Url, string Host);
+
+    private static string HostKey(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.IdnHost.TrimEnd('.').ToLowerInvariant() : url;
+
+    private void ShowAdultNotice(BrowserTab tab, CoreWebView2 core, string url)
     {
-        if (!_tabs.Contains(tab))
+        var host = HostKey(url);
+        // One navigation can raise several events (redirects, frames). Ask once per host.
+        if (!_tabs.Contains(tab) || !_adultHostsPending.Add(host))
             return;
 
-        var choice = MessageBox.Show(this,
-            "3rad распознал домен из списка сайтов для взрослых. Открыть его в отдельном приватном окне?\n\n" +
-            "Да — открыть в инкогнито. Нет — продолжить в обычном окне. Отмена — не открывать.",
-            "Фильтр сайтов 18+", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
-
-        if (choice == MessageBoxResult.Yes)
-        {
-            var privateWindow = new MainWindow(privateBrowsing: true, privateStartUrl: url);
-            privateWindow.Show();
-            privateWindow.Activate();
-        }
-        else if (choice == MessageBoxResult.No)
-        {
-            _adultAllowedNavigations.Add((core, url));
-            core.Navigate(url);
-        }
+        _adultNotice = new PendingAdultNotice(tab, core, url, host);
+        AdultNoticeText.Text = "Сайт " + host + " внесён в список сайтов 18+. Открыть его в инкогнито или продолжить здесь?";
+        AdultNoticeBar.Visibility = Visibility.Visible;
     }
+
+    private void HideAdultNotice()
+    {
+        if (_adultNotice is { } notice)
+            _adultHostsPending.Remove(notice.Host);
+        _adultNotice = null;
+        AdultNoticeBar.Visibility = Visibility.Collapsed;
+    }
+
+    private void AdultNoticePrivate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_adultNotice is not { } notice)
+            return;
+        HideAdultNotice();
+        var privateWindow = new MainWindow(privateBrowsing: true, privateStartUrl: notice.Url);
+        privateWindow.Show();
+        privateWindow.Activate();
+    }
+
+    private void AdultNoticeContinue_Click(object sender, RoutedEventArgs e)
+    {
+        if (_adultNotice is not { } notice)
+            return;
+        HideAdultNotice();
+        _adultHostsAllowed.Add(notice.Host);
+        if (_tabs.Contains(notice.Tab) && notice.Tab.View?.CoreWebView2 is { } core)
+            core.Navigate(notice.Url);
+    }
+
+    private void AdultNoticeClose_Click(object sender, RoutedEventArgs e) => HideAdultNotice();
 
     private async Task RecordVisitAsync(string url, string title)
     {
@@ -1878,7 +1994,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task SyncDevicesAsync()
+    private async Task SyncDevicesAsync(FrameworkElement? anchor = null)
     {
         if (_isPrivateBrowsing)
         {
@@ -1896,6 +2012,7 @@ public partial class MainWindow : Window
         }
 
         var prompt = new SyncPromptWindow { Owner = this };
+        prompt.PlaceUnderAnchor(anchor ?? MenuButton);
         if (prompt.ShowDialog() != true)
             return;
 
@@ -2757,6 +2874,24 @@ public partial class MainWindow : Window
         }
     });
 
+    // Sites whose background tabs keep playing or streaming. Never throttled or suspended.
+    private static readonly string[] MediaHosts =
+    [
+        "twitch.tv", "kick.com", "youtube.com", "youtu.be", "youtube-nocookie.com", "rutube.ru",
+        "vkvideo.ru", "vk.com", "ok.ru", "rumble.com", "dailymotion.com", "vimeo.com", "trovo.live",
+        "bilibili.com", "nicovideo.jp", "netflix.com", "kinopoisk.ru", "more.tv", "okko.tv", "ivi.ru"
+    ];
+
+    private bool IsMediaTab(BrowserTab tab, CoreWebView2 core)
+    {
+        if (core.IsDocumentPlayingAudio)
+            return true;
+        if (!Uri.TryCreate(tab.Url, UriKind.Absolute, out var uri))
+            return false;
+        var host = uri.IdnHost.TrimEnd('.').ToLowerInvariant();
+        return MediaHosts.Any(media => host == media || host.EndsWith("." + media, StringComparison.Ordinal));
+    }
+
     private bool IsMemorySaverExcluded(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
@@ -3373,10 +3508,11 @@ public partial class MainWindow : Window
         AddItem(MenuHistory, () => _ = OpenHistoryAsync());
         AddItem(MenuManagePasswords, () => _ = OpenPasswordManagerAsync());
         AddItem(MenuBookmarks, () => _ = OpenBookmarksAsync());
-        AddItem(MenuSync, () => _ = SyncDevicesAsync());
+        AddItem(MenuSync, () => _ = SyncDevicesAsync(MenuButton));
         AddItem(MenuPrivateWindow, OpenPrivateWindow);
         AddItem(MenuAi, () => _ = _settings.AiEnabled ? OpenAiAsync(_settings.LastAiService) : OpenSettingsAsync("#ai"));
         AddItem(MenuExtensions, () => _ = OpenExtensionsAsync());
+        AddItem(MenuStore, () => _ = OpenStoreAsync());
         AddItem(MenuThemes, () => _ = OpenSettingsAsync("#look"));
         AddItem(MenuSettings, () => _ = OpenSettingsAsync());
 
