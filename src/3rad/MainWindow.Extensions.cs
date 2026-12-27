@@ -357,7 +357,49 @@ public partial class MainWindow
                 var target = extension.PopupUrl ?? extension.OptionsUrl ?? InternalPages.ExtensionsUrl;
                 await CreateTabAsync(target);
             };
+            button.ContextMenu = BuildExtensionMenu(extension);
             PinnedExtensionsPanel.Children.Add(button);
         }
+    }
+
+    /// <summary>Right-click menu of a pinned extension: open, settings, store page, unpin, enable, remove.</summary>
+    private ContextMenu BuildExtensionMenu(InstalledExtension extension)
+    {
+        var menu = new ContextMenu();
+        var id = extension.Id;
+        var core = _activeTab?.View?.CoreWebView2;
+
+        void Add(string header, Action action, bool enabled = true)
+        {
+            var item = new MenuItem { Header = header, IsEnabled = enabled };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+
+        Add("Открыть во вкладке", () => _ = CreateTabAsync(extension.PopupUrl ?? extension.OptionsUrl ?? InternalPages.ExtensionsUrl));
+        Add("Настройки расширения", () => _ = CreateTabAsync(extension.OptionsUrl!), extension.OptionsUrl is not null);
+        Add("Страница в Chrome Web Store", () => _ = CreateTabAsync("https://chromewebstore.google.com/detail/" + id),
+            !extension.BuiltIn);
+        Add("Открепить от панели", () => UnpinExtension(id));
+        Add(extension.Enabled ? "Выключить" : "Включить", () => _ = HandleExtensionsMessageAsync(core!,
+            JsonSerializer.Serialize(new { type = "enable", id, value = !extension.Enabled })), core is not null);
+        Add("Сведения", () => DialogWindow.Show(this, extension.Name,
+            "Версия: " + extension.Version + "\n" +
+            "Состояние: " + (extension.Enabled ? "включено" : "выключено") + "\n" +
+            "Встроенное: " + (extension.BuiltIn ? "да" : "нет") + "\n" +
+            "Страница настроек: " + (extension.OptionsUrl is null ? "нет" : "есть") + "\n" +
+            "Идентификатор: " + id, accept: "Закрыть"));
+        menu.Items.Add(new Separator());
+        Add("Удалить расширение…", () => _ = HandleExtensionsMessageAsync(core!,
+            JsonSerializer.Serialize(new { type = "remove", id })), core is not null && !extension.BuiltIn);
+        return menu;
+    }
+
+    private void UnpinExtension(string id)
+    {
+        _settings.PinnedExtensions.RemoveAll(item => item.Equals(id, StringComparison.OrdinalIgnoreCase));
+        _settings.Save(SettingsPath);
+        RefreshPinnedExtensions();
+        SendExtensionsState();
     }
 }

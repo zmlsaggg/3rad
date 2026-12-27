@@ -118,7 +118,7 @@ public partial class MainWindow : Window
         _privateProfilePath = privateBrowsing
             ? Path.Combine(Path.GetTempPath(), "3rad-private-" + Guid.NewGuid().ToString("N"))
             : null;
-        _pendingStartupNavigation = privateBrowsing ? privateStartUrl : null;
+        _pendingStartupNavigation = privateStartUrl;
         InitializeComponent();
         // On small or strongly scaled screens the default size would push the toolbar off screen.
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
@@ -379,6 +379,9 @@ public partial class MainWindow : Window
         };
         header.Click += async (_, _) => await ActivateTabAsync(tab);
         closeButton.Click += async (_, _) => await CloseTabAsync(tab);
+        header.ContextMenu = BuildTabMenu(tab);
+        header.MouseEnter += (_, _) => StartTabPreviewHover(tab, header);
+        header.MouseLeave += (_, _) => StopTabPreviewHover(tab);
 
         var insertAt = _settings.TabsNextToCurrent && _activeTab is not null
             ? Math.Max(0, _tabs.IndexOf(_activeTab) + 1)
@@ -434,6 +437,7 @@ public partial class MainWindow : Window
         AddressBox.Text = tab.AddressOverride ?? InternalPages.GetAddress(tab.Url);
         CredentialAutofillButton.Visibility = Visibility.Collapsed;
         UpdateCurrentBookmarkButton();
+        UpdateSiteInfoButton();
         UpdateWindowTitle();
 
         if (tab.View is null)
@@ -838,6 +842,7 @@ public partial class MainWindow : Window
             {
                 CredentialAutofillButton.Visibility = Visibility.Collapsed;
                 UpdateCurrentBookmarkButton();
+                UpdateSiteInfoButton();
                 if (!AddressBox.IsKeyboardFocused)
                     AddressBox.Text = tab.AddressOverride ?? InternalPages.GetAddress(tab.Url);
             }
@@ -868,6 +873,7 @@ public partial class MainWindow : Window
             args.MenuItems.Insert(0, searchItem);
         };
         core.DOMContentLoaded += (_, _) => _ = RevealAfterFirstFrameAsync(tab, core);
+        core.NavigationCompleted += (_, _) => _ = CaptureTabPreviewAsync(tab, core);
         core.NavigationCompleted += (_, _) =>
         {
             UpdateTitle(tab, core);
@@ -1445,6 +1451,233 @@ public partial class MainWindow : Window
     {
         if (core is { CanGoForward: true })
             core.GoForward();
+    }
+
+    // ---- Tab context menu and hover preview ----
+
+    private BrowserTab? _previewTab;
+    private readonly DispatcherTimer _previewTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
+
+    private void StartTabPreviewHover(BrowserTab tab, Button header)
+    {
+        _previewTab = tab;
+        _previewTimer.Stop();
+        _previewTimer.Tick -= PreviewTimer_Tick;
+        _previewTimer.Tick += PreviewTimer_Tick;
+        _previewTimer.Tag = header;
+        _previewTimer.Start();
+    }
+
+    private void StopTabPreviewHover(BrowserTab tab)
+    {
+        if (_previewTab == tab)
+            _previewTab = null;
+        _previewTimer.Stop();
+        TabPreviewPopup.IsOpen = false;
+    }
+
+    private void PreviewTimer_Tick(object? sender, EventArgs e)
+    {
+        _previewTimer.Stop();
+        if (_previewTab is not { } tab || !_tabs.Contains(tab) || _previewTimer.Tag is not Button header)
+            return;
+
+        TabPreviewImage.Source = tab.Preview;
+        TabPreviewImage.Visibility = tab.Preview is null ? Visibility.Collapsed : Visibility.Visible;
+        TabPreviewTitle.Text = tab.HeaderText.Text;
+        TabPreviewUrl.Text = InternalPages.GetAddress(tab.Url);
+        TabPreviewPopup.PlacementTarget = header;
+        TabPreviewPopup.IsOpen = true;
+    }
+
+    /// <summary>Grabs a small thumbnail of the active page once it has painted; shown on hover later.</summary>
+    private async Task CaptureTabPreviewAsync(BrowserTab tab, CoreWebView2 core)
+    {
+        try
+        {
+            await Task.Delay(900);
+            if (_activeTab != tab || !_tabs.Contains(tab) || tab.View?.CoreWebView2 != core ||
+                InternalPages.IsInternal(core.Source))
+                return;
+
+            using var stream = new MemoryStream();
+            await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
+            stream.Position = 0;
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.DecodePixelWidth = 240;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            tab.Preview = image;
+        }
+        catch (Exception ex)
+        {
+            // A preview is cosmetic; a failed capture must never disturb browsing.
+            CrashLog.Write("tab preview", ex);
+        }
+    }
+
+    private ContextMenu BuildTabMenu(BrowserTab tab)
+    {
+        var menu = new ContextMenu();
+        void Add(string header, Action action, bool enabled = true)
+        {
+            var item = new MenuItem { Header = header, IsEnabled = enabled };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        CoreWebView2? Core() => tab.View?.CoreWebView2;
+        var isWeb = BrowserHistoryStore.IsWebUrl(tab.Url);
+
+        Add("Обновить", () => Core()?.Reload(), Core() is not null);
+        Add("Картинка в картинке", () => _ = EnterPictureInPictureAsync(tab), Core() is not null && isWeb);
+        Add("Дублировать вкладку", () => _ = CreateTabAsync(tab.Url), isWeb);
+        Add("Открыть в новом окне", () => new MainWindow(privateBrowsing: false, privateStartUrl: tab.Url).Show(), isWeb);
+        Add("Открыть в окне инкогнито", () => new MainWindow(privateBrowsing: true, privateStartUrl: tab.Url).Show(), isWeb);
+        Add("Копировать адрес", () => Clipboard.SetText(tab.Url), isWeb);
+        Add("Исходный код (DevTools)", () => Core()?.OpenDevToolsWindow(), Core() is not null && isWeb);
+        menu.Items.Add(new Separator());
+        Add("Закрыть вкладку", () => _ = CloseTabAsync(tab));
+        Add("Закрыть остальные", () =>
+        {
+            foreach (var other in _tabs.Where(item => item != tab).ToArray())
+                _ = CloseTabAsync(other);
+        }, _tabs.Count > 1);
+        return menu;
+    }
+
+    private async Task EnterPictureInPictureAsync(BrowserTab tab)
+    {
+        if (tab.View?.CoreWebView2 is not { } core)
+            return;
+        // Picks the video that is playing, or the first one. Sites may refuse without a user gesture.
+        const string script = """
+            (async () => {
+              const videos = [...document.querySelectorAll('video')];
+              const video = videos.find(v => !v.paused && !v.ended) || videos[0];
+              if (!video || !document.pictureInPictureEnabled || video.disablePictureInPicture) return false;
+              try { await video.requestPictureInPicture(); return true; } catch { return false; }
+            })()
+            """;
+        var result = await core.ExecuteScriptAsync(script);
+        if (result != "true")
+            ShowNotice("На этой странице нет видео для картинки в картинке");
+    }
+
+    private static readonly SolidColorBrush InsecureBrush = CreateFrozenBrush(0xD9, 0x30, 0x25);
+
+    private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>Lock in the address bar: closed for HTTPS, red and open for HTTP, search icon for app pages.</summary>
+    private void UpdateSiteInfoButton()
+    {
+        var source = _activeTab?.View?.CoreWebView2?.Source ?? _activeTab?.Url ?? string.Empty;
+        if (_activeTab is null || InternalPages.IsInternal(source) ||
+            !Uri.TryCreate(source, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https"))
+        {
+            SiteInfoButton.Content = "\uE721";
+            SiteInfoButton.Foreground = (Brush)FindResource("MutedForeground");
+            SiteInfoButton.ToolTip = "Поиск или адрес";
+            SiteInfoButton.IsEnabled = false;
+            return;
+        }
+
+        SiteInfoButton.IsEnabled = true;
+        if (uri.Scheme == Uri.UriSchemeHttps)
+        {
+            SiteInfoButton.Content = "\uE72E";
+            SiteInfoButton.Foreground = (Brush)FindResource("AppForeground");
+            SiteInfoButton.ToolTip = "Соединение защищено (HTTPS)";
+        }
+        else
+        {
+            SiteInfoButton.Content = "\uE785";
+            SiteInfoButton.Foreground = InsecureBrush;
+            SiteInfoButton.ToolTip = "Соединение не защищено (HTTP)";
+        }
+    }
+
+    private CoreWebView2? _siteInfoCore;
+    private Uri? _siteInfoUri;
+
+    private async void SiteInfoButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (SiteInfoPopup.IsOpen)
+        {
+            SiteInfoPopup.IsOpen = false;
+            return;
+        }
+
+        var core = _activeTab?.View?.CoreWebView2;
+        if (core is null || !Uri.TryCreate(core.Source, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https"))
+            return;
+
+        _siteInfoCore = core;
+        _siteInfoUri = uri;
+        var secure = uri.Scheme == Uri.UriSchemeHttps;
+        SiteInfoHost.Text = uri.IdnHost;
+        SiteInfoConnection.Text = secure
+            ? "Подключение защищено (HTTPS): данные передаются в зашифрованном виде."
+            : "Подключение не защищено (HTTP): пароли и cookies могут быть перехвачены в сети.";
+        SiteInfoConnection.Foreground = secure ? (Brush)FindResource("MutedForeground") : InsecureBrush;
+        SiteInfoUpgradeButton.Visibility = secure ? Visibility.Collapsed : Visibility.Visible;
+        SiteInfoCookies.Text = "Считаю cookies…";
+        SiteInfoPopup.IsOpen = true;
+
+        var count = (await core.CookieManager.GetCookiesAsync(string.Empty))
+            .Count(cookie => CookieBelongsTo(cookie.Domain, uri.IdnHost));
+        if (_siteInfoCore == core)
+            SiteInfoCookies.Text = count == 0 ? "Cookies сайта нет." : "Cookies сайта: " + count;
+    }
+
+    private static bool CookieBelongsTo(string cookieDomain, string host)
+    {
+        var domain = cookieDomain.TrimStart('.').ToLowerInvariant();
+        var site = host.ToLowerInvariant();
+        return site == domain || site.EndsWith("." + domain, StringComparison.Ordinal);
+    }
+
+    private async void SiteInfoClearCookies_Click(object sender, RoutedEventArgs e)
+    {
+        SiteInfoPopup.IsOpen = false;
+        if (_siteInfoCore is not { } core || _siteInfoUri is not { } uri)
+            return;
+
+        var manager = core.CookieManager;
+        var removed = 0;
+        foreach (var cookie in await manager.GetCookiesAsync(string.Empty))
+        {
+            if (!CookieBelongsTo(cookie.Domain, uri.IdnHost))
+                continue;
+            manager.DeleteCookie(cookie);
+            removed++;
+        }
+        core.Reload();
+        ShowNotice("Удалено cookies: " + removed);
+    }
+
+    private void SiteInfoUpgrade_Click(object sender, RoutedEventArgs e)
+    {
+        SiteInfoPopup.IsOpen = false;
+        if (_siteInfoCore is not { } core || _siteInfoUri is not { } uri)
+            return;
+        var secure = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = -1 };
+        core.Navigate(secure.Uri.ToString());
+    }
+
+    private void SiteInfoPrivacy_Click(object sender, RoutedEventArgs e)
+    {
+        SiteInfoPopup.IsOpen = false;
+        _ = OpenSettingsAsync("#privacy");
     }
 
     private void UpdateNavigationButtons()

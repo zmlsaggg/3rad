@@ -98,9 +98,11 @@
                 <Border Background="{DynamicResource AddressBackground}" CornerRadius="18" Margin="8,0"
                         BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1">
                     <DockPanel>
-                        <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="13"
-                                   Foreground="{DynamicResource MutedForeground}" VerticalAlignment="Center"
-                                   Margin="14,0,6,0" />
+                        <!-- Site security: closed lock for HTTPS, red open lock for HTTP. Opens site info. -->
+                        <Button x:Name="SiteInfoButton" DockPanel.Dock="Left" Content="&#xE721;"
+                                Width="34" Height="34" Padding="0" Margin="4,0,0,0"
+                                ToolTip="Сведения о сайте" Style="{StaticResource ToolbarButton}"
+                                Click="SiteInfoButton_Click" />
                         <Grid>
                             <TextBlock Text="Введите запрос или адрес" FontSize="14" VerticalAlignment="Center"
                                        Margin="4,0,82,0" IsHitTestVisible="False"
@@ -289,5 +291,57 @@
                 </ListBox>
             </Border>
         </Popup>
+
+    <Popup x:Name="TabPreviewPopup" AllowsTransparency="True" Placement="Bottom" StaysOpen="True"
+           IsHitTestVisible="False" PopupAnimation="Fade" HorizontalOffset="-40" VerticalOffset="4">
+        <Border Margin="12" Padding="10" Width="260" CornerRadius="14" Background="{DynamicResource PopupBackground}"
+                BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="22" ShadowDepth="5" Opacity="0.3" />
+            </Border.Effect>
+            <StackPanel>
+                <Border CornerRadius="10" ClipToBounds="True" Background="{DynamicResource AddressBackground}">
+                    <Image x:Name="TabPreviewImage" Stretch="Uniform" Height="150" />
+                </Border>
+                <TextBlock x:Name="TabPreviewTitle" Margin="2,10,2,0" FontWeight="SemiBold" FontSize="13"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="TabPreviewUrl" Margin="2,3,2,0" FontSize="11.5"
+                           Foreground="{DynamicResource MutedForeground}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </Border>
+    </Popup>
+
+    <Popup x:Name="SiteInfoPopup" PlacementTarget="{Binding ElementName=SiteInfoButton}" Placement="Bottom"
+           StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" HorizontalOffset="-6" VerticalOffset="4">
+        <Border Width="350" Margin="12" Padding="18" CornerRadius="18" Background="{DynamicResource PopupBackground}"
+                BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="26" ShadowDepth="6" Opacity="0.3" />
+            </Border.Effect>
+            <StackPanel>
+                <TextBlock x:Name="SiteInfoHost" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="SiteInfoConnection" TextWrapping="Wrap" Margin="0,8,0,0" FontSize="12.5" />
+                <Button x:Name="SiteInfoUpgradeButton" Content="Открыть версию с HTTPS" Margin="0,10,0,0"
+                        HorizontalAlignment="Left" Padding="14,7" Click="SiteInfoUpgrade_Click" Visibility="Collapsed" />
+
+                <Border Height="1" Margin="0,14,0,12" Background="{DynamicResource StrokeBrush}" />
+
+                <TextBlock Text="Данные этого сайта" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{DynamicResource MutedForeground}" Margin="0,0,0,6" />
+                <TextBlock x:Name="SiteInfoCookies" FontSize="13" Margin="0,0,0,8" />
+                <Button Content="Очистить cookies этого сайта" HorizontalAlignment="Stretch" Padding="12,8"
+                        Click="SiteInfoClearCookies_Click" />
+
+                <Border Height="1" Margin="0,14,0,12" Background="{DynamicResource StrokeBrush}" />
+
+                <TextBlock Text="Разрешения" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{DynamicResource MutedForeground}" Margin="0,0,0,6" />
+                <TextBlock TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource MutedForeground}"
+                           Text="Уведомления управляются в настройках приватности. Камера, микрофон и геолокация спрашиваются при каждом запросе сайта." />
+                <Button Content="Настройки приватности" HorizontalAlignment="Stretch" Padding="12,8" Margin="0,8,0,0"
+                        Click="SiteInfoPrivacy_Click" />
+            </StackPanel>
+        </Border>
+    </Popup>
 </Grid>
 </Window>

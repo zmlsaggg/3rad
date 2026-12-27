@@ -14,6 +14,9 @@ internal sealed class BrowserTab(string url, Button header, TextBlock headerText
     public TextBlock HeaderText { get; } = headerText;
     public WebView2CompositionControl? View { get; set; }
 
+    /// <summary>Last captured thumbnail of the page, shown on hover. Null until the page has painted once.</summary>
+    public System.Windows.Media.Imaging.BitmapSource? Preview { get; set; }
+
     /// <summary>The tab to return to when this one closes, for tabs opened by a page.</summary>
     public BrowserTab? Opener { get; init; }
 
