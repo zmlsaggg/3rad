@@ -19,6 +19,8 @@ internal sealed class BrowserTab(string url, Button header, TextBlock headerText
     public Image? FaviconImage { get; set; }
     /// <summary>Outline colour taken from the site icon; null when the icon is neutral or missing.</summary>
     public System.Windows.Media.Brush? AccentBrush { get; set; }
+    /// <summary>True when the page background is dark; the outline then stays neutral.</summary>
+    public bool PageIsDark { get; set; }
     public TextBlock? FallbackIcon { get; set; }
     public Button? CloseButton { get; set; }
 
