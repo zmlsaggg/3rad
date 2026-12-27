@@ -326,7 +326,6 @@ public partial class MainWindow : Window
             CrashLog.Write("display recovery", ex);
         }
     }
-    }
 
     private Task<CoreWebView2Environment> StartBrowserEnvironmentAsync()
     {
