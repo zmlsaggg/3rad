@@ -3192,10 +3192,13 @@ public partial class MainWindow : Window
                 SendSettingsState();
                 break;
             case "update":
-                if (_availableUpdate is null)
-                    await CheckForUpdatesAsync(force: true);
-                else
+                // Always re-check first: a cached result may be an older release than the newest one.
+                await CheckForUpdatesAsync(force: true);
+                if (_availableUpdate is not null || _legacyUpdate is not null)
                     await InstallUpdateAsync();
+                break;
+            case "reportBug":
+                OpenBugReport();
                 break;
         }
     }
@@ -4220,6 +4223,34 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// Opens a prefilled GitHub issue in a 3rad tab. Nothing is sent until the user presses
+    /// "Submit" on GitHub, so the user can read and edit the report first.
+    /// </summary>
+    private void OpenBugReport()
+    {
+        var body = string.Join("\n", new[]
+        {
+            "Что произошло:",
+            "",
+            "Как воспроизвести:",
+            "",
+            "---",
+            $"3rad {UpdateService.CurrentVersion}",
+            $"WebView2 {_environment?.BrowserVersionString ?? "неизвестно"}",
+            $"Windows {Environment.OSVersion.VersionString}",
+            "",
+            "Последние записи журнала:",
+            "```",
+            CrashLog.ReadTail(1500),
+            "```"
+        });
+        var url = "https://github.com/zmlsaggg/3rad/issues/new?title="
+            + Uri.EscapeDataString("[Баг] ")
+            + "&body=" + Uri.EscapeDataString(body);
+        _ = CreateTabAsync(url);
+    }
+
     private async Task InstallUpdateAsync()
     {
         if (_updateBusy)
@@ -4317,7 +4348,11 @@ public partial class MainWindow : Window
         MenuButton.Click += (_, _) => OpenMenu();
         Deactivated += (_, _) => SoftMenu.CloseOpen();
 
-        AddItem(MenuUpdate, () => _ = InstallUpdateAsync());
+        AddItem(MenuUpdate, async () =>
+        {
+            await CheckForUpdatesAsync(force: true);
+            await InstallUpdateAsync();
+        });
         MenuCheckUpdates.Click += async (_, _) => await CheckForUpdatesAsync(force: true);
         AddItem(MenuNewTab, () => _ = CreateTabAsync(InternalPages.StartUrl));
         AddItem(MenuDownloads, () => _ = OpenDownloadsAsync());

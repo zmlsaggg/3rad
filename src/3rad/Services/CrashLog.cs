@@ -32,6 +32,24 @@ internal static class CrashLog
         Append("INFO " + message, null);
     }
 
+    /// <summary>Last characters of the log, with the Windows profile folder replaced by a placeholder.</summary>
+    public static string ReadTail(int maxChars)
+    {
+        try
+        {
+            if (!File.Exists(FilePath))
+                return "(журнал пуст)";
+            var text = File.ReadAllText(FilePath)
+                .Replace(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "%USERPROFILE%",
+                    StringComparison.OrdinalIgnoreCase);
+            return text.Length <= maxChars ? text : text[^maxChars..];
+        }
+        catch (Exception)
+        {
+            return "(журнал недоступен)";
+        }
+    }
+
     private static void Append(string header, string? details)
     {
         try

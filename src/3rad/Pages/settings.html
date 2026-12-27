@@ -368,6 +368,8 @@
         <h2>О браузере</h2>
         <div class="card matte">
           <div class="row"><div><b id="version">3rad</b><span id="update-status"></span></div><button class="button" id="update" type="button"></button></div>
+          <div class="row"><div><b>Автор</b><span>zmlsaggg · <a href="https://github.com/zmlsaggg" target="_blank" rel="noreferrer">github.com/zmlsaggg</a></span></div></div>
+          <div class="row"><div><b>Нашли ошибку?</b><span>Откроется страница GitHub с заполненным отчётом и записями журнала. Отправляется только после вашего нажатия «Submit new issue».</span></div><button class="button" id="report-bug" type="button">Сообщить о проблеме</button></div>
         </div>
       </section>
     </main>
@@ -600,6 +602,7 @@
     $('open-downloads').addEventListener('click', () => post({ type: 'openDownloads' }));
     $('open-history').addEventListener('click', () => post({ type: 'openHistory' }));
     $('update').addEventListener('click', () => post({ type: 'update' }));
+    $('report-bug').addEventListener('click', () => post({ type: 'reportBug' }));
 
     let opened = false;
     let lastState = null;

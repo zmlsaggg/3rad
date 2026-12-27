@@ -23,7 +23,12 @@ internal sealed class UpdateService
         "https://github.com/zmlsaggg/3rad/releases/latest/download/3rad-update.json";
     private const long MaximumInstallerBytes = 250L * 1024 * 1024;
 
-    private readonly UpdateManager _manager = new(new SimpleWebSource(ReleaseFeedUrl));
+    // Velopack applies up to 10 delta packages by default, so a user several releases behind
+    // downloads many small steps. Falling back to the full latest package after one delta
+    // installs the newest build directly.
+    private readonly UpdateManager _manager = new(
+        new SimpleWebSource(ReleaseFeedUrl),
+        new UpdateOptions { MaximumDeltasBeforeFallback = 1 });
 
     private static readonly HttpClient LegacyClient = new(new SocketsHttpHandler
     {
