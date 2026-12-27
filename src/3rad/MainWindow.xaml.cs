@@ -1263,6 +1263,18 @@ public partial class MainWindow : Window
                 tab.Header.SetResourceReference(BackgroundProperty, "ActiveTabBackground");
             else
                 tab.Header.Background = Brushes.Transparent;
+
+            // The active tab is outlined in the colour of its site; others keep the default outline.
+            if (active && tab.AccentBrush is { } accent)
+            {
+                tab.Header.BorderBrush = accent;
+                tab.Header.BorderThickness = new Thickness(2);
+            }
+            else
+            {
+                tab.Header.SetResourceReference(BorderBrushProperty, "StrokeBrush");
+                tab.Header.BorderThickness = new Thickness(1);
+            }
         }
     }
 
@@ -1895,6 +1907,8 @@ public partial class MainWindow : Window
             return;
         var path = string.IsNullOrEmpty(pageUrl) ? null : _faviconStore.GetFilePath(pageUrl);
         var image = path is null ? null : LoadFaviconImage(path);
+        tab.AccentBrush = path is null || image is null ? null : TabAccent.FromFile(path);
+        UpdateSelectedTabHeaders();
         tab.FaviconImage.Source = image;
         tab.FaviconImage.Visibility = image is null ? Visibility.Collapsed : Visibility.Visible;
         tab.FallbackIcon.Visibility = image is null ? Visibility.Visible : Visibility.Collapsed;
