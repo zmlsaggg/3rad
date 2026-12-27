@@ -26,6 +26,8 @@ internal sealed class BrowserSettings
     public bool TabsNextToCurrent { get; set; } = true;
     public bool ConfirmCloseMultipleTabs { get; set; } = true;
     public bool SiteNotificationsEnabled { get; set; } = true;
+    /// <summary>Hide promotions of other browsers on the result pages of built-in search engines.</summary>
+    public bool SearchPromoFilterEnabled { get; set; } = true;
     /// <summary>The user closed the "make 3rad your default browser" offer.</summary>
     public bool DefaultBrowserPromptDismissed { get; set; }
     /// <summary>Version whose toolbar update notice the user closed.</summary>

@@ -300,7 +300,18 @@
           <div class="row"><div><b>Доверенные сайты для скриптов</b><span>Один домен на строку. Можно использовать *.example.com.</span></div><button class="button" id="trust-current-site" type="button">Добавить текущий сайт</button></div>
           <textarea id="trusted-sites" class="wide-textarea" rows="4" spellcheck="false" placeholder="example.com&#10;*.trusted.example"></textarea>
           <div class="row"><button class="button" id="save-trusted-sites" type="button">Сохранить список</button></div>
-          <div class="row"><div><b>Расширения</b><span id="extensions"></span></div><button class="button" id="open-extensions" type="button">Открыть</button></div>
+          <div class="row">
+            <div><b>Менеджер паролей</b><span>Добавление, редактирование, генерация и безопасное автозаполнение паролей. Хранилище шифруется для текущего пользователя Windows.</span></div>
+            <button class="button" id="open-password-manager" type="button">Открыть</button>
+          </div>
+          <label class="row"><div><b>Запрашивать Windows Hello</b><span>Подтверждать доступ к менеджеру и автозаполнению через PIN, отпечаток или лицо. При отключении остаётся защита DPAPI.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="useWindowsHelloForPasswords"><i></i></div></label>
+          <label class="row"><div><b>Скрывать рекламу других браузеров в поиске</b><span>На страницах встроенных поисковых систем убираются блоки вида «Скачать Chrome». Действует на вкладки, открытые после изменения.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="searchPromoFilterEnabled"><i></i></div></label>
+          <div class="row"><div><b>Расширения</b><span id="extensions">WebView2 не позволяет включать расширение только для одного сайта. Включение, отключение и удаление действуют во всём браузере.</span></div><button class="button" id="open-extensions" type="button">Открыть</button></div>
+        </div>
+        <div class="card matte">
+          <div class="row"><div><b>Cookies по сайтам</b><span id="cookie-summary">Загрузка…</span></div><button class="button" id="refresh-cookie-sites" type="button">Обновить</button></div>
+          <p class="note">Удаляются cookies только выбранного сайта: вы выйдете из него. Пароли и другие сайты не затрагиваются.</p>
+          <div id="cookie-sites"></div>
         </div>
       </section>
 
@@ -332,11 +343,6 @@
       <section id="import">
         <h2>Импорт из других браузеров</h2>
         <div class="card matte">
-          <div class="row">
-            <div><b>Менеджер паролей</b><span>Добавление, редактирование, генерация и безопасное автозаполнение паролей. Хранилище шифруется для текущего пользователя Windows.</span></div>
-            <button class="button" id="open-password-manager" type="button">Открыть</button>
-          </div>
-          <label class="row"><div><b>Запрашивать Windows Hello</b><span>Подтверждать доступ к менеджеру и автозаполнению через PIN, отпечаток или лицо. При отключении остаётся защита DPAPI.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="useWindowsHelloForPasswords"><i></i></div></label>
           <div class="row">
             <div><b>Перенести профиль</b><span>История, cookies, пароли и расширения из Chromium-браузеров. Safari Web Extensions можно добавить из экспортированной ZIP-папки.</span></div>
             <button class="button" id="import-browser-data" type="button">Импортировать</button>
@@ -647,6 +653,7 @@
         renderState(data);
         opened = true;
       }
+      if (data?.type === 'cookieSites' && Array.isArray(data.sites)) renderCookieSites(data.sites);
       if (data?.type === 'theme') {
         applyNativeTheme(data);
       }
@@ -676,7 +683,37 @@
     addEventListener('hashchange', () => showSection(location.hash.slice(1)));
     showSection(location.hash.slice(1), { scroll: false });
 
+    // Cookies grouped by the site that set them (privacy section).
+    function renderCookieSites(sites) {
+      const list = $('cookie-sites');
+      list.replaceChildren();
+      $('cookie-summary').textContent = sites.length ? `Сайтов с cookies: ${sites.length}` : 'Cookies нет';
+      for (const site of sites) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        const info = document.createElement('div');
+        const name = document.createElement('b');
+        name.textContent = site.domain;
+        const count = document.createElement('span');
+        count.textContent = `Cookies: ${site.count}`;
+        info.append(name, count);
+        const button = document.createElement('button');
+        button.className = 'button';
+        button.type = 'button';
+        button.textContent = 'Удалить';
+        button.addEventListener('click', () => {
+          if (confirm(`Удалить cookies сайта ${site.domain}? Вы выйдете из него.`)) {
+            post({ type: 'deleteCookieSite', domain: site.domain });
+          }
+        });
+        row.append(info, button);
+        list.append(row);
+      }
+    }
+    $('refresh-cookie-sites').addEventListener('click', () => post({ type: 'cookieSites' }));
+
     post({ type: 'ready' });
+    post({ type: 'cookieSites' });
   </script>
 </body>
 </html>

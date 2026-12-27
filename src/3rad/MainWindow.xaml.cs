@@ -899,6 +899,8 @@ public partial class MainWindow : Window
         core.IsMutedChanged += (_, _) => UpdateTabIndicators(tab);
         _ = core.AddScriptToExecuteOnDocumentCreatedAsync(MediaWatchScript);
         _ = core.AddScriptToExecuteOnDocumentCreatedAsync(ClientHintsScript());
+        // The setting is read when the page is created; it applies to pages opened after the change.
+        _ = core.AddScriptToExecuteOnDocumentCreatedAsync(SearchPromoFilter.Script(_settings.SearchPromoFilterEnabled));
 
         core.Settings.IsScriptEnabled = IsScriptEnabledFor(core.Source);
         if (!_isPrivateBrowsing)
@@ -3449,6 +3451,14 @@ public partial class MainWindow : Window
             case "extensions":
                 await OpenExtensionsAsync();
                 break;
+            case "cookieSites":
+                await PostCookieSitesAsync(core);
+                break;
+            case "deleteCookieSite":
+                await DeleteSiteCookiesAsync(core, root.TryGetProperty("domain", out var domainElement)
+                    ? domainElement.GetString() : null);
+                await PostCookieSitesAsync(core);
+                break;
             case "openPasswordManager":
                 if (_isPrivateBrowsing)
                 {
@@ -3820,6 +3830,9 @@ public partial class MainWindow : Window
             case "aiEnabled":
                 _settings.AiEnabled = value.GetBoolean();
                 break;
+            case "searchPromoFilterEnabled":
+                _settings.SearchPromoFilterEnabled = value.GetBoolean();
+                break;
             case "trackingProtectionEnabled":
                 _settings.TrackingProtectionEnabled = value.GetBoolean();
                 _settings.TrackingProtectionLevel = _settings.TrackingProtectionEnabled ? "strict" : "off";
@@ -4041,6 +4054,7 @@ public partial class MainWindow : Window
             },
             httpsOnlyEnabled = _settings.HttpsOnlyEnabled,
             doNotTrackEnabled = _settings.DoNotTrackEnabled,
+            searchPromoFilterEnabled = _settings.SearchPromoFilterEnabled,
             noScriptEnabled = _settings.NoScriptEnabled,
             noScriptMode = _settings.NoScriptMode,
             trustedScriptSites = string.Join(Environment.NewLine, _settings.TrustedScriptSites),
