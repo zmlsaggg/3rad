@@ -338,6 +338,12 @@
                            Foreground="{DynamicResource MutedForeground}" Margin="0,0,0,6" />
                 <TextBlock TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource MutedForeground}"
                            Text="Уведомления управляются в настройках приватности. Камера, микрофон и геолокация спрашиваются при каждом запросе сайта." />
+                <Button x:Name="SiteInfoSoundButton" HorizontalAlignment="Stretch" Padding="12,8" Margin="0,0,0,6"
+                        Click="SiteInfoSound_Click" />
+                <Button x:Name="SiteInfoMicButton" HorizontalAlignment="Stretch" Padding="12,8" Margin="0,0,0,6"
+                        Click="SiteInfoMic_Click" />
+                <Button x:Name="SiteInfoCamButton" HorizontalAlignment="Stretch" Padding="12,8" Margin="0,0,0,6"
+                        Click="SiteInfoCam_Click" />
                 <Button Content="Настройки приватности" HorizontalAlignment="Stretch" Padding="12,8" Margin="0,8,0,0"
                         Click="SiteInfoPrivacy_Click" />
             </StackPanel>

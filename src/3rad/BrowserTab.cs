@@ -14,6 +14,13 @@ internal sealed class BrowserTab(string url, Button header, TextBlock headerText
     public TextBlock HeaderText { get; } = headerText;
     public WebView2CompositionControl? View { get; set; }
 
+    /// <summary>Header indicators: sound (mute toggle), microphone and camera in use.</summary>
+    public Button? AudioButton { get; set; }
+    public TextBlock? MicIcon { get; set; }
+    public TextBlock? CamIcon { get; set; }
+    public bool MicActive { get; set; }
+    public bool CamActive { get; set; }
+
     /// <summary>Last captured thumbnail of the page, shown on hover. Null until the page has painted once.</summary>
     public System.Windows.Media.Imaging.BitmapSource? Preview { get; set; }
 

@@ -255,6 +255,61 @@ public partial class MainWindow : Window
         base.OnSourceInitialized(e);
         WindowFrame.KeepMaximizedInWorkArea(this);
         WindowFrame.Apply(this, Theme.IsDark);
+        InstallDisplayChangeHook();
+    }
+
+    // ---- Display mode / DPI changes ----
+    // A game that switches the screen mode (e.g. a 4:3 custom resolution) makes the composition
+    // surface of the visible WebView2 go blank while the page keeps running (audio continues).
+    // After such a change, the visible view is re-attached and laid out again.
+
+    private readonly DispatcherTimer _displayRecoveryTimer = new() { Interval = TimeSpan.FromMilliseconds(1200) };
+    private int _displayRecoveryPasses;
+
+    private void InstallDisplayChangeHook()
+    {
+        _displayRecoveryTimer.Tick += (_, _) =>
+        {
+            _displayRecoveryPasses--;
+            if (_displayRecoveryPasses <= 0)
+                _displayRecoveryTimer.Stop();
+            RecoverActiveBrowserView();
+        };
+        if (System.Windows.PresentationSource.FromVisual(this) is System.Windows.Interop.HwndSource source)
+            source.AddHook(DisplayChangeHook);
+    }
+
+    private IntPtr DisplayChangeHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WM_DISPLAYCHANGE = 0x007E;
+        const int WM_DPICHANGED = 0x02E0;
+        if (msg == WM_DISPLAYCHANGE || msg == WM_DPICHANGED)
+        {
+            // Two passes: the mode switch can still be settling after the first message.
+            _displayRecoveryPasses = 2;
+            _displayRecoveryTimer.Stop();
+            _displayRecoveryTimer.Start();
+        }
+        return IntPtr.Zero;
+    }
+
+    private void RecoverActiveBrowserView()
+    {
+        try
+        {
+            if (_activeTab?.View is not { } view || view.CoreWebView2 is null)
+                return;
+            view.Visibility = Visibility.Collapsed;
+            BrowserHost.UpdateLayout();
+            view.Visibility = Visibility.Visible;
+            view.InvalidateMeasure();
+            view.InvalidateArrange();
+            view.UpdateLayout();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("display recovery", ex);
+        }
     }
 
     private Task<CoreWebView2Environment> StartBrowserEnvironmentAsync()
@@ -357,12 +412,50 @@ public partial class MainWindow : Window
         };
         DockPanel.SetDock(closeButton, Dock.Right);
 
+        var audioButton = new Button
+        {
+            Style = (Style)FindResource("ToolbarButton"),
+            Content = "\uE767",
+            Width = 20,
+            Height = 20,
+            FontSize = 10,
+            Visibility = Visibility.Collapsed,
+            ToolTip = "Звук вкладки"
+        };
+        var micIcon = new TextBlock
+        {
+            Text = "\uE720",
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 10,
+            Margin = new Thickness(3, 0, 2, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+            ToolTip = "Вкладка использует микрофон"
+        };
+        var camIcon = new TextBlock
+        {
+            Text = "\uE722",
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 10,
+            Margin = new Thickness(2, 0, 2, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+            ToolTip = "Вкладка использует камеру"
+        };
+        var indicators = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { audioButton, micIcon, camIcon }
+        };
+        DockPanel.SetDock(indicators, Dock.Left);
+
         var header = new Button
         {
             Style = (Style)FindResource("SoftButton"),
             BorderBrush = (Brush)FindResource("StrokeBrush"),
             BorderThickness = new Thickness(1),
-            Content = new DockPanel { Children = { closeButton, title } },
+            Content = new DockPanel { Children = { closeButton, indicators, title } },
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Width = 200,
             Height = 32,
@@ -377,6 +470,10 @@ public partial class MainWindow : Window
             Opener = attachToOpener is null ? null : _activeTab,
             AttachToOpener = attachToOpener
         };
+        tab.AudioButton = audioButton;
+        tab.MicIcon = micIcon;
+        tab.CamIcon = camIcon;
+        audioButton.Click += (_, _) => ToggleTabMute(tab);
         header.Click += async (_, _) => await ActivateTabAsync(tab);
         closeButton.Click += async (_, _) => await CloseTabAsync(tab);
         header.ContextMenu = BuildTabMenu(tab);
@@ -654,7 +751,12 @@ public partial class MainWindow : Window
             // Keep Chromium's normal per-site permission prompt unless the user disabled it.
             if (args.PermissionKind == CoreWebView2PermissionKind.Notifications && !_settings.SiteNotificationsEnabled)
                 args.State = CoreWebView2PermissionState.Deny;
+            else if (IsMediaBlockedFor(args.Uri, args.PermissionKind))
+                args.State = CoreWebView2PermissionState.Deny;
         };
+        core.IsDocumentPlayingAudioChanged += (_, _) => UpdateTabIndicators(tab);
+        core.IsMutedChanged += (_, _) => UpdateTabIndicators(tab);
+        _ = core.AddScriptToExecuteOnDocumentCreatedAsync(MediaWatchScript);
 
         core.Settings.IsScriptEnabled = IsScriptEnabledFor(core.Source);
         if (!_isPrivateBrowsing)
@@ -799,6 +901,8 @@ public partial class MainWindow : Window
 
         core.WebMessageReceived += async (_, args) =>
         {
+            if (HandleMediaReport(core, args.WebMessageAsJson))
+                return;
             // Only 3rad's own pages may talk to the native browser process.
             if (InternalPages.IsSettings(args.Source))
                 await HandleSettingsMessageAsync(core, args.WebMessageAsJson);
@@ -1453,6 +1557,145 @@ public partial class MainWindow : Window
             core.GoForward();
     }
 
+    // ---- Sound, microphone and camera indicators ----
+
+    // Wraps getUserMedia in the top page and reports live microphone/camera tracks to the host.
+    // Tracks are only counted as active while they are live, so a stopped call clears the icon.
+    private const string MediaWatchScript = """
+        (() => {
+          if (window.top !== window || window.__3radMediaWatch) return;
+          window.__3radMediaWatch = true;
+          const md = navigator.mediaDevices;
+          if (!md || typeof md.getUserMedia !== 'function') return;
+          const streams = new Set();
+          let last = '';
+          let timer = 0;
+          const report = () => {
+            let audio = false, video = false;
+            for (const s of streams) for (const t of s.getTracks()) {
+              if (t.readyState !== 'live') continue;
+              if (t.kind === 'audio') audio = true; else video = true;
+            }
+            const key = audio + '|' + video;
+            if (key === last) return;
+            last = key;
+            try { window.chrome.webview.postMessage({ type: '3rad-media', audio: audio, video: video }); } catch (e) {}
+          };
+          const original = md.getUserMedia.bind(md);
+          md.getUserMedia = async (constraints) => {
+            const stream = await original(constraints);
+            streams.add(stream);
+            if (!timer) timer = setInterval(() => {
+              for (const s of streams) if (s.getTracks().every(t => t.readyState !== 'live')) streams.delete(s);
+              report();
+            }, 1000);
+            report();
+            return stream;
+          };
+          window.__3radStopMedia = (kind) => {
+            for (const s of streams) for (const t of s.getTracks()) if (kind === 'all' || t.kind === kind) t.stop();
+            report();
+          };
+        })();
+        """;
+
+    private readonly HashSet<string> _blockedMedia = new();
+
+    private static string MediaBlockKey(string host, CoreWebView2PermissionKind kind) =>
+        host.ToLowerInvariant() + "|" + (kind == CoreWebView2PermissionKind.Camera ? "camera" : "microphone");
+
+    private bool IsMediaBlockedFor(string uri, CoreWebView2PermissionKind kind)
+    {
+        if (kind is not (CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.Camera))
+            return false;
+        return Uri.TryCreate(uri, UriKind.Absolute, out var parsed) &&
+               _blockedMedia.Contains(MediaBlockKey(parsed.IdnHost, kind));
+    }
+
+    /// <returns>True when the message was a 3rad media report and has been handled.</returns>
+    private bool HandleMediaReport(CoreWebView2 core, string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                !doc.RootElement.TryGetProperty("type", out var type) || type.GetString() != "3rad-media")
+                return false;
+
+            var tab = _tabs.FirstOrDefault(item => item.View?.CoreWebView2 == core);
+            if (tab is null)
+                return true;
+            tab.MicActive = doc.RootElement.TryGetProperty("audio", out var audio) && audio.GetBoolean();
+            tab.CamActive = doc.RootElement.TryGetProperty("video", out var video) && video.GetBoolean();
+            UpdateTabIndicators(tab);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private void UpdateTabIndicators(BrowserTab tab)
+    {
+        var core = tab.View?.CoreWebView2;
+        if (tab.AudioButton is not { } audio)
+            return;
+
+        var muted = core?.IsMuted ?? false;
+        var playing = core?.IsDocumentPlayingAudio ?? false;
+        audio.Visibility = muted || playing ? Visibility.Visible : Visibility.Collapsed;
+        audio.Content = muted ? "\uE74F" : "\uE767";
+        audio.ToolTip = muted ? "Звук выключен — нажмите, чтобы включить" : "Вкладка воспроизводит звук — нажмите, чтобы выключить";
+        if (tab.MicIcon is { } mic)
+            mic.Visibility = tab.MicActive ? Visibility.Visible : Visibility.Collapsed;
+        if (tab.CamIcon is { } cam)
+            cam.Visibility = tab.CamActive ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ToggleTabMute(BrowserTab tab)
+    {
+        if (tab.View?.CoreWebView2 is not { } core)
+            return;
+        core.IsMuted = !core.IsMuted;
+        UpdateTabIndicators(tab);
+    }
+
+    private void SiteInfoSound_Click(object sender, RoutedEventArgs e)
+    {
+        SiteInfoPopup.IsOpen = false;
+        if (_siteInfoCore is not { } core)
+            return;
+        core.IsMuted = !core.IsMuted;
+    }
+
+    private void SiteInfoMic_Click(object sender, RoutedEventArgs e) =>
+        ToggleSiteMedia(CoreWebView2PermissionKind.Microphone, "audio");
+
+    private void SiteInfoCam_Click(object sender, RoutedEventArgs e) =>
+        ToggleSiteMedia(CoreWebView2PermissionKind.Camera, "video");
+
+    /// <summary>Blocks or unblocks the camera/microphone for the current site for this session.
+    /// Blocking also stops streams that are already running on the page.</summary>
+    private void ToggleSiteMedia(CoreWebView2PermissionKind kind, string trackKind)
+    {
+        SiteInfoPopup.IsOpen = false;
+        if (_siteInfoCore is not { } core || _siteInfoUri is not { } uri)
+            return;
+
+        var device = kind == CoreWebView2PermissionKind.Camera ? "Камера" : "Микрофон";
+        var key = MediaBlockKey(uri.IdnHost, kind);
+        if (_blockedMedia.Remove(key))
+        {
+            ShowNotice(device + ": снова спрашивать при запросе сайта");
+            return;
+        }
+
+        _blockedMedia.Add(key);
+        _ = core.ExecuteScriptAsync("window.__3radStopMedia && window.__3radStopMedia('" + trackKind + "')");
+        ShowNotice(device + ": заблокирован для этого сайта до закрытия браузера");
+    }
+
     // ---- Tab context menu and hover preview ----
 
     private BrowserTab? _previewTab;
@@ -1630,6 +1873,11 @@ public partial class MainWindow : Window
             : "Подключение не защищено (HTTP): пароли и cookies могут быть перехвачены в сети.";
         SiteInfoConnection.Foreground = secure ? (Brush)FindResource("MutedForeground") : InsecureBrush;
         SiteInfoUpgradeButton.Visibility = secure ? Visibility.Collapsed : Visibility.Visible;
+        SiteInfoSoundButton.Content = core.IsMuted ? "Включить звук сайта" : "Выключить звук сайта";
+        SiteInfoMicButton.Content = _blockedMedia.Contains(MediaBlockKey(uri.IdnHost, CoreWebView2PermissionKind.Microphone))
+            ? "Микрофон: заблокирован (разрешить)" : "Микрофон: спрашивать (заблокировать)";
+        SiteInfoCamButton.Content = _blockedMedia.Contains(MediaBlockKey(uri.IdnHost, CoreWebView2PermissionKind.Camera))
+            ? "Камера: заблокирована (разрешить)" : "Камера: спрашивать (заблокировать)";
         SiteInfoCookies.Text = "Считаю cookies…";
         SiteInfoPopup.IsOpen = true;
 
