@@ -371,9 +371,14 @@ public partial class MainWindow : Window
                 // Creating every renderer during startup needlessly serializes cold-start work.
                 foreach (var startupTab in startupTabs)
                     await CreateTabAsync(startupTab, activate: false);
-                if (_tabs.LastOrDefault() is { } lastTab)
+                // A link opened from another program (3rad as default browser) gets its own tab.
+                if (LaunchArguments.TakeUrl() is { } externalUrl)
+                    await CreateTabAsync(externalUrl);
+                else if (_tabs.LastOrDefault() is { } lastTab)
                     await ActivateTabAsync(lastTab);
             }
+            Activated += (_, _) => RefreshDefaultBrowserBar();
+            RefreshDefaultBrowserBar();
             _updateCheckTimer.Start();
             _ = WarmSpareAfterDelayAsync();
         }
@@ -1694,6 +1699,46 @@ public partial class MainWindow : Window
         _blockedMedia.Add(key);
         _ = core.ExecuteScriptAsync("window.__3radStopMedia && window.__3radStopMedia('" + trackKind + "')");
         ShowNotice(device + ": заблокирован для этого сайта до закрытия браузера");
+    }
+
+    // ---- Default browser offer ----
+
+    private void RefreshDefaultBrowserBar()
+    {
+        var show = !_isPrivateBrowsing && !_settings.DefaultBrowserPromptDismissed &&
+                   !DefaultBrowserService.IsDefaultBrowser();
+        DefaultBrowserBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void DefaultBrowserMake_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(exe))
+            {
+                ShowNotice("Не удалось определить путь к 3rad");
+                return;
+            }
+            DefaultBrowserService.Register(exe);
+            DefaultBrowserService.OpenDefaultAppsSettings();
+            DefaultBrowserHint.Text = "В открывшихся настройках Windows выберите 3rad для HTTP и HTTPS.";
+            DefaultBrowserHint.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("default browser register", ex);
+            ShowNotice("Не удалось открыть настройки браузера по умолчанию");
+        }
+    }
+
+    private void DefaultBrowserClose_Click(object sender, RoutedEventArgs e)
+    {
+        DefaultBrowserBar.Visibility = Visibility.Collapsed;
+        if (_isPrivateBrowsing)
+            return;
+        _settings.DefaultBrowserPromptDismissed = true;
+        _settings.Save(SettingsPath);
     }
 
     // ---- Tab context menu and hover preview ----

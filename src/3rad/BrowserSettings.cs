@@ -25,6 +25,8 @@ internal sealed class BrowserSettings
     public bool TabsNextToCurrent { get; set; } = true;
     public bool ConfirmCloseMultipleTabs { get; set; } = true;
     public bool SiteNotificationsEnabled { get; set; } = true;
+    /// <summary>The user closed the "make 3rad your default browser" offer.</summary>
+    public bool DefaultBrowserPromptDismissed { get; set; }
     public bool AskWhereToSaveDownloads { get; set; }
     public bool UseWindowsHelloForPasswords { get; set; }
     public string TorBridges { get; set; } = "";

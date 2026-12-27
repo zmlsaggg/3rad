@@ -169,6 +169,23 @@
       #image-prompt { min-height:104px; }
     }
     @media (prefers-reduced-motion:reduce) { #image-studio { animation:none; } }
+    /* Download offer for the GitHub Pages site. It is hidden in the browser's own start page. */
+    #download-banner { position:fixed; right:20px; bottom:20px; z-index:50; display:flex; align-items:center; gap:14px; max-width:460px; padding:14px 12px 14px 16px; border:1px solid var(--stroke); border-radius:20px; background:var(--surface-strong); box-shadow:0 24px 60px -20px rgb(0 0 0 / .35); animation:banner-in .3s ease both; }
+    #download-banner[hidden] { display:none; }
+    #download-banner img { flex:none; width:44px; height:44px; border-radius:12px; }
+    .download-banner-text { min-width:0; flex:1; }
+    .download-banner-text strong { display:block; font-size:15px; font-weight:700; }
+    .download-banner-text span { display:block; margin-top:3px; color:var(--muted); font-size:12.5px; line-height:1.4; }
+    .download-banner-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+    .download-banner-actions a { display:inline-flex; align-items:center; height:34px; padding:0 14px; border-radius:17px; font-size:13px; font-weight:650; text-decoration:none; white-space:nowrap; }
+    .download-banner-actions a.primary { color:var(--on-action); background:var(--action); }
+    .download-banner-actions a.secondary { color:var(--text); border:1px solid var(--stroke); }
+    .download-banner-actions a[hidden] { display:none; }
+    .download-banner-close { flex:none; align-self:flex-start; display:grid; place-items:center; width:30px; height:30px; padding:0; border:0; border-radius:10px; color:var(--muted); background:transparent; font:700 18px/1 "Segoe UI",sans-serif; cursor:pointer; }
+    .download-banner-close:hover { color:var(--text); background:var(--accent-soft); }
+    @keyframes banner-in { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:none; } }
+    @media (max-width:620px) { #download-banner { left:12px; right:12px; bottom:12px; max-width:none; } }
+    @media (prefers-reduced-motion:reduce) { #download-banner { animation:none; } }
   </style>
 </head>
 <body>
@@ -223,6 +240,48 @@
       </div>
     </div>
   </main>
+
+  <aside id="download-banner" aria-label="Скачать 3rad" hidden>
+    <img src="logo.png" alt="" width="44" height="44">
+    <div class="download-banner-text">
+      <strong>Скачать 3rad</strong>
+      <span>Быстрый браузер с защитой от трекеров. Бесплатный, с открытым исходным кодом.</span>
+      <div class="download-banner-actions">
+        <a id="download-link" class="primary" href="https://github.com/zmlsaggg/3rad/releases/latest">Скачать</a>
+        <a id="source-link" class="secondary" href="https://github.com/zmlsaggg/3rad/releases/latest" target="_blank" rel="noopener noreferrer">Исходный код</a>
+      </div>
+    </div>
+    <button id="download-banner-close" class="download-banner-close" type="button" aria-label="Закрыть">×</button>
+  </aside>
+
+  <script>
+    // Download offer: the file depends on the device. Android gets the APK, Windows the installer.
+    (() => {
+      const banner = document.getElementById('download-banner');
+      // The browser's own start page is served from 0.3.3.3 and must not show the offer.
+      if (!banner || location.hostname === '0.3.3.3') return;
+      const HIDDEN_KEY = '3rad-download-banner-hidden';
+      try { if (localStorage.getItem(HIDDEN_KEY) === '1') return; } catch (e) { /* storage may be blocked */ }
+
+      const ua = navigator.userAgent || '';
+      const download = document.getElementById('download-link');
+      if (/Android/i.test(ua)) {
+        download.href = 'https://github.com/zmlsaggg/3rad/releases/latest/download/3rad-android.apk';
+        download.textContent = 'Скачать для Android';
+      } else if (/Windows/i.test(ua)) {
+        download.href = 'https://github.com/zmlsaggg/3rad/releases/latest/download/3rad-Setup.exe';
+        download.textContent = 'Скачать для Windows';
+      } else {
+        // iOS and other systems: there is no installer to offer, so only the release page is shown.
+        download.hidden = true;
+      }
+      banner.hidden = false;
+      document.getElementById('download-banner-close').addEventListener('click', () => {
+        banner.hidden = true;
+        try { localStorage.setItem(HIDDEN_KEY, '1'); } catch (e) { /* ignore */ }
+      });
+    })();
+  </script>
   <script>
     const input = document.getElementById('search-input');
     const searchForm = document.getElementById('search-form');
