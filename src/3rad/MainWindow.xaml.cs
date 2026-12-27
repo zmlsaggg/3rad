@@ -1228,16 +1228,20 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (!_settings.HttpsOnlyEnabled || GetSecureUrl(args.Uri) is not { } secureUrl)
+            // HTTPS-only upgrades the address; tracking parameters are removed from it. Both happen before
+            // the page loads, so the tracking request is never sent. Redirects also raise NavigationStarting.
+            var target = (_settings.HttpsOnlyEnabled ? GetSecureUrl(args.Uri) : null) ?? args.Uri;
+            if (_settings.StripTrackingParameters && TrackingParameters.Strip(target) is { } clean)
+                target = clean;
+            if (target == args.Uri)
                 return;
 
-            // Cancel the insecure request before navigating to the TLS equivalent.
-            // This also applies to redirects because WebView2 raises NavigationStarting for them.
             args.Cancel = true;
+            var destination = target;
             Dispatcher.BeginInvoke(() =>
             {
                 if (isOpen())
-                    core.Navigate(secureUrl);
+                    core.Navigate(destination);
             });
         };
 
@@ -3131,8 +3135,16 @@ public partial class MainWindow : Window
 
         try
         {
-            var manager = new PasswordManagerWindow(_passwordVault) { Owner = this };
+            // A site link in the list closes the dialog and opens that site in a new tab, after the dialog is gone.
+            string? siteToOpen = null;
+            var manager = new PasswordManagerWindow(_passwordVault)
+            {
+                Owner = this,
+                OpenSite = host => siteToOpen = host
+            };
             manager.ShowDialog();
+            if (siteToOpen is { } host)
+                _ = CreateTabAsync(host.Contains("://", StringComparison.Ordinal) ? host : "https://" + host);
         }
         finally
         {
@@ -3843,6 +3855,13 @@ public partial class MainWindow : Window
             case "aiEnabled":
                 _settings.AiEnabled = value.GetBoolean();
                 break;
+            case "stripTrackingParameters":
+                _settings.StripTrackingParameters = value.GetBoolean();
+                break;
+            case "aiPinned":
+                _settings.AiPinned = value.GetBoolean();
+                UpdateAi();
+                break;
             case "searchPromoFilterEnabled":
                 _settings.SearchPromoFilterEnabled = value.GetBoolean();
                 break;
@@ -4068,6 +4087,8 @@ public partial class MainWindow : Window
             httpsOnlyEnabled = _settings.HttpsOnlyEnabled,
             doNotTrackEnabled = _settings.DoNotTrackEnabled,
             searchPromoFilterEnabled = _settings.SearchPromoFilterEnabled,
+            stripTrackingParameters = _settings.StripTrackingParameters,
+            aiPinned = _settings.AiPinned,
             noScriptEnabled = _settings.NoScriptEnabled,
             noScriptMode = _settings.NoScriptMode,
             trustedScriptSites = string.Join(Environment.NewLine, _settings.TrustedScriptSites),
@@ -4438,7 +4459,7 @@ public partial class MainWindow : Window
 
     private void UpdateAi()
     {
-        AiButton.Visibility = _settings.AiEnabled ? Visibility.Visible : Visibility.Collapsed;
+        AiButton.Visibility = _settings.AiEnabled && _settings.AiPinned ? Visibility.Visible : Visibility.Collapsed;
         if (!_settings.AiEnabled || VisibleAiServices.All(service => service.Id != AiPanel.ServiceId))
             CloseAi();
         else

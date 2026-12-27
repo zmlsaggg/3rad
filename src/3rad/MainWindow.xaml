@@ -252,12 +252,14 @@
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
                             <Setter Property="Padding" Value="10,8"/>
-                            <Setter Property="Margin" Value="0,1"/>
+                            <Setter Property="Margin" Value="0,3"/>
+                            <Setter Property="Foreground" Value="{DynamicResource AppForeground}"/>
                             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="Plate" Background="Transparent" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                                        <Border x:Name="Plate" Background="{DynamicResource ItemBackground}" CornerRadius="10"
+                                                BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1" Padding="{TemplateBinding Padding}">
                                             <ContentPresenter/>
                                         </Border>
                                         <ControlTemplate.Triggers>
@@ -284,9 +286,10 @@
                                            FontFamily="{StaticResource IconFont}" FontSize="15"
                                            Foreground="{DynamicResource MutedForeground}" VerticalAlignment="Center"/>
                                 <StackPanel Grid.Column="1">
-                                    <TextBlock Text="{Binding Text}" FontSize="13.5" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding Detail}" FontSize="11"
-                                               Foreground="{DynamicResource MutedForeground}" Margin="0,2,0,0"/>
+                                    <TextBlock Text="{Binding Text}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource AppForeground}"/>
+                                    <TextBlock Text="{Binding Detail}" FontSize="12.5"
+                                               Foreground="{DynamicResource AppForeground}" Opacity="0.75" Margin="0,3,0,0"/>
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>
