@@ -189,6 +189,10 @@ public partial class MainWindow : Window
             WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         CloseButton.Click += (_, _) => Close();
         StateChanged += (_, _) => UpdateWindowControls();
+        TabBar.AllowDrop = true;
+        TabBar.Background = System.Windows.Media.Brushes.Transparent;
+        TabBar.DragOver += TabBar_DragOver;
+        TabBar.Drop += TabBar_Drop;
         UpdateWindowControls();
         InitializeMenu();
         InitializeAi();
@@ -387,6 +391,12 @@ public partial class MainWindow : Window
                 foreach (var startupTab in startupTabs)
                     await CreateTabAsync(startupTab, activate: false);
                 // A link opened from another program (3rad as default browser) gets its own tab.
+                foreach (var pinnedUrl in _settings.PinnedTabUrls.ToArray())
+                {
+                    if (_tabs.FirstOrDefault(item => !item.IsPinned &&
+                            string.Equals(item.Url, pinnedUrl, StringComparison.OrdinalIgnoreCase)) is { } match)
+                        SetTabPinned(match, true);
+                }
                 if (LaunchArguments.TakeUrl() is { } externalUrl)
                     await CreateTabAsync(externalUrl);
                 else if (_tabs.LastOrDefault() is { } lastTab)
@@ -462,6 +472,34 @@ public partial class MainWindow : Window
             Visibility = Visibility.Collapsed,
             ToolTip = "Вкладка использует камеру"
         };
+        var faviconImage = new Image
+        {
+            Width = 16,
+            Height = 16,
+            Stretch = Stretch.Uniform,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Visibility = Visibility.Collapsed
+        };
+        var fallbackIcon = new TextBlock
+        {
+            Text = "\uE774",
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Foreground = (Brush)FindResource("MutedForeground")
+        };
+        var iconSlot = new Grid
+        {
+            Width = 16,
+            Height = 16,
+            Margin = new Thickness(0, 0, 7, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { fallbackIcon, faviconImage }
+        };
+        DockPanel.SetDock(iconSlot, Dock.Left);
+
         var indicators = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -475,7 +513,7 @@ public partial class MainWindow : Window
             Style = (Style)FindResource("SoftButton"),
             BorderBrush = (Brush)FindResource("StrokeBrush"),
             BorderThickness = new Thickness(1),
-            Content = new DockPanel { Children = { closeButton, indicators, title } },
+            Content = new DockPanel { Children = { closeButton, indicators, iconSlot, title } },
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Width = 180,
             Height = 32,
@@ -493,6 +531,26 @@ public partial class MainWindow : Window
         tab.AudioButton = audioButton;
         tab.MicIcon = micIcon;
         tab.CamIcon = camIcon;
+        tab.FaviconImage = faviconImage;
+        tab.FallbackIcon = fallbackIcon;
+        tab.CloseButton = closeButton;
+        RefreshTabFavicon(tab, null);
+
+        // Drag a tab with the mouse to reorder it. A short press stays a normal click.
+        Point? pressPoint = null;
+        header.PreviewMouseLeftButtonDown += (_, e) => pressPoint = e.GetPosition(null);
+        header.PreviewMouseLeftButtonUp += (_, _) => pressPoint = null;
+        header.PreviewMouseMove += (_, e) =>
+        {
+            if (pressPoint is not { } start || e.LeftButton != MouseButtonState.Pressed)
+                return;
+            var now = e.GetPosition(null);
+            if (Math.Abs(now.X - start.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(now.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance)
+                return;
+            pressPoint = null;
+            DragDrop.DoDragDrop(header, new DataObject(TabDragFormat, tab), DragDropEffects.Move);
+        };
         audioButton.Click += (_, _) => ToggleTabMute(tab);
         header.Click += async (_, _) => await ActivateTabAsync(tab);
         closeButton.Click += async (_, _) => await CloseTabAsync(tab);
@@ -503,6 +561,8 @@ public partial class MainWindow : Window
         var insertAt = _settings.TabsNextToCurrent && _activeTab is not null
             ? Math.Max(0, _tabs.IndexOf(_activeTab) + 1)
             : _tabs.Count;
+        // New tabs never land inside the block of pinned tabs.
+        insertAt = Math.Max(insertAt, _tabs.Count(item => item.IsPinned));
         _tabs.Insert(insertAt, tab);
         TabBar.Children.Insert(insertAt, header);
         UpdateHeader(tab);
@@ -968,6 +1028,7 @@ public partial class MainWindow : Window
         {
             var previousUrl = tab.Url;
             tab.Url = core.Source;
+            RefreshTabFavicon(tab, core.Source);
             if (!string.Equals(previousUrl, tab.Url, StringComparison.OrdinalIgnoreCase))
                 tab.AddressOverride = null;
             if (BrowserHistoryStore.IsWebUrl(tab.Url) || InternalPages.IsInternal(tab.Url))
@@ -1742,6 +1803,125 @@ public partial class MainWindow : Window
         ShowNotice(device + ": заблокирован для этого сайта до закрытия браузера");
     }
 
+    // ---- Tab order, pinning and icons ----
+
+    private const string TabDragFormat = "3rad.BrowserTab";
+
+    private void TabBar_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(TabDragFormat) ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void TabBar_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(TabDragFormat) is not BrowserTab dragged || !_tabs.Contains(dragged))
+            return;
+
+        // The drop goes before the first tab whose middle lies to the right of the pointer.
+        var pointerX = e.GetPosition(TabBar).X;
+        var target = 0;
+        for (var i = 0; i < TabBar.Children.Count; i++)
+        {
+            if (TabBar.Children[i] is not FrameworkElement child)
+                continue;
+            var left = child.TransformToAncestor(TabBar).Transform(new Point(0, 0)).X;
+            if (pointerX > left + child.ActualWidth / 2)
+                target = i + 1;
+        }
+
+        var fromIndex = _tabs.IndexOf(dragged);
+        if (target > fromIndex)
+            target--;
+        MoveTab(dragged, target);
+        e.Handled = true;
+    }
+
+    /// <summary>Moves a tab to a position in the list (after the tab is removed from its old place).
+    /// Pinned tabs stay in the pinned block at the start; the others stay after it.</summary>
+    private void MoveTab(BrowserTab tab, int targetAfterRemoval)
+    {
+        var fromIndex = _tabs.IndexOf(tab);
+        if (fromIndex < 0)
+            return;
+        _tabs.RemoveAt(fromIndex);
+        var pinnedCount = _tabs.Count(item => item.IsPinned);
+        var target = tab.IsPinned
+            ? Math.Clamp(targetAfterRemoval, 0, pinnedCount)
+            : Math.Clamp(targetAfterRemoval, pinnedCount, _tabs.Count);
+        _tabs.Insert(target, tab);
+        TabBar.Children.Remove(tab.Header);
+        TabBar.Children.Insert(target, tab.Header);
+        SaveSession();
+    }
+
+    private void SetTabPinned(BrowserTab tab, bool pinned)
+    {
+        if (tab.IsPinned == pinned || !_tabs.Contains(tab))
+            return;
+        tab.IsPinned = pinned;
+        ApplyTabLayout(tab);
+        // Pinned tabs go to the end of the pinned block; unpinned ones to the start of the rest.
+        MoveTab(tab, _tabs.Count(item => item.IsPinned && item != tab));
+        SavePinnedTabs();
+    }
+
+    private static void ApplyTabLayout(BrowserTab tab)
+    {
+        var pinned = tab.IsPinned;
+        tab.Header.Width = pinned ? 40 : 180;
+        tab.Header.Padding = pinned ? new Thickness(0) : new Thickness(10, 0, 3, 0);
+        tab.Header.HorizontalContentAlignment = pinned ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        tab.HeaderText.Visibility = pinned ? Visibility.Collapsed : Visibility.Visible;
+        if (tab.CloseButton is { } close)
+            close.Visibility = pinned ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void SavePinnedTabs()
+    {
+        if (_isPrivateBrowsing)
+            return;
+        var urls = _tabs.Where(item => item.IsPinned).Select(item => item.Url).ToList();
+        if (urls.SequenceEqual(_settings.PinnedTabUrls, StringComparer.OrdinalIgnoreCase))
+            return;
+        _settings.PinnedTabUrls = urls;
+        _settings.Save(SettingsPath);
+    }
+
+    /// <summary>Shows the site's saved icon, or a globe (a home icon for the start page) when there is none.</summary>
+    private void RefreshTabFavicon(BrowserTab tab, string? pageUrl)
+    {
+        if (tab.FaviconImage is null || tab.FallbackIcon is null)
+            return;
+        var path = string.IsNullOrEmpty(pageUrl) ? null : _faviconStore.GetFilePath(pageUrl);
+        var image = path is null ? null : LoadFaviconImage(path);
+        tab.FaviconImage.Source = image;
+        tab.FaviconImage.Visibility = image is null ? Visibility.Collapsed : Visibility.Visible;
+        tab.FallbackIcon.Visibility = image is null ? Visibility.Visible : Visibility.Collapsed;
+        tab.FallbackIcon.Text = InternalPages.IsInternal(pageUrl) ? "\uE80F" : "\uE774";
+    }
+
+    private static BitmapImage? LoadFaviconImage(string path)
+    {
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.DecodePixelWidth = 32;
+            image.UriSource = new Uri(path);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception ex)
+        {
+            // The file may still be being written; the fallback icon is shown instead.
+            CrashLog.Write("tab favicon", ex);
+            return null;
+        }
+    }
+
     // ---- Default browser offer ----
 
     private void RefreshDefaultBrowserBar()
@@ -1860,6 +2040,8 @@ public partial class MainWindow : Window
         CoreWebView2? Core() => tab.View?.CoreWebView2;
         var isWeb = BrowserHistoryStore.IsWebUrl(tab.Url);
 
+        Add(tab.IsPinned ? "Открепить вкладку" : "Закрепить вкладку", () => SetTabPinned(tab, !tab.IsPinned));
+        menu.Items.Add(new Separator());
         Add("Обновить", () => Core()?.Reload(), Core() is not null);
         Add("Картинка в картинке", () => _ = EnterPictureInPictureAsync(tab), Core() is not null && isWeb);
         Add("Дублировать вкладку", () => _ = CreateTabAsync(tab.Url), isWeb);
@@ -2497,6 +2679,7 @@ public partial class MainWindow : Window
 
             await Dispatcher.InvokeAsync(() =>
             {
+                RefreshTabFavicon(tab, pageUrl);
                 RefreshBookmarksBar();
                 SendBookmarksState();
                 foreach (var candidate in _tabs)
@@ -3656,6 +3839,7 @@ public partial class MainWindow : Window
     {
         if (_isPrivateBrowsing)
             return;
+        SavePinnedTabs();
 
         try
         {

@@ -14,6 +14,12 @@ internal sealed class BrowserTab(string url, Button header, TextBlock headerText
     public TextBlock HeaderText { get; } = headerText;
     public WebView2CompositionControl? View { get; set; }
 
+    /// <summary>Pinned tabs sit at the start of the bar, narrow, with only the icon.</summary>
+    public bool IsPinned { get; set; }
+    public Image? FaviconImage { get; set; }
+    public TextBlock? FallbackIcon { get; set; }
+    public Button? CloseButton { get; set; }
+
     /// <summary>Header indicators: sound (mute toggle), microphone and camera in use.</summary>
     public Button? AudioButton { get; set; }
     public TextBlock? MicIcon { get; set; }
