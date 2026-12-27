@@ -2471,6 +2471,7 @@ public partial class MainWindow : Window
             progress = item.Progress,
             indeterminate = item.IsIndeterminate,
             sourceUri = item.SourceUri,
+            iconDataUrl = string.IsNullOrEmpty(item.SourceUri) ? null : _faviconStore.GetDataUrl(item.SourceUri),
             startedAt = item.StartedAt.ToString("dd.MM.yyyy HH:mm"),
             canOpen = item.CanOpen,
             canReveal = item.CanReveal,
@@ -2560,7 +2561,14 @@ public partial class MainWindow : Window
     private string BuildHistoryState(string? query = null) => JsonSerializer.Serialize(new
     {
         type = "state",
-        items = _historyStore.Search(query, limit: 500)
+        items = _historyStore.Search(query, limit: 500).Select(entry => new
+        {
+            entry.Url,
+            entry.Title,
+            entry.LastVisitedUtc,
+            entry.VisitCount,
+            iconDataUrl = _faviconStore.GetDataUrl(entry.Url)
+        })
     }, JsonSerializerOptions.Web);
 
     private async Task SendHistoryStateAsync(string? query = null)

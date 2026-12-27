@@ -9,59 +9,143 @@
   <!--3rad:host-->
   <style>
     * { box-sizing:border-box; }
-    body { margin:0; color:var(--text); background:var(--page); font:14px/1.5 "Segoe UI",system-ui,sans-serif; }
-    main { width:min(1000px,100%); margin:0 auto; padding:42px clamp(18px,4vw,48px) 80px; }
-    header { display:flex; justify-content:space-between; align-items:flex-start; gap:18px; margin-bottom:28px; }
-    h1 { margin:0; font-size:clamp(30px,4vw,42px); line-height:1.1; letter-spacing:-.045em; }
-    .subtitle { margin:8px 0 0; color:var(--muted); }
+    body { margin:0; color:var(--text); background:var(--page); font:13px/1.4 "Segoe UI",system-ui,sans-serif; }
+    main { width:100%; margin:0; padding:24px clamp(16px,2.4vw,34px) 60px; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:14px; }
+    h1 { margin:0; font-size:26px; line-height:1.1; letter-spacing:-.03em; }
+    .subtitle { margin:4px 0 0; color:var(--muted); font-size:12.5px; }
     button { font:inherit; cursor:pointer; }
-    .button { min-height:42px; padding:0 16px; border:1px solid var(--stroke); border-radius:22px; color:var(--text); background:var(--surface); font-weight:600; }
+    .button { display:inline-flex; align-items:center; gap:7px; min-height:34px; padding:0 14px; border:1px solid var(--stroke); border-radius:17px; color:var(--text); background:var(--surface); font-weight:600; font-size:12.5px; }
     .button:hover { background:var(--surface-strong); }
-    input { width:100%; height:48px; padding:0 18px; border:1px solid var(--stroke); border-radius:24px; color:var(--text); background:var(--surface); font:inherit; outline:0; }
-    input:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
-    #list { display:grid; gap:8px; margin-top:18px; }
-    .entry { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:16px 18px; border:1px solid var(--stroke); border-radius:16px; background:var(--surface); }
-    .entry-main { min-width:0; flex:1; }
-    .title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:650; }
-    .url { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px; color:var(--muted); font-size:12px; }
-    .meta { margin-top:4px; color:var(--muted); font-size:11px; }
-    .empty { padding:70px 20px; color:var(--muted); text-align:center; border:1px dashed var(--stroke); border-radius:20px; margin-top:18px; }
-    [hidden]{display:none!important}
-    @media(max-width:620px){main{padding-top:26px}header{flex-direction:column}.entry{align-items:flex-start;flex-direction:column}}
+    .button.danger { color:#c42b1c; }
+    .button svg { width:14px; height:14px; }
+    #search { width:100%; max-width:520px; height:38px; padding:0 14px; border:1px solid var(--stroke); border-radius:19px; color:var(--text); background:var(--surface); font:inherit; font-size:13px; outline:0; }
+    #search:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+    .group { margin-top:14px; }
+    .group h2 { margin:0 0 3px; padding:0 10px; color:var(--muted); font-size:11px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; }
+    .row { display:grid; grid-template-columns:18px minmax(0,2fr) minmax(0,3fr) auto; align-items:center; gap:12px; width:100%; height:34px; padding:0 10px; border:0; border-radius:9px; color:inherit; background:transparent; text-align:left; cursor:pointer; }
+    .row:hover, .row:focus-visible { background:var(--surface-strong); outline:0; }
+    .fav { width:16px; height:16px; object-fit:contain; display:block; }
+    .fav-fallback { width:16px; height:16px; border-radius:4px; color:var(--muted); background:var(--surface-strong); display:grid; place-items:center; font-size:10px; font-weight:700; }
+    .title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; font-size:13px; }
+    .url { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12px; }
+    .time { color:var(--muted); font-size:11.5px; white-space:nowrap; }
+    .empty { padding:60px 20px; color:var(--muted); text-align:center; border:1px dashed var(--stroke); border-radius:16px; margin-top:18px; }
+    .modal { position:fixed; inset:0; display:grid; place-items:center; background:rgba(0,0,0,.45); z-index:10; }
+    .modal-card { width:min(420px,92vw); padding:22px; border:1px solid var(--stroke); border-radius:18px; background:var(--surface); box-shadow:0 24px 60px -20px rgba(0,0,0,.5); }
+    .modal p { margin:0 0 18px; font-size:14px; }
+    .modal-actions { display:flex; justify-content:flex-end; gap:8px; }
+    .button.primary { color:var(--on-action); border-color:var(--action); background:var(--action); }
+    [hidden] { display:none !important; }
+    @media(max-width:620px){ .row { grid-template-columns:18px minmax(0,1fr) auto; } .url { display:none; } header { flex-direction:column; align-items:flex-start; } }
   </style>
 </head>
 <body>
   <main>
-    <header><div><h1>История</h1><p class="subtitle">Недавние страницы, включая импортированную историю из других браузеров.</p></div><button class="button" id="clear">Очистить историю</button></header>
+    <header>
+      <div><h1>История</h1><p class="subtitle">Недавние страницы, включая импортированную историю из других браузеров.</p></div>
+      <button class="button danger" id="clear" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+        Очистить историю
+      </button>
+    </header>
     <input id="search" type="search" placeholder="Поиск по адресу или названию страницы" autocomplete="off">
-    <section id="list"></section>
+    <div id="groups"></div>
     <div class="empty" id="empty" hidden>История пуста. Посещённые сайты будут появляться здесь.</div>
   </main>
   <script>
-    const host=window.chrome?.webview, post=m=>host?.postMessage(m);
-    const search=document.getElementById('search'),list=document.getElementById('list'),empty=document.getElementById('empty');
-    let items=[];
-    function render(){
-      list.replaceChildren(...items.map((item,index)=>{
-        const row=document.createElement('article');row.className='entry';
-        const text=document.createElement('div');text.className='entry-main';
-        const title=Object.assign(document.createElement('div'),{className:'title',textContent:item.title||item.url});
-        const url=Object.assign(document.createElement('div'),{className:'url',textContent:item.url});
-        const meta=Object.assign(document.createElement('div'),{className:'meta',textContent:new Date(item.lastVisitedUtc).toLocaleString()+' · посещений: '+item.visitCount});
-        text.append(title,url,meta);
-        const open=Object.assign(document.createElement('button'),{className:'button',textContent:'Открыть'});
-        open.addEventListener('click',()=>post({type:'open',url:item.url}));
-        row.append(text,open);return row;
-      }));
-      empty.hidden=items.length>0;
+    const host = window.chrome?.webview, post = m => host?.postMessage(m);
+    const search = document.getElementById('search'), groupsEl = document.getElementById('groups'), empty = document.getElementById('empty');
+    const GROUPS = ['Сегодня', 'Последние 3 дня', 'Последние 7 дней', 'Последний месяц', 'Давно'];
+    let items = [];
+
+    // Index into GROUPS: 0 today, 1 up to 3 days, 2 up to 7 days, 3 up to 30 days, 4 older.
+    function groupOf(date, now) {
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      if (date.getTime() >= startOfToday) return 0;
+      const days = (startOfToday - date.getTime()) / 86400000;
+      if (days <= 3) return 1;
+      if (days <= 7) return 2;
+      if (days <= 30) return 3;
+      return 4;
     }
+
+    function timeLabel(date, now) {
+      const sameDay = date.toDateString() === now.toDateString();
+      return sameDay
+        ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : date.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function row(item, date, now) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'row';
+      button.title = item.url;
+      let icon;
+      if (item.iconDataUrl) {
+        icon = Object.assign(document.createElement('img'), { className: 'fav', src: item.iconDataUrl, alt: '' });
+      } else {
+        const letter = (item.title || item.url || '?').trim().charAt(0).toUpperCase();
+        icon = Object.assign(document.createElement('span'), { className: 'fav-fallback', textContent: letter });
+      }
+      const title = Object.assign(document.createElement('span'), { className: 'title', textContent: item.title || item.url });
+      const url = Object.assign(document.createElement('span'), { className: 'url', textContent: item.url });
+      const time = Object.assign(document.createElement('span'), { className: 'time', textContent: timeLabel(date, now) });
+      button.append(icon, title, url, time);
+      button.addEventListener('click', () => post({ type: 'open', url: item.url }));
+      return button;
+    }
+
+    function render() {
+      const now = new Date();
+      const buckets = GROUPS.map(() => []);
+      for (const item of items) {
+        const date = new Date(item.lastVisitedUtc);
+        buckets[groupOf(date, now)].push({ item, date });
+      }
+      groupsEl.replaceChildren(...buckets.flatMap((rows, index) => {
+        if (!rows.length) return [];
+        const section = document.createElement('section');
+        section.className = 'group';
+        const heading = document.createElement('h2');
+        heading.textContent = GROUPS[index];
+        section.append(heading, ...rows.map(({ item, date }) => row(item, date, now)));
+        return [section];
+      }));
+      empty.hidden = items.length > 0;
+    }
+
+    function askConfirm(message, accept, onAccept) {
+      const overlay = document.createElement('div');
+      overlay.className = 'modal';
+      const card = document.createElement('div');
+      card.className = 'modal-card';
+      const text = Object.assign(document.createElement('p'), { textContent: message });
+      const actions = document.createElement('div');
+      actions.className = 'modal-actions';
+      const cancel = Object.assign(document.createElement('button'), { className: 'button', type: 'button', textContent: 'Отмена' });
+      const confirmButton = Object.assign(document.createElement('button'), { className: 'button primary', type: 'button', textContent: accept });
+      const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+      const onKey = event => { if (event.key === 'Escape') close(); };
+      cancel.addEventListener('click', close);
+      confirmButton.addEventListener('click', () => { close(); onAccept(); });
+      overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+      document.addEventListener('keydown', onKey);
+      actions.append(cancel, confirmButton);
+      card.append(text, actions);
+      overlay.append(card);
+      document.body.append(overlay);
+      confirmButton.focus();
+    }
+
     let timer;
-    search.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>post({type:'search',query:search.value}),120);});
-    document.getElementById('clear').addEventListener('click',()=>{
-      if(confirm('Удалить всю историю 3rad и импортированные записи?'))post({type:'clear'});
+    search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => post({ type: 'search', query: search.value }), 120); });
+    document.getElementById('clear').addEventListener('click', () => {
+      askConfirm('Удалить всю историю 3rad и импортированные записи?', 'Очистить', () => post({ type: 'clear' }));
     });
-    host?.addEventListener('message',({data})=>{if(data?.type==='state'){items=data.items||[];render();}});
-    post({type:'ready'});
+    host?.addEventListener('message', ({ data }) => { if (data?.type === 'state') { items = data.items || []; render(); } });
+    post({ type: 'ready' });
   </script>
 </body>
 </html>

@@ -28,6 +28,13 @@
     #list { display:grid; gap:12px; }
     .item { display:grid; grid-template-columns:58px minmax(0,1fr) auto; align-items:center; gap:16px; padding:18px; border:1px solid var(--stroke); border-radius:20px; background:var(--surface); box-shadow:0 12px 32px -28px #0008; }
     .icon { display:grid; place-items:center; width:52px; height:52px; border:1px solid var(--stroke); border-radius:16px; color:var(--accent); background:var(--surface-strong); font-size:11px; font-weight:800; letter-spacing:.03em; overflow:hidden; }
+    .icon img { width:28px; height:28px; object-fit:contain; }
+    .modal { position:fixed; inset:0; display:grid; place-items:center; background:rgba(0,0,0,.45); z-index:10; }
+    .modal-card { width:min(420px,92vw); padding:22px; border:1px solid var(--stroke); border-radius:18px; background:var(--surface); box-shadow:0 24px 60px -20px rgba(0,0,0,.5); }
+    .modal p { margin:0 0 18px; font-size:14px; }
+    .modal-actions { display:flex; justify-content:flex-end; gap:8px; }
+    .button.danger { color:#c42b1c; }
+    .button.primary { color:var(--on-action); border-color:var(--action); background:var(--action); }
     .content { min-width:0; }
     .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; font-weight:650; }
     .meta,.source,.detail { margin-top:4px; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
@@ -61,7 +68,10 @@
     </header>
     <div class="tools">
       <input id="search" type="search" placeholder="Поиск по имени файла или адресу" autocomplete="off">
-      <button class="button" id="clear-history">Очистить список</button>
+      <button class="button danger" id="clear-history" type="button">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+        Очистить список
+      </button>
     </div>
     <div class="filters" role="group" aria-label="Фильтр загрузок">
       <button class="filter" data-filter="all" aria-pressed="true">Все</button>
@@ -102,6 +112,7 @@
         const card = document.createElement('article');
         card.className = 'item';
         const icon = Object.assign(document.createElement('div'), {className:'icon', textContent:item.typeLabel || 'FILE'});
+        if (item.iconDataUrl) icon.replaceChildren(Object.assign(document.createElement('img'), {src:item.iconDataUrl, alt:''}));
         const content = document.createElement('div'); content.className = 'content';
         const name = Object.assign(document.createElement('div'), {className:'name', textContent:item.fileName});
         const meta = Object.assign(document.createElement('div'), {className:'meta', textContent:item.statusText + ' · ' + item.startedAt});
@@ -130,8 +141,30 @@
       render();
     }));
     document.getElementById('open-folder').addEventListener('click',()=>post({type:'openFolder'}));
+    function askConfirm(message, accept, onAccept) {
+      const overlay = document.createElement('div');
+      overlay.className = 'modal';
+      const card = document.createElement('div');
+      card.className = 'modal-card';
+      const text = Object.assign(document.createElement('p'), { textContent: message });
+      const actions = document.createElement('div');
+      actions.className = 'modal-actions';
+      const cancel = Object.assign(document.createElement('button'), { className: 'button', type: 'button', textContent: 'Отмена' });
+      const confirmButton = Object.assign(document.createElement('button'), { className: 'button primary', type: 'button', textContent: accept });
+      const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+      const onKey = event => { if (event.key === 'Escape') close(); };
+      cancel.addEventListener('click', close);
+      confirmButton.addEventListener('click', () => { close(); onAccept(); });
+      overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+      document.addEventListener('keydown', onKey);
+      actions.append(cancel, confirmButton);
+      card.append(text, actions);
+      overlay.append(card);
+      document.body.append(overlay);
+      confirmButton.focus();
+    }
     document.getElementById('clear-history').addEventListener('click',()=>{
-      if(confirm('Очистить список загрузок? Файлы останутся на диске.')) post({type:'clear'});
+      askConfirm('Очистить список загрузок? Файлы останутся на диске.', 'Очистить список', () => post({type:'clear'}));
     });
     host?.addEventListener('message',({data})=>{
       if(data?.type!=='state')return;
