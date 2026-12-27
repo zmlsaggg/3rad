@@ -178,7 +178,9 @@
                 <ColumnDefinition x:Name="AiColumn" Width="0" />
             </Grid.ColumnDefinitions>
 
-            <Grid x:Name="BrowserHost" Background="{DynamicResource PageBackground}">
+            <!-- Right and bottom inset equals ResizeBorderThickness: page scrollbars sit at these edges and
+                 would otherwise be covered by the window resize hit zone. -->
+            <Grid x:Name="BrowserHost" Margin="0,0,6,6" Background="{DynamicResource PageBackground}">
                 <TextBlock x:Name="StartupMessage" Text="{local:T ui.starting}" TextWrapping="Wrap" MaxWidth="640"
                            TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
                            Foreground="{DynamicResource MutedForeground}" FontSize="14" />
