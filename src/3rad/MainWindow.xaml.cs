@@ -592,6 +592,11 @@ public partial class MainWindow : Window
         if (_environment is null || !_tabs.Contains(tab))
             return;
 
+        // Capture the page being left while it is still on screen: that frame is the freshest preview.
+        var leaving = _activeTab;
+        if (leaving is not null && leaving != tab && leaving.View?.CoreWebView2 is { } leavingCore)
+            _ = CaptureTabPreviewAsync(leaving, leavingCore, delayMs: 0);
+
         if (_activeTab is not null)
             _activeTab.LastActiveUtc = DateTime.UtcNow;
         _activeTab = tab;
@@ -1083,7 +1088,8 @@ public partial class MainWindow : Window
             args.MenuItems.Insert(0, searchItem);
         };
         core.DOMContentLoaded += (_, _) => _ = RevealAfterFirstFrameAsync(tab, core);
-        core.NavigationCompleted += (_, _) => _ = CaptureTabPreviewAsync(tab, core);
+        // Lazy content (GitHub, arena.ai) keeps rendering after NavigationCompleted, so wait a little.
+        core.NavigationCompleted += (_, _) => _ = CaptureTabPreviewAsync(tab, core, delayMs: 2500);
         core.NavigationCompleted += (_, _) =>
         {
             UpdateTitle(tab, core);
@@ -2066,12 +2072,13 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Grabs a small thumbnail of the active page once it has painted; shown on hover later.</summary>
-    private async Task CaptureTabPreviewAsync(BrowserTab tab, CoreWebView2 core)
+    private async Task CaptureTabPreviewAsync(BrowserTab tab, CoreWebView2 core, int delayMs)
     {
         try
         {
-            await Task.Delay(900);
-            if (_activeTab != tab || !_tabs.Contains(tab) || tab.View?.CoreWebView2 != core ||
+            if (delayMs > 0)
+                await Task.Delay(delayMs);
+            if ((delayMs > 0 && _activeTab != tab) || !_tabs.Contains(tab) || tab.View?.CoreWebView2 != core ||
                 InternalPages.IsInternal(core.Source))
                 return;
 
