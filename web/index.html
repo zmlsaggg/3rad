@@ -41,24 +41,12 @@
       if (!button || !Recognition) return;
       const form = document.getElementById('search-form');
       const field = document.getElementById('search-input');
-      const languageSelect = document.getElementById('voice-language');
-      let recognizer = null;
-      let listening = false;
-
-      // Start from the system language; the user's own choice is remembered.
-      const LANGUAGE_KEY = 'voice-search-language';
+      // Recognition language follows the system language; there is no manual picker.
+      const VOICE_LANGUAGES = ['ru-RU', 'en-US', 'es-ES', 'zh-CN', 'de-DE', 'fr-FR', 'pt-BR', 'it-IT', 'tr-TR', 'uk-UA', 'ja-JP', 'ko-KR', 'ar-SA', 'hi-IN'];
       const systemLanguage = (navigator.language || 'en-US').toLowerCase();
-      const options = [...languageSelect.options].map((option) => option.value);
-      const systemMatch = options.find((value) => value.toLowerCase() === systemLanguage)
-        || options.find((value) => value.toLowerCase().split('-')[0] === systemLanguage.split('-')[0])
+      const voiceLanguage = VOICE_LANGUAGES.find((value) => value.toLowerCase() === systemLanguage)
+        || VOICE_LANGUAGES.find((value) => value.toLowerCase().split('-')[0] === systemLanguage.split('-')[0])
         || 'en-US';
-      let saved = null;
-      try { saved = localStorage.getItem(LANGUAGE_KEY); } catch (e) { /* storage may be blocked */ }
-      languageSelect.value = options.includes(saved) ? saved : systemMatch;
-      languageSelect.addEventListener('change', () => {
-        try { localStorage.setItem(LANGUAGE_KEY, languageSelect.value); } catch (e) { /* ignore */ }
-      });
-      languageSelect.hidden = false;
 
       const setListening = (on) => {
         listening = on;
@@ -74,7 +62,7 @@
           return;
         }
         recognizer = new Recognition();
-        recognizer.lang = languageSelect.value;
+        recognizer.lang = voiceLanguage;
         recognizer.interimResults = true;
         recognizer.continuous = false;
         let finalText = '';
@@ -179,7 +167,7 @@
     .top-site:hover { background:var(--surface-strong); transform:translateY(-1px); }
     .top-site.dragging { opacity:.42; cursor:grabbing; }
     .top-site.drag-over { border-color:var(--accent); transform:scale(1.02); }
-    .top-site-link { display:flex; align-items:center; gap:10px; min-width:0; flex:1; padding:11px 34px 11px 12px; color:inherit; text-decoration:none; }
+    .top-site-link { display:flex; align-items:center; gap:10px; min-width:0; flex:1; padding:11px 58px 11px 12px; color:inherit; text-decoration:none; }
     .top-site-mark { display:grid; place-items:center; flex:none; width:28px; height:28px; border-radius:50%; color:var(--accent); background:var(--accent-soft); font-size:13px; font-weight:750; text-transform:uppercase; }
     /* Favicons keep their own pixels: no frame and no stretching, so small icons stay sharp. */
     .top-site-mark img { display:block; width:auto; height:auto; max-width:28px; max-height:28px; image-rendering:auto; }
@@ -190,6 +178,18 @@
     .top-site-remove { position:absolute; top:4px; right:4px; display:grid; place-items:center; width:23px; height:23px; padding:0; border:0; border-radius:8px; color:var(--muted); background:var(--surface-strong); font:700 16px/1 "Segoe UI",sans-serif; cursor:pointer; opacity:0; transition:opacity .12s ease,background .12s ease,color .12s ease; }
     .top-site:hover .top-site-remove,.top-site:focus-within .top-site-remove { opacity:1; }
     .top-site-remove:hover { color:var(--text); background:var(--accent-soft); }
+    .top-site-edit { position:absolute; top:4px; right:31px; display:grid; place-items:center; width:23px; height:23px; padding:0; border:0; border-radius:8px; color:var(--muted); background:var(--surface-strong); font:600 12px/1 "Segoe UI",sans-serif; cursor:pointer; opacity:0; transition:opacity .15s ease; }
+    .top-site:hover .top-site-edit,.top-site:focus-within .top-site-edit { opacity:1; }
+    .top-site-edit:hover { color:var(--text); background:var(--accent-soft); }
+    .top-site-editor { position:fixed; inset:0; display:grid; place-items:center; background:rgba(0,0,0,.35); z-index:50; }
+    .top-site-editor-card { width:min(340px,92vw); padding:20px; border:1px solid var(--stroke); border-radius:18px; background:var(--surface); display:grid; gap:12px; box-shadow:0 24px 60px -20px rgba(0,0,0,.5); }
+    .top-site-editor-card h3 { margin:0; font-size:16px; }
+    .top-site-editor-card input[type=text] { width:100%; height:40px; padding:0 12px; border:1px solid var(--stroke); border-radius:12px; color:var(--text); background:var(--page); font:inherit; }
+    .top-site-editor-preview { display:grid; place-items:center; width:48px; height:48px; border-radius:14px; color:var(--accent); background:var(--accent-soft); font-weight:750; overflow:hidden; }
+    .top-site-editor-preview img { width:32px; height:32px; object-fit:contain; }
+    .top-site-editor-actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; }
+    .top-site-editor-actions button { min-height:36px; padding:0 14px; border:1px solid var(--stroke); border-radius:18px; color:var(--text); background:var(--surface); font:inherit; font-weight:600; cursor:pointer; }
+    .top-site-editor-actions .primary { color:var(--on-action); border-color:var(--action); background:var(--action); }
     .top-site-text b { display:block; overflow:hidden; font-size:13px; font-weight:650; text-overflow:ellipsis; white-space:nowrap; }
     .top-site-text small { display:block; overflow:hidden; margin-top:3px; color:var(--muted); font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
     @media (max-width:760px) { .top-sites { grid-template-columns:repeat(2,minmax(0,1fr)); } }
@@ -214,9 +214,6 @@
     #search-form .voice-button:hover { color:var(--text); background:var(--accent-soft); }
     #search-form .voice-button[hidden] { display:none; }
     #search-form .voice-button.listening { color:var(--on-action); background:var(--action); animation:voice-pulse 1.2s ease-in-out infinite; }
-    #search-form .voice-language { flex:none; max-width:112px; height:34px; padding:0 4px; border:0; border-radius:10px; color:var(--muted); background:transparent; font:inherit; font-size:13px; cursor:pointer; }
-    #search-form .voice-language:hover,#search-form .voice-language:focus-visible { color:var(--text); background:var(--accent-soft); outline:0; }
-    #search-form .voice-language[hidden] { display:none; }
     @keyframes voice-pulse { 0%,100% { box-shadow:0 0 0 0 var(--accent-soft); } 50% { box-shadow:0 0 0 7px transparent; } }
     @media (prefers-reduced-motion:reduce) { #search-form .voice-button.listening { animation:none; } }
     #search-form button:hover,.primary-button:hover:enabled { background:color-mix(in srgb,var(--action) 84%,var(--on-action)); }
@@ -301,22 +298,6 @@
       <button id="voice-search" class="voice-button" type="button" aria-label="Голосовой ввод" title="Голосовой ввод" aria-pressed="false" hidden>
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
       </button>
-      <select id="voice-language" class="voice-language" aria-label="Voice input language" title="Voice input language" hidden>
-        <option value="ru-RU">Русский</option>
-        <option value="en-US">English</option>
-        <option value="es-ES">Español</option>
-        <option value="zh-CN">中文</option>
-        <option value="de-DE">Deutsch</option>
-        <option value="fr-FR">Français</option>
-        <option value="pt-BR">Português</option>
-        <option value="it-IT">Italiano</option>
-        <option value="tr-TR">Türkçe</option>
-        <option value="uk-UA">Українська</option>
-        <option value="ja-JP">日本語</option>
-        <option value="ko-KR">한국어</option>
-        <option value="ar-SA">العربية</option>
-        <option value="hi-IN">हिन्दी</option>
-      </select>
       <button type="submit" aria-label="Искать">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
       </button>
@@ -408,6 +389,7 @@
   <script>
     const input = document.getElementById('search-input');
     initVoiceSearch();
+    document.getElementById('search-input')?.addEventListener('focus', () => webview?.postMessage({ type: 'focusSearch' }));
     const searchForm = document.getElementById('search-form');
     const imageForm = document.getElementById('image-form');
     const promptInput = document.getElementById('image-prompt');
@@ -1205,10 +1187,97 @@
           card.classList.remove('dragging');
           topSites.querySelectorAll('.top-site').forEach(item => item.classList.remove('drag-over', 'dragging'));
         });
-        card.append(link, remove);
+        const edit = document.createElement('button');
+        edit.className = 'top-site-edit';
+        edit.type = 'button';
+        edit.textContent = '✎';
+        edit.title = 'Изменить название и иконку';
+        edit.setAttribute('aria-label', 'Изменить ' + site.domain);
+        edit.addEventListener('click', event => {
+          event.preventDefault();
+          event.stopPropagation();
+          openTopSiteEditor(site);
+        });
+        card.append(link, edit, remove);
         return card;
       }));
       topSites.hidden = false;
+    }
+
+    // Editor for one top-site tile: a custom name and a local picture (shrunk to 64 px PNG).
+    function makeTileIcon(file) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const image = new Image();
+        image.onload = () => {
+          const size = 64;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const scale = Math.min(size / image.naturalWidth, size / image.naturalHeight);
+          const w = image.naturalWidth * scale;
+          const h = image.naturalHeight * scale;
+          canvas.getContext('2d').drawImage(image, (size - w) / 2, (size - h) / 2, w, h);
+          URL.revokeObjectURL(url);
+          resolve(canvas.toDataURL('image/png'));
+        };
+        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Не удалось прочитать картинку')); };
+        image.src = url;
+      });
+    }
+
+    function openTopSiteEditor(site) {
+      const overlay = document.createElement('div');
+      overlay.className = 'top-site-editor';
+      const card = document.createElement('div');
+      card.className = 'top-site-editor-card';
+      const heading = Object.assign(document.createElement('h3'), { textContent: 'Изменить плитку' });
+      const name = Object.assign(document.createElement('input'), { type: 'text', maxLength: 60, value: site.title || site.domain, placeholder: 'Название' });
+      name.setAttribute('aria-label', 'Название');
+      const preview = document.createElement('div');
+      preview.className = 'top-site-editor-preview';
+      let icon = typeof site.iconDataUrl === 'string' && site.iconDataUrl.startsWith('data:image/png;base64,') ? site.iconDataUrl : null;
+      let iconChoice = 'keep';
+      const showPreview = () => {
+        preview.replaceChildren();
+        if (icon) preview.append(Object.assign(document.createElement('img'), { src: icon, alt: '' }));
+        else preview.textContent = (name.value || site.domain || '?').trim().charAt(0).toUpperCase();
+      };
+      name.addEventListener('input', () => { if (!icon) showPreview(); });
+      const picker = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*' });
+      picker.addEventListener('change', async () => {
+        const file = picker.files?.[0];
+        if (!file) return;
+        try {
+          icon = await makeTileIcon(file);
+          iconChoice = icon;
+          showPreview();
+        } catch (error) {
+          picker.value = '';
+        }
+      });
+      const actions = document.createElement('div');
+      actions.className = 'top-site-editor-actions';
+      const close = () => overlay.remove();
+      const reset = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Сбросить' });
+      reset.addEventListener('click', () => {
+        webview?.postMessage({ type: 'editTopSite', domain: site.domain, title: '', iconDataUrl: 'reset' });
+        close();
+      });
+      const cancel = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Отмена' });
+      cancel.addEventListener('click', close);
+      const save = Object.assign(document.createElement('button'), { type: 'button', className: 'primary', textContent: 'Сохранить' });
+      save.addEventListener('click', () => {
+        webview?.postMessage({ type: 'editTopSite', domain: site.domain, title: name.value.trim(), iconDataUrl: iconChoice });
+        close();
+      });
+      actions.append(reset, cancel, save);
+      overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+      card.append(heading, name, preview, picker, actions);
+      overlay.append(card);
+      document.body.append(overlay);
+      showPreview();
+      name.focus();
     }
 
     webview?.addEventListener('message', ({ data }) => {
