@@ -1,14 +1,37 @@
 using System.Windows;
+using System.Windows.Media;
 
 namespace ThreeRad.Sync;
 
 /// <summary>Asks for the master password that encrypts sync data. Returns DialogResult true when accepted.</summary>
 public partial class SyncPromptWindow : Window
 {
+    private FrameworkElement? _anchor;
+
     public SyncPromptWindow()
     {
         InitializeComponent();
-        Loaded += (_, _) => MasterBox.Focus();
+        Loaded += (_, _) =>
+        {
+            PlaceUnderAnchor();
+            MasterBox.Focus();
+        };
+    }
+
+    /// <summary>Opens the dialog right below the button that asked for it, aligned to its right edge.</summary>
+    public void PlaceUnderAnchor(FrameworkElement? anchor = null)
+    {
+        if (anchor is not null)
+            _anchor = anchor;
+        if (_anchor is null || !_anchor.IsVisible || PresentationSource.FromVisual(_anchor) is null)
+            return;
+
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        var bottomRight = _anchor.PointToScreen(new System.Windows.Point(_anchor.ActualWidth, _anchor.ActualHeight));
+        var dpi = PresentationSource.FromVisual(_anchor)!.CompositionTarget.TransformFromDevice.Transform(bottomRight);
+        var area = SystemParameters.WorkArea;
+        Left = Math.Clamp(dpi.X - ActualWidth, area.Left + 8, Math.Max(area.Left + 8, area.Right - ActualWidth - 8));
+        Top = Math.Clamp(dpi.Y + 8, area.Top + 8, Math.Max(area.Top + 8, area.Bottom - ActualHeight - 8));
     }
 
     public string MasterPassword => MasterBox.Password;

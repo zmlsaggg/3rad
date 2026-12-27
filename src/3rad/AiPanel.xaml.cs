@@ -116,9 +116,9 @@ public partial class AiPanel : UserControl
                     if (_view == view)
                     {
                         Unload();
-                        ErrorText.Text = "Не удалось запустить панель ИИ. Нажмите кнопку ИИ ещё раз.\n\n" +
-                                         "Подробности записаны в crash.log (" + ex.GetType().Name + ", код " +
-                                         ex.HResult.ToString("X8") + ").";
+                        ErrorText.Text = "Не удалось запустить панель ИИ: " + ex.Message + "\n" +
+                                         "Код " + ex.GetType().Name + " 0x" + ex.HResult.ToString("X8") +
+                                         ". Нажмите кнопку ИИ ещё раз. Подробности также в crash.log.";
                     }
                     return;
                 }
