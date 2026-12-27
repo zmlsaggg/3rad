@@ -76,7 +76,7 @@
                 </StackPanel>
 
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <Button x:Name="UpdateButton" Content="&#xE74A;" Visibility="Collapsed"
+                    <Button x:Name="UpdateButton" Content="&#xE711;" Visibility="Collapsed"
                             Style="{StaticResource ToolbarButton}" />
                     <StackPanel x:Name="PinnedExtensionsPanel" Orientation="Horizontal" VerticalAlignment="Center"
                                 Margin="2,0" />

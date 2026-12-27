@@ -27,6 +27,8 @@ internal sealed class BrowserSettings
     public bool SiteNotificationsEnabled { get; set; } = true;
     /// <summary>The user closed the "make 3rad your default browser" offer.</summary>
     public bool DefaultBrowserPromptDismissed { get; set; }
+    /// <summary>Version whose toolbar update notice the user closed.</summary>
+    public string? DismissedUpdateVersion { get; set; }
     /// <summary>Addresses of the pinned tabs, restored at the start of the bar.</summary>
     public List<string> PinnedTabUrls { get; set; } = [];
     public bool AskWhereToSaveDownloads { get; set; }

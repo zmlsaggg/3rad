@@ -5,17 +5,27 @@ internal static class LaunchArguments
 {
     private static string? _url;
 
+    /// <summary>Raised when a later launch sends a link to this running instance (empty = just activate).</summary>
+    public static event Action<string>? Received;
+
     public static void Capture(string[] args)
+    {
+        var url = FindUrl(args);
+        if (url is not null)
+            _url = url;
+    }
+
+    public static string? FindUrl(string[] args)
     {
         foreach (var arg in args)
         {
             if (Uri.TryCreate(arg.Trim('"'), UriKind.Absolute, out var uri) && uri.Scheme is ("http" or "https"))
-            {
-                _url = uri.AbsoluteUri;
-                return;
-            }
+                return uri.AbsoluteUri;
         }
+        return null;
     }
+
+    public static void Deliver(string url) => Received?.Invoke(url);
 
     /// <summary>Returns the link once. The first window that finishes starting takes it.</summary>
     public static string? TakeUrl()

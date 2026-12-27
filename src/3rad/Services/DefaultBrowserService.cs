@@ -69,9 +69,21 @@ internal static class DefaultBrowserService
             registered.SetValue("3rad", CapabilitiesKey);
     }
 
+    /// <summary>
+    /// Opens Settings on the page of this app (Default apps → 3rad), where HTTP and HTTPS can be
+    /// switched to 3rad. Windows does not allow an app to make this change silently.
+    /// </summary>
     public static void OpenDefaultAppsSettings()
     {
-        Process.Start(new ProcessStartInfo("ms-settings:defaultapps") { UseShellExecute = true });
+        try
+        {
+            Process.Start(new ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=3rad") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("open default apps for 3rad", ex);
+            Process.Start(new ProcessStartInfo("ms-settings:defaultapps") { UseShellExecute = true });
+        }
     }
 
     private static void SetOpenCommand(string progKey, string command, string exePath)
