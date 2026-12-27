@@ -10,6 +10,7 @@ public static class SharedSearchEngineCatalog
     public static IReadOnlyList<SharedSearchEngine> All { get; } =
     [
         new("duckduckgo", "DuckDuckGo", "Общие", "https://duckduckgo.com/?q=%s"),
+        new("3rad", "3rad (zmlsaggg)", "Общие", "https://zmlsaggg.github.io/3rad/?q=%s"),
         new("google", "Google", "Общие", "https://www.google.com/search?q=%s"),
         new("yandex", "Яндекс", "Общие", "https://yandex.ru/search/?text=%s"),
         new("bing", "Bing", "Общие", "https://www.bing.com/search?q=%s"),

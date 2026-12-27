@@ -115,6 +115,11 @@ public partial class MainWindow : Window
     {
         CrashLog.Info("MainWindow: constructor start");
         _isPrivateBrowsing = privateBrowsing;
+        if (!privateBrowsing)
+        {
+            // Links from later launches (default browser, other programs) open here, in a new tab.
+            LaunchArguments.Received += url => Dispatcher.BeginInvoke(() => _ = OpenExternalLinkAsync(url));
+        }
         _privateProfilePath = privateBrowsing
             ? Path.Combine(Path.GetTempPath(), "3rad-private-" + Guid.NewGuid().ToString("N"))
             : null;
@@ -124,6 +129,7 @@ public partial class MainWindow : Window
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         _settings = BrowserSettings.Load(SettingsPath);
+        SearchEngines.SetCustom(_settings.CustomSearchEngines);
         if (_privateProfilePath is not null)
             Directory.CreateDirectory(_privateProfilePath);
         _torService = new TorService(_dataRoot);
@@ -183,7 +189,7 @@ public partial class MainWindow : Window
         BookmarkCurrentButton.Click += (_, _) => ToggleCurrentBookmark();
         DownloadsButton.Click += async (_, _) => await OpenDownloadsAsync();
         StoreButton.Click += async (_, _) => await OpenStoreAsync();
-        UpdateButton.Click += async (_, _) => await InstallUpdateAsync();
+        UpdateButton.Click += (_, _) => DismissUpdateNotice();
         MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
         MaximizeButton.Click += (_, _) =>
             WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -1160,7 +1166,21 @@ public partial class MainWindow : Window
             args.Handled = true;
             // The page keeps its link to the new tab: sign-in windows report back through it.
             using var deferral = args.GetDeferral();
-            await CreateTabAsync(args.Uri, popup => args.NewWindow = popup);
+            try
+            {
+                await CreateTabAsync(args.Uri, popup => args.NewWindow = popup);
+            }
+            catch (Exception ex)
+            {
+                // A popup that could not be attached (WebView2 error 0x8007139F) must not leave an error page:
+                // the link still opens in a normal tab.
+                CrashLog.Write("new window", ex);
+                if (args.NewWindow is null)
+                {
+                    try { await CreateTabAsync(args.Uri); }
+                    catch (Exception retry) { CrashLog.Write("new window fallback", retry); }
+                }
+            }
         };
 
         // Sign-in windows close themselves. A view must not be disposed inside its own event.
@@ -2037,11 +2057,67 @@ public partial class MainWindow : Window
 
     // ---- Default browser offer ----
 
+    private bool _defaultBarFading;
+
     private void RefreshDefaultBrowserBar()
     {
-        var show = !_isPrivateBrowsing && !_settings.DefaultBrowserPromptDismissed &&
-                   !DefaultBrowserService.IsDefaultBrowser();
-        DefaultBrowserBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        var isDefault = DefaultBrowserService.IsDefaultBrowser();
+        if (isDefault && DefaultBrowserBar.Visibility == Visibility.Visible)
+        {
+            FadeOutDefaultBrowserBar();
+            return;
+        }
+
+        var show = !_isPrivateBrowsing && !_settings.DefaultBrowserPromptDismissed && !isDefault;
+        if (show && DefaultBrowserBar.Visibility != Visibility.Visible)
+        {
+            DefaultBrowserBar.BeginAnimation(UIElement.OpacityProperty, null);
+            DefaultBrowserBar.Opacity = 1;
+        }
+        if (!show)
+            DefaultBrowserBar.Visibility = Visibility.Collapsed;
+        else
+            DefaultBrowserBar.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>After the user makes 3rad the default: confirm for a few seconds, then fade out gently.</summary>
+    private async void FadeOutDefaultBrowserBar()
+    {
+        if (_defaultBarFading)
+            return;
+        _defaultBarFading = true;
+        DefaultBrowserHint.Text = "Готово: 3rad теперь открывает ссылки по умолчанию.";
+        DefaultBrowserHint.Visibility = Visibility.Visible;
+        await Task.Delay(TimeSpan.FromSeconds(4));
+        var fade = new System.Windows.Media.Animation.DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(1200));
+        fade.Completed += (_, _) =>
+        {
+            DefaultBrowserBar.BeginAnimation(UIElement.OpacityProperty, null);
+            DefaultBrowserBar.Visibility = Visibility.Collapsed;
+            _defaultBarFading = false;
+        };
+        DefaultBrowserBar.BeginAnimation(UIElement.OpacityProperty, fade);
+    }
+
+    /// <summary>Opens a link that another launch sent to this window, then brings the window forward.</summary>
+    private async Task OpenExternalLinkAsync(string url)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(url) && BrowserHistoryStore.IsWebUrl(url))
+            {
+                await _environmentTask.WaitAsync(TimeSpan.FromSeconds(45));
+                await CreateTabAsync(url);
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("external link", ex);
+        }
+
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
     }
 
     private void DefaultBrowserMake_Click(object sender, RoutedEventArgs e)
@@ -3276,6 +3352,33 @@ public partial class MainWindow : Window
                 _torService.Stop();
                 SendSettingsState();
                 break;
+            case "addSearchEngine":
+                {
+                    var name = root.TryGetProperty("name", out var nameElement) ? nameElement.GetString()?.Trim() : null;
+                    var template = SearchEngines.NormalizeCustomTemplate(
+                        root.TryGetProperty("url", out var urlElement) ? urlElement.GetString() : null);
+                    if (string.IsNullOrWhiteSpace(name) || name.Length > 40 || template is null)
+                    {
+                        ShowNotice("Введите название и адрес, начинающийся с https://");
+                        break;
+                    }
+                    var engines = _settings.CustomSearchEngines.ToList();
+                    engines.Add(new CustomSearchEngine("custom-" + Guid.NewGuid().ToString("N")[..10], name, template));
+                    _settings.CustomSearchEngines = engines;
+                    SaveCustomSearchEngines();
+                    SendSettingsState();
+                    break;
+                }
+            case "removeSearchEngine":
+                {
+                    var id = root.TryGetProperty("id", out var idElement) ? idElement.GetString() : null;
+                    _settings.CustomSearchEngines = _settings.CustomSearchEngines.Where(engine => engine.Id != id).ToList();
+                    if (_settings.SearchEngine == id)
+                        _settings.SearchEngine = "duckduckgo";
+                    SaveCustomSearchEngines();
+                    SendSettingsState();
+                    break;
+                }
             case "update":
                 // Always re-check first: a cached result may be an older release than the newest one.
                 await CheckForUpdatesAsync(force: true);
@@ -3700,6 +3803,13 @@ public partial class MainWindow : Window
         catch { /* Preconnect is only a latency hint; it must never delay page navigation. */ }
     }
 
+    private void SaveCustomSearchEngines()
+    {
+        SearchEngines.SetCustom(_settings.CustomSearchEngines);
+        if (!_isPrivateBrowsing)
+            _settings.Save(SettingsPath);
+    }
+
     private void SendSettingsState()
     {
         foreach (var tab in _tabs)
@@ -3714,6 +3824,7 @@ public partial class MainWindow : Window
         type = "state",
         version = UpdateService.CurrentVersion.ToString(),
         engines = SearchEngines.All.Select(engine => new { id = engine.Id, name = engine.Name, category = engine.Category }),
+        customSearchEngines = _settings.CustomSearchEngines.Select(engine => new { id = engine.Id, name = engine.Name, url = engine.UrlTemplate }),
         themes = ThemeCatalog.GetAll(_settings.ImportedThemes).Select(theme => new
         {
             id = theme.Id,
@@ -4243,9 +4354,11 @@ public partial class MainWindow : Window
         var hasUpdate = _availableUpdate is not null || _legacyUpdate is not null;
         var version = _availableUpdate?.TargetFullRelease.Version.ToString() ?? _legacyUpdate?.Version;
 
-        UpdateButton.Visibility = hasUpdate ? Visibility.Visible : Visibility.Collapsed;
+        // The toolbar notice is a close button now: it hides the notice for this version only.
+        var dismissed = version is not null && version == _settings.DismissedUpdateVersion;
+        UpdateButton.Visibility = hasUpdate && !dismissed ? Visibility.Visible : Visibility.Collapsed;
         UpdateButton.IsEnabled = !busy;
-        UpdateButton.ToolTip = status;
+        UpdateButton.ToolTip = "Скрыть уведомление об обновлении " + version;
 
         // Keep the drop-down row in sync while a manual re-check is running.
         MenuUpdate.Visibility = hasUpdate ? Visibility.Visible : Visibility.Collapsed;
@@ -4254,6 +4367,17 @@ public partial class MainWindow : Window
         MenuCheckUpdates.IsEnabled = !busy;
         MenuCheckUpdates.ToolTip = busy ? status : "Повторно проверить обновления";
         SendSettingsState();
+    }
+
+    private void DismissUpdateNotice()
+    {
+        var version = _availableUpdate?.TargetFullRelease.Version.ToString() ?? _legacyUpdate?.Version;
+        if (version is null)
+            return;
+        _settings.DismissedUpdateVersion = version;
+        if (!_isPrivateBrowsing)
+            _settings.Save(SettingsPath);
+        UpdateButton.Visibility = Visibility.Collapsed;
     }
 
     private void SetAvailableUpdate(UpdateInfo? update)

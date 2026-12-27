@@ -7,10 +7,33 @@ internal sealed record SearchEngine(string Id, string Name, string Category, str
 
 internal static class SearchEngines
 {
-    public static IReadOnlyList<SearchEngine> All { get; } =
+    private static IReadOnlyList<SearchEngine> _custom = [];
+
+    /// <summary>Built-in engines followed by the user's own engines (category "Свои").</summary>
+    public static IReadOnlyList<SearchEngine> All =>
         SharedSearchEngineCatalog.All
             .Select(engine => new SearchEngine(engine.Id, engine.Name, engine.Category, engine.UrlTemplate))
+            .Concat(_custom)
             .ToArray();
+
+    public static void SetCustom(IEnumerable<CustomSearchEngine> engines) =>
+        _custom = engines.Select(engine => new SearchEngine(engine.Id, engine.Name, "Свои", engine.UrlTemplate)).ToArray();
+
+    /// <summary>
+    /// Validates a user-supplied search address. It must be http(s) and must contain the query
+    /// placeholder %s (a "q" parameter is added when it does not). Returns null when invalid.
+    /// </summary>
+    public static string? NormalizeCustomTemplate(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https"))
+            return null;
+
+        var template = uri.AbsoluteUri;
+        if (template.Contains("%s", StringComparison.Ordinal))
+            return template;
+        return template + (uri.Query.Length > 0 ? "&q=%s" : "?q=%s");
+    }
 
     public static string GetTemplate(string id, BrowserTheme theme)
     {

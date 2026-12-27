@@ -27,8 +27,12 @@ internal sealed class BrowserSettings
     public bool SiteNotificationsEnabled { get; set; } = true;
     /// <summary>The user closed the "make 3rad your default browser" offer.</summary>
     public bool DefaultBrowserPromptDismissed { get; set; }
+    /// <summary>Version whose toolbar update notice the user closed.</summary>
+    public string? DismissedUpdateVersion { get; set; }
     /// <summary>Addresses of the pinned tabs, restored at the start of the bar.</summary>
     public List<string> PinnedTabUrls { get; set; } = [];
+    /// <summary>Search engines the user added by address.</summary>
+    public List<CustomSearchEngine> CustomSearchEngines { get; set; } = [];
     public bool AskWhereToSaveDownloads { get; set; }
     public bool UseWindowsHelloForPasswords { get; set; }
     public string TorBridges { get; set; } = "";
@@ -60,3 +64,6 @@ internal sealed class BrowserSettings
 
     public void Save(string path) => EncryptedJsonStore.Save(path, this);
 }
+
+/// <summary>A search engine added by the user. UrlTemplate contains %s where the query goes.</summary>
+public sealed record CustomSearchEngine(string Id, string Name, string UrlTemplate);
