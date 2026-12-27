@@ -17,6 +17,8 @@ internal sealed class BrowserTab(string url, Button header, TextBlock headerText
     /// <summary>Pinned tabs sit at the start of the bar, narrow, with only the icon.</summary>
     public bool IsPinned { get; set; }
     public Image? FaviconImage { get; set; }
+    /// <summary>Outline colour taken from the site icon; null when the icon is neutral or missing.</summary>
+    public System.Windows.Media.Brush? AccentBrush { get; set; }
     public TextBlock? FallbackIcon { get; set; }
     public Button? CloseButton { get; set; }
 
