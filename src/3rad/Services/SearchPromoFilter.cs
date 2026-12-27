@@ -45,13 +45,16 @@ internal static class SearchPromoFilter
           const enabled = __ENABLED__;
           if (!enabled || window.top !== window || window.__3radPromoFilter) return;
           const names = __NAMES__;
-          const reg = h => {
-            const p = h.split('.');
-            let i = p.length - 2;
-            if (i > 0 && ['co','com','org','net','ne','or','gov'].includes(p[i])) i--;
-            return i >= 0 ? p[i] : h;
-          };
-          if (!names.includes(reg(location.hostname.toLowerCase()))) return;
+          // Only the result hosts of an engine: www, search, nova, go and similar. Other products of the same
+          // company (mail, docs, drive, maps, translate, …) are left alone.
+          const RESULT_LABELS = ['', 'www', 'm', 'search', 'nova', 'go', 'ru', 'en', 'de'];
+          const host = location.hostname.toLowerCase();
+          const parts = host.split('.');
+          let regIndex = parts.length - 2;
+          if (regIndex > 0 && ['co','com','org','net','ne','or','gov'].includes(parts[regIndex])) regIndex--;
+          if (regIndex < 0 || !names.includes(parts[regIndex])) return;
+          const subdomain = parts.slice(0, regIndex).join('.');
+          if (!RESULT_LABELS.includes(subdomain)) return;
           window.__3radPromoFilter = true;
 
           const BROWSER = /(chrome|firefox|opera|microsoft edge|brave|vivaldi|yandex browser|яндекс\s*браузер|tor browser)/i;

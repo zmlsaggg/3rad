@@ -1375,8 +1375,18 @@ public partial class MainWindow : Window
         }
     }
 
+    private static readonly Brush DarkPageOutline = CreateDarkPageOutline();
+
+    private static Brush CreateDarkPageOutline()
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(0x9A, 0xA3, 0xAD));
+        brush.Freeze();
+        return brush;
+    }
+
     private void UpdateSelectedTabHeaders()
     {
+        var outlinesOn = BrowserFlags.IsOn(_settings, "tab-accent-outline");
         foreach (var tab in _tabs)
         {
             var active = tab == _activeTab;
@@ -1386,8 +1396,11 @@ public partial class MainWindow : Window
             else
                 tab.Header.Background = Brushes.Transparent;
 
-            // The active tab is outlined in the colour of its site; others keep the default outline.
-            if (active && tab.AccentBrush is { } accent && !tab.PageIsDark)
+            // The active tab is outlined in the colour of its site. On dark pages the outline stays the same
+            // width but uses a muted neutral grey, so a dark site's bright icon colour does not dominate.
+            var outline = !outlinesOn ? null
+                : tab.AccentBrush ?? (tab.PageIsDark ? DarkPageOutline : null);
+            if (active && outline is { } accent)
             {
                 tab.Header.BorderBrush = accent;
                 tab.Header.BorderThickness = new Thickness(2.5);
