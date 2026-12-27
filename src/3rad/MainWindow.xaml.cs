@@ -106,6 +106,8 @@ public partial class MainWindow : Window
     private string DownloadsPath => _downloadsPath;
     private string DownloadsHistoryPath => Path.Combine(_dataRoot, "downloads.json");
     private string SessionPath => Path.Combine(_dataRoot, "session.json");
+    // Tabs with their titles. The older session.json (addresses only) is still read once, as a fallback.
+    private string SessionTabsPath => Path.Combine(_dataRoot, "session-tabs.json");
 
     private BrowserTheme Theme => ThemeCatalog.Get(_settings.ThemeId, _settings.ImportedThemes);
 
@@ -410,11 +412,11 @@ public partial class MainWindow : Window
             {
                 var startupTabs = !_isPrivateBrowsing && _settings.RestoreTabsOnStartup ? LoadSession() : [];
                 if (startupTabs.Count == 0)
-                    startupTabs.Add(InternalPages.StartUrl);
-                // Restore tab headers immediately, but initialize only the selected WebView2.
-                // Creating every renderer during startup needlessly serializes cold-start work.
+                    startupTabs.Add(new SavedTab(InternalPages.StartUrl, null));
+                // Restore tab headers immediately, with their saved titles and icons, but initialize only the
+                // selected WebView2. Creating every renderer during startup needlessly serializes cold-start work.
                 foreach (var startupTab in startupTabs)
-                    await CreateTabAsync(startupTab, activate: false);
+                    await CreateTabAsync(startupTab.Url, activate: false, savedTitle: startupTab.Title);
                 // A link opened from another program (3rad as default browser) gets its own tab.
                 foreach (var pinnedUrl in _settings.PinnedTabUrls.ToArray())
                 {
@@ -446,7 +448,8 @@ public partial class MainWindow : Window
 
     // ---- Tabs ----
 
-    private async Task CreateTabAsync(string url, Action<CoreWebView2>? attachToOpener = null, bool activate = true)
+    private async Task CreateTabAsync(string url, Action<CoreWebView2>? attachToOpener = null, bool activate = true,
+        string? savedTitle = null)
     {
         if (_environment is null)
             return;
@@ -559,7 +562,9 @@ public partial class MainWindow : Window
         tab.FaviconImage = faviconImage;
         tab.FallbackIcon = fallbackIcon;
         tab.CloseButton = closeButton;
-        RefreshTabFavicon(tab, null);
+        // The icon comes from the disk cache for this site, so a restored tab shows it before its page loads.
+        RefreshTabFavicon(tab, url);
+        tab.Title = SessionTabTitle(url, savedTitle);
 
         // Drag a tab with the mouse to reorder it. A short press stays a normal click.
         Point? pressPoint = null;
@@ -1395,10 +1400,14 @@ public partial class MainWindow : Window
 
     private void UpdateTitle(BrowserTab tab, CoreWebView2 core)
     {
+        var previousTitle = tab.Title;
         tab.Title = InternalPages.IsStart(core.Source)
-            ? "Новая вкладка"
+            ? BrowserTab.NewTabTitle
             : string.IsNullOrWhiteSpace(core.DocumentTitle) ? core.Source : core.DocumentTitle;
         UpdateHeader(tab);
+        if (!string.Equals(previousTitle, tab.Title, StringComparison.Ordinal) &&
+            (BrowserHistoryStore.IsWebUrl(core.Source) || InternalPages.IsInternal(core.Source)))
+            SaveSession();
         if (_activeTab == tab)
             UpdateWindowTitle();
     }
@@ -4244,20 +4253,62 @@ public partial class MainWindow : Window
         SendSettingsState();
     }
 
-    private List<string> LoadSession()
+    private List<SavedTab> LoadSession()
     {
         try
         {
-            if (!File.Exists(SessionPath) && !File.Exists(SessionPath + ".enc")) return [];
-            var saved = EncryptedJsonStore.LoadOrMigrate(
-                SessionPath, static () => new List<string>());
-            return saved.Where(url => InternalPages.IsInternal(url) || BrowserHistoryStore.IsWebUrl(url))
-                .Where(url => !url.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
+            List<SavedTab> saved;
+            if (File.Exists(SessionTabsPath) || File.Exists(SessionTabsPath + ".enc"))
+            {
+                saved = EncryptedJsonStore.LoadOrMigrate(
+                    SessionTabsPath, static () => new List<SavedTab>());
+            }
+            else if (File.Exists(SessionPath) || File.Exists(SessionPath + ".enc"))
+            {
+                saved = EncryptedJsonStore.LoadOrMigrate(
+                    SessionPath, static () => new List<string>())
+                    .Select(url => new SavedTab(url, null))
+                    .ToList();
+            }
+            else
+            {
+                return [];
+            }
+
+            return saved.Where(tab => IsRestorableSessionUrl(tab.Url))
+                .DistinctBy(tab => tab.Url, StringComparer.OrdinalIgnoreCase)
                 .Take(40)
                 .ToList();
         }
         catch { return []; }
+    }
+
+    private static bool IsRestorableSessionUrl(string? url) =>
+        !string.IsNullOrEmpty(url) &&
+        (InternalPages.IsInternal(url) || BrowserHistoryStore.IsWebUrl(url)) &&
+        !url.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The title to show for a restored tab. A missing title shows the host instead of the full address.
+    /// </summary>
+    private static string SessionTabTitle(string url, string? savedTitle)
+    {
+        if (!string.IsNullOrWhiteSpace(savedTitle))
+            return savedTitle;
+        if (InternalPages.IsInternal(url))
+            return BrowserTab.NewTabTitle;
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host)
+            ? uri.Host
+            : BrowserTab.NewTabTitle;
+    }
+
+    /// <summary>The title worth keeping: none for internal pages, unloaded tabs or titles that are only the address.</summary>
+    private static string? TitleToSave(BrowserTab tab)
+    {
+        if (InternalPages.IsInternal(tab.Url) || string.IsNullOrWhiteSpace(tab.Title) ||
+            tab.Title == BrowserTab.NewTabTitle || tab.Title == tab.Url)
+            return null;
+        return tab.Title;
     }
 
     private void SaveSession()
@@ -4268,16 +4319,20 @@ public partial class MainWindow : Window
 
         try
         {
-            var urls = _tabs
-                .Select(tab => tab.Url)
-                .Where(url => InternalPages.IsInternal(url) || BrowserHistoryStore.IsWebUrl(url))
-                .Where(url => !url.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
+            var tabs = _tabs
+                .Where(tab => IsRestorableSessionUrl(tab.Url))
+                .Select(tab => new SavedTab(tab.Url, TitleToSave(tab)))
+                .DistinctBy(tab => tab.Url, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            if (_activeTab is { } active && urls.Remove(active.Url))
-                urls.Add(active.Url);
-            var snapshot = urls.TakeLast(40).ToArray();
+            if (_activeTab is { } active && tabs.FindIndex(tab => string.Equals(tab.Url, active.Url,
+                    StringComparison.OrdinalIgnoreCase)) is var index and >= 0)
+            {
+                var activeSaved = tabs[index];
+                tabs.RemoveAt(index);
+                tabs.Add(activeSaved);
+            }
+            var snapshot = tabs.TakeLast(40).ToArray();
             var version = Interlocked.Increment(ref _sessionWriteVersion);
 
             _ = Task.Run(async () =>
@@ -4288,7 +4343,7 @@ public partial class MainWindow : Window
                     if (version != Volatile.Read(ref _sessionWriteVersion))
                         return;
 
-                    EncryptedJsonStore.Save(SessionPath, snapshot);
+                    EncryptedJsonStore.Save(SessionTabsPath, snapshot);
                 }
                 catch
                 {
