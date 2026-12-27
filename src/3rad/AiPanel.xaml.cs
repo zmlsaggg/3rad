@@ -150,6 +150,7 @@ public partial class AiPanel : UserControl
     {
         var core = view.CoreWebView2;
         core.Settings.IsStatusBarEnabled = false;
+        core.Settings.UserAgent = MainWindow.BrandUserAgent(core.Settings.UserAgent);
         view.GotFocus += (_, _) => SoftMenu.CloseOpen();
         core.SourceChanged += (_, _) =>
         {
