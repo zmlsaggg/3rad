@@ -1,0 +1,97 @@
+name: Merge passing Dependabot updates
+
+# Runs after "Build and release 3rad" finishes for a pull request. A Dependabot update is merged only when
+# that build succeeded for the exact commit being merged. The merge then starts a new release build, so a
+# WebView2 SDK or other dependency update reaches users without manual steps.
+on:
+  workflow_run:
+    workflows: ["Build and release 3rad"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  merge:
+    name: Merge a passing Dependabot update
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the update
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          number="$(gh api "repos/$REPO/commits/$HEAD_SHA/pulls" \
+            --jq '[.[] | select(.state == "open" and .base.ref == "main")][0].number // empty')"
+          if [ -z "$number" ]; then
+            echo "No open pull request for $HEAD_SHA; nothing to merge."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          IFS=$'\t' read -r author title head < <(gh pr view "$number" --json author,title,headRefOid \
+            --jq '[.author.login, .title, .headRefOid] | @tsv')
+          case "$author" in
+            dependabot|dependabot\[bot\]|app/dependabot) ;;
+            *) author_ok=no ;;
+          esac
+          if [ "${author_ok:-yes}" = "no" ]; then
+            echo "PR #$number is not from Dependabot ($author)."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$head" != "$HEAD_SHA" ]; then
+            echo "PR #$number has a newer commit than the one that was built; leaving it for the next run."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Major version changes are never merged automatically.
+          if echo "$title" | grep -qi "major"; then
+            echo "PR #$number is a major update: $title"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          from="$(echo "$title" | sed -nE 's/.* from ([0-9]+)\..* to ([0-9]+)\..*/\1 \2/p')"
+          if [ -n "$from" ]; then
+            read -r old new <<< "$from"
+            if [ "$old" != "$new" ]; then
+              echo "PR #$number changes the major version ($old to $new); leaving it for review."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "head=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Merge the pull request
+        if: steps.check.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.check.outputs.number }}
+          HEAD: ${{ steps.check.outputs.head }}
+        run: |
+          set -euo pipefail
+          # --match-head-commit: merge only the commit that the build tested.
+          gh pr merge "$NUMBER" --merge --match-head-commit "$HEAD"
+
+      - name: Start the release build
+        if: steps.check.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # A merge made with GITHUB_TOKEN does not start other workflows, so the release is started here.
+          gh workflow run "Build and release 3rad" --repo "$REPO" --ref main

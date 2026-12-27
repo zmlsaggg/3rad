@@ -178,6 +178,17 @@ internal sealed class BrowserHistoryStore
             .ToArray();
     }
 
+    /// <summary>Removes the entries last visited at or after the given UTC time.</summary>
+    public void ClearSince(DateTime sinceUtc)
+    {
+        lock (_gate)
+        {
+            _entries.RemoveAll(entry => entry.LastVisitedUtc >= sinceUtc);
+            SaveUnsafe();
+            RemoveLegacyDatabase();
+        }
+    }
+
     public void Clear()
     {
         lock (_gate)

@@ -12,6 +12,9 @@ namespace ThreeRad.Services;
 internal static class SingleInstance
 {
     public const string MutexName = "3rad-single-instance-v1";
+
+    /// <summary>Passed by a relaunch so the new process waits for the old one to release the lock.</summary>
+    public const string RelaunchArgument = "--relaunched";
     private const string PipeName = "3rad-open-links-v1";
     private const int MaximumMessageChars = 4096;
 

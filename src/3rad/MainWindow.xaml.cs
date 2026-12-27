@@ -345,14 +345,19 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(DownloadsPath);
             Directory.CreateDirectory(ProfilePath);
             var pacUrl = _torService.StartPacServer().AbsoluteUri;
+            _startupRestartFlags = BrowserFlags.SnapshotRestartFlags(_settings);
             var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
             {
                 AreBrowserExtensionsEnabled = !_isPrivateBrowsing,
                 EnableTrackingPrevention = true,
-                Language = "ru-RU",
+                // Display language of WebView2 (its menus and dialogs). It follows Windows, as the 3rad UI does.
+                Language = WebViewLanguage(),
                 // Only .onion requests use the local SOCKS5 proxy; regular browsing stays direct.
-                // Keep legacy TLS 1.0/1.1 disabled while allowing TLS 1.2 and TLS 1.3.
-                AdditionalBrowserArguments = $"--ssl-version-min=tls1.2 --proxy-pac-url=\"{pacUrl}\""
+                // TLS 1.2 is already Chromium's minimum, and --ssl-version-min is not in Microsoft's list of
+                // WebView2 flags, so it is no longer passed. --proxy-pac-url is not in that list either;
+                // it stays because Tor routing depends on it.
+                AdditionalBrowserArguments = string.Join(" ",
+                    BrowserFlags.WebViewSwitches(_settings).Prepend($"--proxy-pac-url=\"{pacUrl}\""))
             };
             return CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
@@ -365,6 +370,20 @@ public partial class MainWindow : Window
             return Task.FromException<CoreWebView2Environment>(ex);
         }
     }
+
+    /// <summary>The Windows display language, so WebView2's own menus match the 3rad UI.</summary>
+    private static string WebViewLanguage()
+    {
+        var name = System.Globalization.CultureInfo.CurrentUICulture.Name;
+        return string.IsNullOrEmpty(name) ? "en-US" : name;
+    }
+
+    /// <summary>
+    /// EnsureCoreWebView2Async cannot be cancelled. Disposing a control whose initialization is still running
+    /// can leave a WebView2 process behind, so the control is disposed only after the initialization ends.
+    /// </summary>
+    private void DisposeViewWhenInitialized(WebView2CompositionControl view, Task initialization) =>
+        _ = initialization.ContinueWith(_ => Dispatcher.BeginInvoke(() => view.Dispose()), TaskScheduler.Default);
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -656,11 +675,12 @@ public partial class MainWindow : Window
             else
                 _ = WarmSpareAfterDelayAsync();
 
+            var initialization = view.EnsureCoreWebView2Async(_environment);
             try
             {
                 // Bounded: a WebView2 that never finishes must show an error, not an endless splash.
                 CrashLog.Info("tab: creating WebView2 for " + tab.Url);
-                await view.EnsureCoreWebView2Async(_environment).WaitAsync(TimeSpan.FromSeconds(30));
+                await initialization.WaitAsync(TimeSpan.FromSeconds(30));
                 CrashLog.Info("tab: WebView2 ready for " + tab.Url);
             }
             catch (Exception ex)
@@ -670,7 +690,7 @@ public partial class MainWindow : Window
                     return;
 
                 BrowserHost.Children.Remove(view);
-                view.Dispose();
+                DisposeViewWhenInitialized(view, initialization);
                 tab.View = null;
                 StartupMessage.Text = ex is TimeoutException
                     ? "Вкладка не загрузилась за 30 секунд. Закройте msedgewebview2.exe в диспетчере задач и откройте вкладку снова."
@@ -807,9 +827,10 @@ public partial class MainWindow : Window
         view.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, pageColor.R, pageColor.G, pageColor.B);
         _spareView = view;
         BrowserHost.Children.Add(view);
+        var initialization = view.EnsureCoreWebView2Async(_environment);
         try
         {
-            await view.EnsureCoreWebView2Async(_environment).WaitAsync(TimeSpan.FromSeconds(30));
+            await initialization.WaitAsync(TimeSpan.FromSeconds(30));
             if (_spareView == view)
                 _spareReady = true;
         }
@@ -820,7 +841,7 @@ public partial class MainWindow : Window
             if (_spareView == view)
                 _spareView = null;
             BrowserHost.Children.Remove(view);
-            view.Dispose();
+            DisposeViewWhenInitialized(view, initialization);
         }
     }
 
@@ -1037,6 +1058,8 @@ public partial class MainWindow : Window
                 await HandleHistoryMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsStore(args.Source))
                 await HandleStoreMessageAsync(core, args.WebMessageAsJson);
+            else if (InternalPages.IsFlags(args.Source))
+                await HandleFlagsMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsBookmarks(args.Source))
                 await HandleBookmarksMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsStart(args.Source))
@@ -1305,7 +1328,8 @@ public partial class MainWindow : Window
                 continue;
 
             // Streams and video keep full resources in the background; they lag when throttled.
-            var background = _settings.MemorySaverEnabled && tab != _activeTab &&
+            var background = _settings.MemorySaverEnabled && BrowserFlags.IsOn(_settings, "tab-memory-target-low") &&
+                             tab != _activeTab &&
                              !IsMediaTab(tab, core);
             var level = background ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
             if (core.MemoryUsageTargetLevel != level)
@@ -1317,7 +1341,7 @@ public partial class MainWindow : Window
     private async Task SuspendInactiveTabsAsync()
     {
         ApplyMemoryTargets();
-        if (!_settings.MemorySaverEnabled)
+        if (!_settings.MemorySaverEnabled || !BrowserFlags.IsOn(_settings, "tab-auto-suspend"))
             return;
 
         var idleSince = DateTime.UtcNow.AddSeconds(-_settings.MemorySaverIdleSeconds);
@@ -2140,7 +2164,9 @@ public partial class MainWindow : Window
             return;
         var path = string.IsNullOrEmpty(pageUrl) ? null : _faviconStore.GetFilePath(pageUrl);
         var image = path is null ? null : LoadFaviconImage(path);
-        tab.AccentBrush = path is null || image is null ? null : TabAccent.FromFile(path);
+        tab.AccentBrush = path is null || image is null || !BrowserFlags.IsOn(_settings, "tab-accent-outline")
+            ? null
+            : TabAccent.FromFile(path);
         UpdateSelectedTabHeaders();
         tab.FaviconImage.Source = image;
         tab.FaviconImage.Visibility = image is null ? Visibility.Collapsed : Visibility.Visible;
@@ -2272,6 +2298,8 @@ public partial class MainWindow : Window
 
     private void StartTabPreviewHover(BrowserTab tab, Button header)
     {
+        if (!BrowserFlags.IsOn(_settings, "tab-hover-preview"))
+            return;
         _previewTab = tab;
         _previewTimer.Stop();
         _previewTimer.Tick -= PreviewTimer_Tick;
@@ -2800,6 +2828,9 @@ public partial class MainWindow : Window
             case "clear":
                 await Task.Run(() => _historyStore.Clear());
                 await SendHistoryStateAsync();
+                break;
+            case "clearData":
+                await ClearBrowsingDataAsync(root);
                 break;
             case "open":
                 var url = root.TryGetProperty("url", out var urlElement) ? urlElement.GetString() : null;
