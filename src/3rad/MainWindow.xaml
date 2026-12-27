@@ -322,15 +322,14 @@
             <StackPanel>
                 <TextBlock x:Name="SiteInfoHost" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="SiteInfoConnection" TextWrapping="Wrap" Margin="0,8,0,0" FontSize="12.5" />
-                <Button x:Name="SiteInfoUpgradeButton" Content="{local:T ui.openHttps}" Margin="0,10,0,0"
-                        HorizontalAlignment="Left" Padding="14,7" Click="SiteInfoUpgrade_Click" Visibility="Collapsed" />
+                <Button Style="{StaticResource SoftButton}" HorizontalContentAlignment="Left" Height="42" Padding="14,0" Margin="0,0,0,6" x:Name="SiteInfoUpgradeButton" Content="{local:T ui.openHttps}" Click="SiteInfoUpgrade_Click" Visibility="Collapsed" />
 
                 <Border Height="1" Margin="0,14,0,12" Background="{DynamicResource StrokeBrush}" />
 
                 <TextBlock Text="{local:T ui.siteData}" FontSize="12" FontWeight="SemiBold"
                            Foreground="{DynamicResource MutedForeground}" Margin="0,0,0,6" />
                 <TextBlock x:Name="SiteInfoCookies" FontSize="13" Margin="0,0,0,8" />
-                <Button Content="{local:T ui.clearCookies}" HorizontalAlignment="Stretch" Padding="12,8"
+                <Button Style="{StaticResource SoftButton}" HorizontalContentAlignment="Left" Height="42" Padding="14,0" Margin="0,0,0,6" Content="{local:T ui.clearCookies}"
                         Click="SiteInfoClearCookies_Click" />
 
                 <Border Height="1" Margin="0,14,0,12" Background="{DynamicResource StrokeBrush}" />
@@ -339,13 +338,13 @@
                            Foreground="{DynamicResource MutedForeground}" Margin="0,0,0,6" />
                 <TextBlock TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource MutedForeground}"
                            Text="{local:T ui.permissionsText}" />
-                <Button x:Name="SiteInfoSoundButton" HorizontalAlignment="Stretch" Padding="12,8" Margin="0,0,0,6"
+                <Button Style="{StaticResource SoftButton}" HorizontalContentAlignment="Left" Height="42" Padding="14,0" Margin="0,0,0,6" x:Name="SiteInfoSoundButton"
                         Click="SiteInfoSound_Click" />
-                <Button x:Name="SiteInfoMicButton" HorizontalAlignment="Stretch" Padding="12,8" Margin="0,0,0,6"
+                <Button Style="{StaticResource SoftButton}" HorizontalContentAlignment="Left" Height="42" Padding="14,0" Margin="0,0,0,6" x:Name="SiteInfoMicButton"
                         Click="SiteInfoMic_Click" />
-                <Button x:Name="SiteInfoCamButton" HorizontalAlignment="Stretch" Padding="12,8" Margin="0,0,0,6"
+                <Button Style="{StaticResource SoftButton}" HorizontalContentAlignment="Left" Height="42" Padding="14,0" Margin="0,0,0,6" x:Name="SiteInfoCamButton"
                         Click="SiteInfoCam_Click" />
-                <Button Content="{local:T ui.privacySettings}" HorizontalAlignment="Stretch" Padding="12,8" Margin="0,8,0,0"
+                <Button Style="{StaticResource SoftButton}" HorizontalContentAlignment="Left" Height="42" Padding="14,0" Margin="0,0,0,6" Content="{local:T ui.privacySettings}"
                         Click="SiteInfoPrivacy_Click" />
             </StackPanel>
         </Border>

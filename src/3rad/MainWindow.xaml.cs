@@ -477,10 +477,10 @@ public partial class MainWindow : Window
             BorderThickness = new Thickness(1),
             Content = new DockPanel { Children = { closeButton, indicators, title } },
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Width = 200,
+            Width = 180,
             Height = 32,
             Margin = new Thickness(0, 0, 4, 0),
-            Padding = new Thickness(12, 0, 4, 0),
+            Padding = new Thickness(10, 0, 3, 0),
             FontSize = 12.5
         };
         WindowChrome.SetIsHitTestVisibleInChrome(header, true);
@@ -541,13 +541,16 @@ public partial class MainWindow : Window
         if (BrowserHistoryStore.IsWebUrl(tab.Url) && !InternalPages.IsInternal(tab.Url))
             _lastExternalUrl = tab.Url;
 
-        // Keep initialized HwndHost controls in the same visual parent.
-        // Re-parenting WebView2 controls between tabs can invalidate their native HWND.
+        // The previous page stays on screen until the new one has painted. Hiding it first showed an
+        // empty frame (the "blink"). The selected view is drawn on top; the rest are hidden afterwards.
+        // Views are never re-parented, because WebView2 controls can lose their native surface then.
         foreach (var other in _tabs)
         {
             if (other != tab && other.View is not null)
-                other.View.Visibility = Visibility.Collapsed;
+                Panel.SetZIndex(other.View, 0);
         }
+        if (tab.View is not null)
+            Panel.SetZIndex(tab.View, 2);
 
         UpdateSelectedTabHeaders();
         tab.Header.BringIntoView();
@@ -632,6 +635,7 @@ public partial class MainWindow : Window
             tab.View.Visibility = Visibility.Visible;
             StartupMessage.Visibility = Visibility.Collapsed;
             tab.View.Focus();
+            HideOtherViewsAfterPaint(tab);
         }
         UpdateNavigationButtons();
 
@@ -757,6 +761,21 @@ public partial class MainWindow : Window
         tab.View.Visibility = Visibility.Visible;
         StartupMessage.Visibility = Visibility.Collapsed;
         tab.View.Focus();
+        HideOtherViewsAfterPaint(tab);
+    }
+
+    /// <summary>Hides the other tabs' views once the selected one has been drawn for a moment.</summary>
+    private async void HideOtherViewsAfterPaint(BrowserTab tab)
+    {
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
+        await Task.Delay(60);
+        if (_activeTab != tab || !_tabs.Contains(tab))
+            return;
+        foreach (var other in _tabs)
+        {
+            if (other != tab && other.View is not null)
+                other.View.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void ConfigureWebView(BrowserTab tab, CoreWebView2 core)
@@ -1212,6 +1231,13 @@ public partial class MainWindow : Window
     {
         if (!AddressBox.IsKeyboardFocused)
             return;
+
+        // Keep what the user typed for this tab, so switching tabs does not erase an unsent address.
+        if (_activeTab is { } draftTab)
+        {
+            var typed = AddressBox.Text;
+            draftTab.AddressOverride = typed == InternalPages.GetAddress(draftTab.Url) ? null : typed;
+        }
 
         var query = AddressBox.Text.Trim();
         if (query.Length == 0 || SearchSuggestionService.LooksLikeAddress(query))

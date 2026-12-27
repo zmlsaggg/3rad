@@ -161,9 +161,19 @@
     .search-suggestion { display:flex; align-items:center; gap:12px; width:100%; min-height:42px; padding:8px 12px; border:0; border-radius:12px; color:var(--text); background:transparent; text-align:left; font:inherit; cursor:pointer; }
     .search-suggestion:hover,.search-suggestion[aria-selected=true] { background:var(--accent-soft); }
     .search-suggestion-mark { flex:none; width:26px; color:var(--muted); text-align:center; }
-    .search-suggestion-text { overflow:hidden; min-width:0; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+    .search-suggestion-text { overflow:hidden; min-width:0; text-overflow:ellipsis; white-space:nowrap; font-size:15px; font-weight:550; color:var(--text); text-shadow:0 0 1px var(--surface-strong),0 0 3px var(--surface-strong); }
 
     .ai-search-note { margin:0 12px 12px; color:var(--muted); font-size:13px; line-height:1.45; }
+    /* AI services as tiles: named "Variant N", each tile painted in the service's own colours. */
+    .ai-engines { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin:14px 0 12px; }
+    .ai-engines[hidden] { display:none; }
+    .ai-engine { position:relative; min-height:76px; padding:12px; border:0; border-radius:18px; color:#fff; background:var(--engine-bg); font:inherit; font-size:14px; font-weight:700; text-align:left; text-shadow:0 1px 4px rgb(0 0 0 / .45); overflow:hidden; cursor:pointer; transition:transform .15s ease,box-shadow .15s ease; }
+    .ai-engine::after { content:""; position:absolute; inset:0; background:linear-gradient(180deg,rgb(255 255 255 / .12),rgb(0 0 0 / .28)); }
+    .ai-engine span { position:relative; z-index:1; }
+    .ai-engine:hover { transform:translateY(-2px); }
+    .ai-engine[aria-pressed=true] { box-shadow:0 0 0 3px var(--surface-strong),0 0 0 5px var(--accent); }
+    .ai-engine:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+    @media (max-width:620px) { .ai-engines { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     .top-sites { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin:18px 4px 0; }
     .top-site { position:relative; display:flex; align-items:center; min-width:0; border:1px solid var(--stroke); border-radius:15px; color:var(--text); background:var(--surface); transition:background .15s ease,transform .15s ease,border-color .15s ease; cursor:grab; }
     .top-site:hover { background:var(--surface-strong); transform:translateY(-1px); }
@@ -313,7 +323,14 @@
     </form>
         <section id="search-suggestions" class="search-suggestions" role="listbox" aria-label="Подсказки поиска" hidden></section>
         <section id="top-sites" class="top-sites" aria-label="Часто посещаемые сайты" hidden></section>
-        <p id="ai-search-note" class="ai-search-note" hidden>Запрос откроется в Google AI Mode. API-ключ не нужен; доступность и лимиты определяет Google.</p>
+        <div id="ai-engines" class="ai-engines" role="group" aria-label="Сервис ИИ-поиска" hidden>
+        <button class="ai-engine" type="button" data-engine="perplexity" aria-label="Perplexity" aria-pressed="true" style="--engine-bg:linear-gradient(135deg,#20b2aa,#0b4f6c)"><span>Variant 1</span></button>
+        <button class="ai-engine" type="button" data-engine="chatgpt" aria-label="ChatGPT" aria-pressed="false" style="--engine-bg:linear-gradient(135deg,#19c37d,#0d5c4a)"><span>Variant 2</span></button>
+        <button class="ai-engine" type="button" data-engine="duckduckgo" aria-label="DuckDuckGo AI Chat" aria-pressed="false" style="--engine-bg:linear-gradient(135deg,#de5833,#8f2f17)"><span>Variant 3</span></button>
+        <button class="ai-engine" type="button" data-engine="mistral" aria-label="Mistral Le Chat" aria-pressed="false" style="--engine-bg:linear-gradient(135deg,#ff7a1a,#c23b00)"><span>Variant 4</span></button>
+        <button class="ai-engine" type="button" data-engine="google" aria-label="Google AI Mode" aria-pressed="false" style="--engine-bg:linear-gradient(135deg,#4285f4,#34a853 55%,#fbbc05 80%,#ea4335)"><span>Variant 5</span></button>
+      </div>
+      <p id="ai-search-note" class="ai-search-note" hidden>Запрос откроется в выбранном сервисе. API-ключ не нужен; доступность и лимиты определяет сам сервис.</p>
     <section id="image-studio" hidden aria-label="Генерация изображений">
       <div class="studio-heading"><h2>Создать изображение</h2><p>Опишите идею — выберите вариант генерации</p></div>
       <form id="image-form">
@@ -398,6 +415,36 @@
     const imageMode = document.getElementById('image-mode');
     const aiSearchMode = document.getElementById('ai-search-mode');
     const aiSearchNote = document.getElementById('ai-search-note');
+    const aiEngines = document.getElementById('ai-engines');
+
+    // Each AI service takes the query in its own way; the choice is remembered on this device.
+    const AI_ENGINES = {
+      perplexity: query => buildSearchUrl('https://www.perplexity.ai/search', { q: query }),
+      chatgpt: query => buildSearchUrl('https://chatgpt.com/', { q: query }),
+      duckduckgo: query => buildSearchUrl('https://duckduckgo.com/', { q: query, ia: 'chat' }),
+      mistral: query => buildSearchUrl('https://chat.mistral.ai/chat', { q: query }),
+      google: query => buildSearchUrl('https://www.google.com/search', { q: query, udm: '50' })
+    };
+    function buildSearchUrl(base, params) {
+      const url = new URL(base);
+      for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+      return url.toString();
+    }
+    const AI_ENGINE_KEY = 'ai-search-engine';
+    let selectedAiEngine = 'perplexity';
+    function selectAiEngine(id) {
+      selectedAiEngine = AI_ENGINES[id] ? id : 'perplexity';
+      aiEngines.querySelectorAll('.ai-engine').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.engine === selectedAiEngine));
+      });
+      try { localStorage.setItem(AI_ENGINE_KEY, selectedAiEngine); } catch (e) { /* storage may be blocked */ }
+    }
+    aiEngines.querySelectorAll('.ai-engine').forEach(button => {
+      button.addEventListener('click', () => selectAiEngine(button.dataset.engine));
+    });
+    let savedAiEngine = null;
+    try { savedAiEngine = localStorage.getItem(AI_ENGINE_KEY); } catch (e) { /* ignore */ }
+    selectAiEngine(savedAiEngine || 'perplexity');
     const topSites = document.getElementById('top-sites');
     const searchSuggestions = document.getElementById('search-suggestions');
     let suggestionRequest = 0;
@@ -482,6 +529,7 @@
       searchForm.hidden = images;
       imageStudio.hidden = !images;
       aiSearchNote.hidden = !ai;
+      aiEngines.hidden = !ai;
       input.placeholder = ai ? 'Спросить ИИ…' : 'Поиск';
       input.setAttribute('aria-label', ai ? 'Запрос для ИИ-поиска' : 'Поиск');
       if (images) promptInput.focus({ preventScroll: true });
@@ -586,10 +634,7 @@
       const query = input.value.trim();
       if (!query) return;
       if (activeMode === 'ai') {
-        const url = new URL('https://www.google.com/search');
-        url.searchParams.set('udm', '50');
-        url.searchParams.set('q', query);
-        location.assign(url.toString());
+        location.assign(AI_ENGINES[selectedAiEngine](query));
       } else {
         navigateToSearch(query);
       }
