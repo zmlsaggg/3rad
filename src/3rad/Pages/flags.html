@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3rad · Flags</title>
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="stylesheet" href="base.css">
+  <!--3rad:host-->
+  <style>
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--text); background:var(--page); font:13px/1.45 "Segoe UI",system-ui,sans-serif; }
+    main { width:100%; padding:24px clamp(16px,2.4vw,34px) 60px; }
+    h1 { margin:0; font-size:26px; line-height:1.1; letter-spacing:-.03em; }
+    .subtitle { margin:4px 0 0; color:var(--muted); font-size:13px; }
+    button, select { font:inherit; cursor:pointer; }
+    .warning { margin:16px 0; padding:12px 14px; border:1px solid #d9a441; border-radius:12px; background:rgba(217,164,65,.12); font-size:13px; }
+    .toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:6px; }
+    #search { flex:1 1 260px; max-width:420px; height:38px; padding:0 14px; border:1px solid var(--stroke); border-radius:19px; color:var(--text); background:var(--surface); font:inherit; font-size:14px; outline:0; }
+    #search:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
+    .button { display:inline-flex; align-items:center; min-height:36px; padding:0 14px; border:1px solid var(--stroke); border-radius:18px; color:var(--text); background:var(--surface); font-weight:600; font-size:13px; }
+    .button:hover { background:var(--surface-strong); }
+    .button.primary { color:var(--on-action); border-color:var(--action); background:var(--action); }
+    .restart-note { display:none; margin:12px 0 0; padding:10px 14px; border-radius:12px; background:var(--surface-strong); font-size:13px; }
+    .restart-note.show { display:block; }
+    .error { display:none; margin:12px 0 0; color:#c42b1c; font-size:13px; }
+    .error.show { display:block; }
+    h2 { margin:26px 0 8px; color:var(--muted); font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
+    .card { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:14px; align-items:center; padding:14px 16px; margin-bottom:10px; border:1px solid var(--stroke); border-radius:14px; background:var(--surface); }
+    .card[hidden] { display:none; }
+    .card-title { font-size:15px; font-weight:650; }
+    .card-desc { margin-top:3px; color:var(--muted); font-size:13px; }
+    .badges { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+    .badge { padding:2px 9px; border-radius:10px; background:var(--surface-strong); color:var(--muted); font-size:12px; font-weight:600; }
+    .badge.ok { color:#0f7b3d; }
+    .badge.warn { color:#9a5b00; }
+    .switch { margin-top:6px; color:var(--muted); font-size:12px; }
+    .switch code { font-family:Consolas,monospace; }
+    .controls { display:flex; flex-direction:column; gap:6px; align-items:flex-end; }
+    select { height:34px; padding:0 10px; border:1px solid var(--stroke); border-radius:10px; color:var(--text); background:var(--surface); min-width:150px; }
+    .link { border:0; background:transparent; color:var(--accent); font-weight:600; font-size:12.5px; padding:2px 0; }
+    .empty { display:none; margin:30px 0; color:var(--muted); text-align:center; }
+    .empty.show { display:block; }
+    .footer { margin-top:24px; color:var(--muted); font-size:12.5px; }
+    @media(max-width:620px){ .card { grid-template-columns:1fr; } .controls { align-items:flex-start; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="title"></h1>
+    <p class="subtitle" id="subtitle"></p>
+    <div class="warning" id="warning" role="note"></div>
+
+    <div class="toolbar">
+      <input id="search" type="search" autocomplete="off">
+      <button class="button" id="reset-all" type="button"></button>
+      <button class="button primary" id="relaunch" type="button" hidden></button>
+    </div>
+    <div class="restart-note" id="restart-note" role="status"></div>
+    <div class="error" id="error" role="alert"></div>
+
+    <h2 id="cat-own"></h2>
+    <div id="list-own"></div>
+    <h2 id="cat-webview"></h2>
+    <div id="list-webview"></div>
+
+    <div class="empty" id="empty"></div>
+    <div class="footer" id="footer"></div>
+  </main>
+  <script>
+    const host = window.chrome?.webview, post = m => host?.postMessage(m);
+    const $ = id => document.getElementById(id);
+    let state = { flags: [], labels: {}, runtime: '' };
+    let labels = {};
+
+    function label(key) { return labels[key] || key; }
+
+    function makeBadge(text, cls) {
+      const badge = document.createElement('span');
+      badge.className = 'badge' + (cls ? ' ' + cls : '');
+      badge.textContent = text;
+      return badge;
+    }
+
+    function render() {
+      $('title').textContent = label('flags.title');
+      $('subtitle').textContent = label('flags.subtitle');
+      $('warning').textContent = label('flags.warning');
+      $('search').placeholder = label('flags.search');
+      $('reset-all').textContent = label('flags.resetAll');
+      $('relaunch').textContent = label('flags.relaunch');
+      $('restart-note').textContent = label('flags.restartNeeded');
+      $('cat-own').textContent = label('flags.catOwn');
+      $('cat-webview').textContent = label('flags.catWebView');
+      $('empty').textContent = label('flags.noResults');
+      $('footer').textContent = label('flags.runtime') + ': ' + (state.runtime || '—');
+
+      const own = $('list-own'), webview = $('list-webview');
+      own.replaceChildren();
+      webview.replaceChildren();
+      for (const flag of state.flags) {
+        (flag.category === 'own' ? own : webview).appendChild(makeCard(flag));
+      }
+      const needsRestart = state.flags.some(flag => flag.needsRestart);
+      $('restart-note').classList.toggle('show', needsRestart);
+      $('relaunch').hidden = !needsRestart;
+      applySearch();
+    }
+
+    function makeCard(flag) {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.dataset.search = (flag.id + ' ' + flag.title + ' ' + flag.description + ' ' + (flag.switchName || '')).toLowerCase();
+
+      const text = document.createElement('div');
+      const title = document.createElement('div');
+      title.className = 'card-title';
+      title.textContent = flag.title;
+      const desc = document.createElement('div');
+      desc.className = 'card-desc';
+      desc.textContent = flag.description;
+      const badges = document.createElement('div');
+      badges.className = 'badges';
+      badges.appendChild(makeBadge(label(flag.kind === 'live' ? 'flags.live' : 'flags.restart'), flag.kind === 'live' ? '' : 'warn'));
+      badges.appendChild(makeBadge(label(flag.active ? 'flags.active' : 'flags.inactive'), flag.active ? 'ok' : ''));
+      badges.appendChild(makeBadge(label(flag.defaultOn ? 'flags.defaultOn' : 'flags.defaultOff')));
+      text.append(title, desc, badges);
+      if (flag.switchName) {
+        const sw = document.createElement('div');
+        sw.className = 'switch';
+        const code = document.createElement('code');
+        code.textContent = flag.switchName;
+        sw.append(code);
+        text.appendChild(sw);
+      }
+
+      const controls = document.createElement('div');
+      controls.className = 'controls';
+      const select = document.createElement('select');
+      select.setAttribute('aria-label', flag.title);
+      for (const [value, key] of [['default', 'flags.option.default'], ['enabled', 'flags.option.enabled'], ['disabled', 'flags.option.disabled']]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label(key);
+        select.appendChild(option);
+      }
+      select.value = flag.option;
+      select.addEventListener('change', () => post({ type: 'set', id: flag.id, value: select.value }));
+      const reset = document.createElement('button');
+      reset.type = 'button';
+      reset.className = 'link';
+      reset.textContent = label('flags.reset');
+      reset.addEventListener('click', () => post({ type: 'reset', id: flag.id }));
+      controls.append(select, reset);
+
+      card.append(text, controls);
+      return card;
+    }
+
+    function applySearch() {
+      const query = $('search').value.trim().toLowerCase();
+      let visible = 0;
+      document.querySelectorAll('.card').forEach(card => {
+        const match = !query || card.dataset.search.includes(query);
+        card.hidden = !match;
+        if (match) visible++;
+      });
+      $('empty').classList.toggle('show', visible === 0);
+    }
+
+    $('search').addEventListener('input', applySearch);
+    $('reset-all').addEventListener('click', () => post({ type: 'resetAll' }));
+    $('relaunch').addEventListener('click', () => post({ type: 'relaunch' }));
+
+    host?.addEventListener('message', ({ data }) => {
+      if (data?.type === 'state') {
+        state = data;
+        labels = data.labels || {};
+        $('error').classList.remove('show');
+        render();
+      } else if (data?.type === 'error') {
+        const error = $('error');
+        error.textContent = label('flags.saveError') + (data.error ? ' (' + data.error + ')' : '');
+        error.classList.add('show');
+        // Ask for the state again so the page shows what is really saved.
+        post({ type: 'ready' });
+      }
+    });
+    post({ type: 'ready' });
+  </script>
+</body>
+</html>

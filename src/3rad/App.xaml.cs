@@ -36,7 +36,19 @@ public partial class App : System.Windows.Application
         VelopackApp.Build().Run();
 
         var url = LaunchArguments.FindUrl(args);
-        using var singleInstance = new Mutex(true, SingleInstance.MutexName, out var isFirstInstance);
+        // A relaunch (after a flag change) starts while the old window is still closing, so it waits for the lock.
+        var relaunching = args.Contains(SingleInstance.RelaunchArgument, StringComparer.Ordinal);
+        using var singleInstance = new Mutex(initiallyOwned: false, SingleInstance.MutexName);
+        bool isFirstInstance;
+        try
+        {
+            isFirstInstance = singleInstance.WaitOne(relaunching ? TimeSpan.FromSeconds(20) : TimeSpan.Zero);
+        }
+        catch (AbandonedMutexException)
+        {
+            // The previous owner exited without releasing the lock; this process owns it now.
+            isFirstInstance = true;
+        }
         if (!isFirstInstance)
         {
             // Another 3rad window is running: give it this link (or just ask it to come forward).

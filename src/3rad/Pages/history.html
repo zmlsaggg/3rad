@@ -34,6 +34,11 @@
     .modal { position:fixed; inset:0; display:grid; place-items:center; background:rgba(0,0,0,.45); z-index:10; }
     .modal-card { width:min(420px,92vw); padding:22px; border:1px solid var(--stroke); border-radius:18px; background:var(--surface); box-shadow:0 24px 60px -20px rgba(0,0,0,.5); }
     .modal p { margin:0 0 18px; font-size:14px; }
+    .clear-card { width:min(440px,92vw); }
+    .clear-card h3 { margin:0 0 12px; font-size:17px; }
+    .clear-card .hint { margin:14px 0 6px; color:var(--muted); font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; }
+    .clear-card label { display:flex; align-items:center; gap:9px; padding:5px 0; font-size:13.5px; cursor:pointer; }
+    .clear-card .warn { color:#9a5b00; }
     .modal-actions { display:flex; justify-content:flex-end; gap:8px; }
     .button.primary { color:var(--on-action); border-color:var(--action); background:var(--action); }
     [hidden] { display:none !important; }
@@ -46,7 +51,7 @@
       <div><h1>История</h1><p class="subtitle">Недавние страницы, включая импортированную историю из других браузеров.</p></div>
       <button class="button danger" id="clear" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
-        Очистить историю
+        Очистить данные…
       </button>
     </header>
     <input id="search" type="search" placeholder="Поиск по адресу или названию страницы" autocomplete="off">
@@ -141,8 +146,46 @@
 
     let timer;
     search.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => post({ type: 'search', query: search.value }), 120); });
+    // Choose a period and the kinds of data to remove. Nothing is removed until "Очистить" is pressed.
+    function openClearDialog() {
+      const overlay = document.createElement('div');
+      overlay.className = 'modal';
+      const card = document.createElement('div');
+      card.className = 'modal-card clear-card';
+      card.innerHTML = `
+        <h3>Очистить данные</h3>
+        <div class="hint">Период</div>
+        <label><input type="radio" name="range" value="day"> За день</label>
+        <label><input type="radio" name="range" value="week"> За неделю</label>
+        <label><input type="radio" name="range" value="month"> За месяц</label>
+        <label><input type="radio" name="range" value="year"> За год</label>
+        <label><input type="radio" name="range" value="all" checked> За всё время</label>
+        <div class="hint">Что удалить</div>
+        <label><input type="checkbox" name="what" value="history" checked> История просмотров</label>
+        <label><input type="checkbox" name="what" value="downloads" checked> История загрузок (только список, не файлы)</label>
+        <label><input type="checkbox" name="what" value="cache" checked> Кэш и изображения</label>
+        <label class="warn"><input type="checkbox" name="what" value="cookies"> Файлы cookie: выйти с сайтов, включая ИИ-сервисы</label>
+        <div class="modal-actions">
+          <button class="button" type="button" data-act="cancel">Отмена</button>
+          <button class="button danger" type="button" data-act="ok">Очистить</button>
+        </div>`;
+      overlay.appendChild(card);
+      document.body.appendChild(overlay);
+      const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+      const onKey = event => { if (event.key === 'Escape') close(); };
+      document.addEventListener('keydown', onKey);
+      overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+      card.querySelector('[data-act="cancel"]').addEventListener('click', close);
+      card.querySelector('[data-act="ok"]').addEventListener('click', () => {
+        const range = card.querySelector('input[name="range"]:checked')?.value;
+        const kinds = {};
+        card.querySelectorAll('input[name="what"]').forEach(box => { kinds[box.value] = box.checked; });
+        post({ type: 'clearData', range, ...kinds });
+        close();
+      });
+    }
     document.getElementById('clear').addEventListener('click', () => {
-      askConfirm('Удалить всю историю 3rad и импортированные записи?', 'Очистить', () => post({ type: 'clear' }));
+      openClearDialog();
     });
     host?.addEventListener('message', ({ data }) => { if (data?.type === 'state') { items = data.items || []; render(); } });
     post({ type: 'ready' });

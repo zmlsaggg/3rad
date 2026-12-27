@@ -1,4 +1,5 @@
 using ThreeRad.Security;
+using ThreeRad.Services;
 using ThreeRad.Themes;
 
 namespace ThreeRad;
@@ -37,6 +38,10 @@ internal sealed class BrowserSettings
     public Dictionary<string, TopSiteOverride> TopSiteOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Open the Windows touch keyboard when the start-page search field gets focus.</summary>
     public bool OnScreenKeyboardForSearch { get; set; }
+    /// <summary>Format version of <see cref="FlagValues"/>; see BrowserFlags.CurrentVersion.</summary>
+    public int FlagsVersion { get; set; }
+    /// <summary>Flag ID to "default", "enabled" or "disabled". Values equal to the default are not stored.</summary>
+    public Dictionary<string, string> FlagValues { get; set; } = new(StringComparer.Ordinal);
     public bool AskWhereToSaveDownloads { get; set; }
     public bool UseWindowsHelloForPasswords { get; set; }
     public string TorBridges { get; set; } = "";
@@ -64,6 +69,9 @@ internal sealed class BrowserSettings
         settings.TopSitesOrder ??= [];
         settings.HiddenTopSites ??= [];
         settings.TopSiteOverrides ??= new(StringComparer.OrdinalIgnoreCase);
+        settings.FlagValues ??= new(StringComparer.Ordinal);
+        if (settings.FlagsVersion < BrowserFlags.CurrentVersion)
+            BrowserFlags.Migrate(settings);
         return settings;
     }
 
