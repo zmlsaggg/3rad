@@ -84,11 +84,12 @@
                             Style="{StaticResource ToolbarButton}" />
                     <Button x:Name="SyncButton" Content="&#xE753;" ToolTip="Синхронизация устройств"
                             Style="{StaticResource ToolbarButton}" />
-                    <Button x:Name="MenuButton" Content="&#xE712;" ToolTip="Меню (магазин, расширения, настройки)"
-                            Style="{StaticResource ToolbarButton}" />
                     <Button x:Name="AiButton" Content="&#xE99A;" ToolTip="ИИ" Visibility="Collapsed"
                             Style="{StaticResource ToolbarButton}" Margin="8,0,0,0" />
                     <Button x:Name="ShieldButton" Content="&#xEA18;" ToolTip="Защита от отслеживания"
+                            Style="{StaticResource ToolbarButton}" />
+                    <!-- Last on the right: the menu is the full control panel, so it stays at the edge. -->
+                    <Button x:Name="MenuButton" Content="&#xE712;" ToolTip="Меню (магазин, расширения, настройки)"
                             Style="{StaticResource ToolbarButton}" />
                     <!-- Store moved into the menu (three dots) to keep the toolbar quiet. -->
                     <Button x:Name="StoreButton" Content="&#xE719;" Visibility="Collapsed"

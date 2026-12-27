@@ -34,6 +34,68 @@
         : 'https://duckduckgo.com/?q=%s&k7=f1f3f5&kj=f1f3f5'),
       url(query) { return this.template.replace('%s', () => encodeURIComponent(query)); }
     };
+    // Voice input through the browser's speech recognition. The button stays hidden where the API is missing.
+    function initVoiceSearch() {
+      const button = document.getElementById('voice-search');
+      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!button || !Recognition) return;
+      const form = document.getElementById('search-form');
+      const field = document.getElementById('search-input');
+      let recognizer = null;
+      let listening = false;
+
+      const setListening = (on) => {
+        listening = on;
+        button.classList.toggle('listening', on);
+        button.setAttribute('aria-pressed', String(on));
+        button.title = on ? 'Слушаю… нажмите, чтобы остановить' : 'Голосовой ввод';
+      };
+
+      button.hidden = false;
+      button.addEventListener('click', () => {
+        if (listening) {
+          recognizer?.stop();
+          return;
+        }
+        recognizer = new Recognition();
+        const lang = (navigator.language || 'ru-RU');
+        recognizer.lang = lang.startsWith('ru') ? 'ru-RU' : lang;
+        recognizer.interimResults = true;
+        recognizer.continuous = false;
+        let finalText = '';
+        recognizer.onstart = () => setListening(true);
+        recognizer.onresult = (event) => {
+          let interim = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const result = event.results[i];
+            if (result.isFinal) finalText += result[0].transcript;
+            else interim += result[0].transcript;
+          }
+          field.value = (finalText + interim).trim();
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        recognizer.onerror = (event) => {
+          const messages = {
+            'not-allowed': 'Нет доступа к микрофону. Разрешите его для сайта.',
+            'service-not-allowed': 'Нет доступа к микрофону. Разрешите его для сайта.',
+            'no-speech': 'Речь не распознана. Попробуйте ещё раз.',
+            'network': 'Нет связи с сервисом распознавания речи.'
+          };
+          button.title = messages[event.error] || 'Не удалось распознать речь.';
+        };
+        recognizer.onend = () => {
+          setListening(false);
+          // Speech that was recognized starts the search, the same as pressing Enter.
+          if (field.value.trim()) form.requestSubmit();
+        };
+        try {
+          recognizer.start();
+        } catch (e) {
+          setListening(false);
+        }
+      });
+    }
+
     function getSafeSearchDestination(query) {
       try {
         const url = new URL(window.search.url(query));
@@ -122,6 +184,13 @@
     #search-input::-webkit-search-cancel-button { display:none; }
     #search-form button,.primary-button { display:grid; place-items:center; flex:none; min-width:56px; height:56px; padding:0 22px; border:0; border-radius:28px; color:var(--on-action); background:var(--action); font-size:15px; font-weight:650; transition:background .15s ease,transform .15s ease,opacity .15s ease; }
     #search-form button { width:56px; padding:0; }
+    /* Voice input: a plain icon next to the field, shown only where speech recognition exists. */
+    #search-form .voice-button { width:46px; min-width:46px; height:46px; padding:0; color:var(--muted); background:transparent; }
+    #search-form .voice-button:hover { color:var(--text); background:var(--accent-soft); }
+    #search-form .voice-button[hidden] { display:none; }
+    #search-form .voice-button.listening { color:var(--on-action); background:var(--action); animation:voice-pulse 1.2s ease-in-out infinite; }
+    @keyframes voice-pulse { 0%,100% { box-shadow:0 0 0 0 var(--accent-soft); } 50% { box-shadow:0 0 0 7px transparent; } }
+    @media (prefers-reduced-motion:reduce) { #search-form .voice-button.listening { animation:none; } }
     #search-form button:hover,.primary-button:hover:enabled { background:color-mix(in srgb,var(--action) 84%,var(--on-action)); }
     #search-form button:active,.primary-button:active:enabled { transform:scale(.95); }
     .hint { margin:16px 0 0; color:var(--muted); font-size:13px; text-align:center; }
@@ -201,6 +270,9 @@
     <form class="matte" id="search-form" role="search">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
       <input id="search-input" name="q" type="search" aria-label="Поиск" placeholder="Поиск" autocomplete="off" autofocus required>
+      <button id="voice-search" class="voice-button" type="button" aria-label="Голосовой ввод" title="Голосовой ввод" aria-pressed="false" hidden>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
       <button type="submit" aria-label="Искать">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
       </button>
@@ -284,6 +356,7 @@
   </script>
   <script>
     const input = document.getElementById('search-input');
+    initVoiceSearch();
     const searchForm = document.getElementById('search-form');
     const imageForm = document.getElementById('image-form');
     const promptInput = document.getElementById('image-prompt');
