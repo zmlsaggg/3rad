@@ -35,6 +35,7 @@
     <Resource Include="Pages\store.html" />
     <Resource Include="Pages\bookmarks.html" />
     <Resource Include="Pages\controls.css" />
+    <EmbeddedResource Include="Localization\*.json" LogicalName="%(Filename)%(Extension)" />
     <Resource Include="..\..\web\index.html" Link="Pages\index.html" />
     <Resource Include="..\..\web\base.css" Link="Pages\base.css" />
     <Resource Include="..\..\web\noise.png" Link="Pages\noise.png" />

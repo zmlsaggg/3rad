@@ -41,8 +41,24 @@
       if (!button || !Recognition) return;
       const form = document.getElementById('search-form');
       const field = document.getElementById('search-input');
+      const languageSelect = document.getElementById('voice-language');
       let recognizer = null;
       let listening = false;
+
+      // Start from the system language; the user's own choice is remembered.
+      const LANGUAGE_KEY = 'voice-search-language';
+      const systemLanguage = (navigator.language || 'en-US').toLowerCase();
+      const options = [...languageSelect.options].map((option) => option.value);
+      const systemMatch = options.find((value) => value.toLowerCase() === systemLanguage)
+        || options.find((value) => value.toLowerCase().split('-')[0] === systemLanguage.split('-')[0])
+        || 'en-US';
+      let saved = null;
+      try { saved = localStorage.getItem(LANGUAGE_KEY); } catch (e) { /* storage may be blocked */ }
+      languageSelect.value = options.includes(saved) ? saved : systemMatch;
+      languageSelect.addEventListener('change', () => {
+        try { localStorage.setItem(LANGUAGE_KEY, languageSelect.value); } catch (e) { /* ignore */ }
+      });
+      languageSelect.hidden = false;
 
       const setListening = (on) => {
         listening = on;
@@ -58,8 +74,7 @@
           return;
         }
         recognizer = new Recognition();
-        const lang = (navigator.language || 'ru-RU');
-        recognizer.lang = lang.startsWith('ru') ? 'ru-RU' : lang;
+        recognizer.lang = languageSelect.value;
         recognizer.interimResults = true;
         recognizer.continuous = false;
         let finalText = '';
@@ -189,6 +204,9 @@
     #search-form .voice-button:hover { color:var(--text); background:var(--accent-soft); }
     #search-form .voice-button[hidden] { display:none; }
     #search-form .voice-button.listening { color:var(--on-action); background:var(--action); animation:voice-pulse 1.2s ease-in-out infinite; }
+    #search-form .voice-language { flex:none; max-width:112px; height:34px; padding:0 4px; border:0; border-radius:10px; color:var(--muted); background:transparent; font:inherit; font-size:13px; cursor:pointer; }
+    #search-form .voice-language:hover,#search-form .voice-language:focus-visible { color:var(--text); background:var(--accent-soft); outline:0; }
+    #search-form .voice-language[hidden] { display:none; }
     @keyframes voice-pulse { 0%,100% { box-shadow:0 0 0 0 var(--accent-soft); } 50% { box-shadow:0 0 0 7px transparent; } }
     @media (prefers-reduced-motion:reduce) { #search-form .voice-button.listening { animation:none; } }
     #search-form button:hover,.primary-button:hover:enabled { background:color-mix(in srgb,var(--action) 84%,var(--on-action)); }
@@ -273,6 +291,22 @@
       <button id="voice-search" class="voice-button" type="button" aria-label="Голосовой ввод" title="Голосовой ввод" aria-pressed="false" hidden>
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
       </button>
+      <select id="voice-language" class="voice-language" aria-label="Voice input language" title="Voice input language" hidden>
+        <option value="ru-RU">Русский</option>
+        <option value="en-US">English</option>
+        <option value="es-ES">Español</option>
+        <option value="zh-CN">中文</option>
+        <option value="de-DE">Deutsch</option>
+        <option value="fr-FR">Français</option>
+        <option value="pt-BR">Português</option>
+        <option value="it-IT">Italiano</option>
+        <option value="tr-TR">Türkçe</option>
+        <option value="uk-UA">Українська</option>
+        <option value="ja-JP">日本語</option>
+        <option value="ko-KR">한국어</option>
+        <option value="ar-SA">العربية</option>
+        <option value="hi-IN">हिन्दी</option>
+      </select>
       <button type="submit" aria-label="Искать">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
       </button>
