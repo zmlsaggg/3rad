@@ -845,6 +845,7 @@ public partial class MainWindow : Window
         core.Profile.DefaultDownloadFolderPath = DownloadsPath;
         core.Profile.PreferredTrackingPreventionLevel = TrackingLevel;
         core.Settings.IsStatusBarEnabled = false;
+        core.Settings.UserAgent = BrandUserAgent(core.Settings.UserAgent);
         core.PermissionRequested += (_, args) =>
         {
             // Keep Chromium's normal per-site permission prompt unless the user disabled it.
@@ -1887,6 +1888,19 @@ public partial class MainWindow : Window
         tab.HeaderText.Visibility = pinned ? Visibility.Collapsed : Visibility.Visible;
         if (tab.CloseButton is { } close)
             close.Visibility = pinned ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>
+    /// Keeps the standard Chrome-compatible user agent (so sites work) but names the browser 3rad
+    /// instead of Microsoft Edge.
+    /// </summary>
+    internal static string BrandUserAgent(string userAgent)
+    {
+        const string product = "3rad/1.0";
+        if (string.IsNullOrWhiteSpace(userAgent))
+            return product;
+        var branded = System.Text.RegularExpressions.Regex.Replace(userAgent, @"\sEdg(A|iOS)?/[\d.]+", " " + product);
+        return branded.Contains(product, StringComparison.Ordinal) ? branded : branded + " " + product;
     }
 
     private void SavePinnedTabs()
