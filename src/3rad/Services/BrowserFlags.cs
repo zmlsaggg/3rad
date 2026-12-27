@@ -39,10 +39,6 @@ internal static class BrowserFlags
         new("webview-disable-gpu", FlagCategory.WebView2, FlagKind.Restart, DefaultOn: false, WebViewArgument: "disable-gpu"),
         new("webview-enhanced-tracking", FlagCategory.WebView2, FlagKind.Restart, DefaultOn: false,
             WebViewArgument: "msEnhancedTrackingPreventionEnabled"),
-        new("webview-smartscreen", FlagCategory.WebView2, FlagKind.Restart, DefaultOn: false,
-            WebViewArgument: "msSmartScreenProtection"),
-        new("webview-code-cache", FlagCategory.WebView2, FlagKind.Restart, DefaultOn: false,
-            WebViewArgument: "msWebView2CodeCache"),
     ];
 
     public static FlagDefinition? Find(string? id) =>
