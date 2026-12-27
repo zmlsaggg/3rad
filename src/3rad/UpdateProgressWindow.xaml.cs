@@ -10,8 +10,9 @@ public partial class UpdateProgressWindow : Window
 {
     // The bar shows one overall 0-100% scale: the download fills the first part,
     // the install step fills the rest over an estimated time.
-    private const double DownloadShare = 85d;
-    private const double InstallSeconds = 12d;
+    // The download fills the whole bar, 0 to 100 %. Velopack applies the update after this process
+    // exits and reports no progress for that step, so the bar is not stretched to fake one.
+    private const double DownloadShare = 100d;
     private static readonly TimeSpan StallAfter = TimeSpan.FromSeconds(12);
 
     public event EventHandler? CancelRequested;
@@ -22,7 +23,6 @@ public partial class UpdateProgressWindow : Window
     private readonly DispatcherTimer _ticker = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private double _downloadPercent;
     private DateTime _lastReportUtc = DateTime.UtcNow;
-    private DateTime? _applyStartedUtc;
     private bool _applying;
 
     public UpdateProgressWindow(string version)
@@ -73,19 +73,11 @@ public partial class UpdateProgressWindow : Window
         if (_applying)
             return;
         _applying = true;
-        _applyStartedUtc = DateTime.UtcNow;
         var from = OverallPercent();
         ProgressFill.BeginAnimation(FrameworkElement.WidthProperty, null);
         ProgressFill.Width = Math.Max(0, ProgressTrack.ActualWidth * from / 100d);
-        ProgressFill.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation
-        {
-            From = ProgressFill.Width,
-            To = ProgressTrack.ActualWidth,
-            Duration = TimeSpan.FromSeconds(InstallSeconds),
-            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-        });
         TitleText.Text = $"Установка 3rad {_version}";
-        StatusText.Text = "Почти готово. 3rad перезапустится автоматически.";
+        StatusText.Text = "Загрузка завершена. Устанавливаем, 3rad перезапустится автоматически.";
         CancelButton.IsEnabled = false;
         CancelButton.Content = "Установка";
     }
@@ -104,12 +96,10 @@ public partial class UpdateProgressWindow : Window
 
     private void Tick()
     {
-        if (_applying && _applyStartedUtc is { } applyStart)
+        if (_applying)
         {
-            var elapsed = (DateTime.UtcNow - applyStart).TotalSeconds;
-            var fraction = Math.Clamp(elapsed / InstallSeconds, 0, 1);
-            PercentText.Text = Math.Round(DownloadShare + (100 - DownloadShare) * fraction).ToString("0") + "%";
-            EtaText.Text = fraction >= 1 ? "почти готово" : "осталось ~" + FormatSeconds(InstallSeconds * (1 - fraction));
+            PercentText.Text = "100%";
+            EtaText.Text = "устанавливаем…";
             return;
         }
 
@@ -123,7 +113,7 @@ public partial class UpdateProgressWindow : Window
             // Remaining download time from the average speed so far, plus the install step.
             var elapsed = (DateTime.UtcNow - _startedUtc).TotalSeconds;
             var downloadLeft = elapsed * (100 - _downloadPercent) / _downloadPercent;
-            EtaText.Text = "осталось ~" + FormatSeconds(downloadLeft + InstallSeconds);
+            EtaText.Text = "осталось ~" + FormatSeconds(downloadLeft);
         }
 
         if (_downloadPercent < 100 && DateTime.UtcNow - _lastReportUtc > StallAfter)

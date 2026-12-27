@@ -264,16 +264,13 @@ public partial class MainWindow : Window
     // After such a change, the visible view is re-attached and laid out again.
 
     private readonly DispatcherTimer _displayRecoveryTimer = new() { Interval = TimeSpan.FromMilliseconds(1200) };
-    private int _displayRecoveryPasses;
 
     private void InstallDisplayChangeHook()
     {
         _displayRecoveryTimer.Tick += (_, _) =>
         {
-            _displayRecoveryPasses--;
-            if (_displayRecoveryPasses <= 0)
-                _displayRecoveryTimer.Stop();
-            RecoverActiveBrowserView();
+            _displayRecoveryTimer.Stop();
+            _ = RecreateViewsAfterDisplayChangeAsync();
         };
         if (System.Windows.PresentationSource.FromVisual(this) is System.Windows.Interop.HwndSource source)
             source.AddHook(DisplayChangeHook);
@@ -285,31 +282,50 @@ public partial class MainWindow : Window
         const int WM_DPICHANGED = 0x02E0;
         if (msg == WM_DISPLAYCHANGE || msg == WM_DPICHANGED)
         {
-            // Two passes: the mode switch can still be settling after the first message.
-            _displayRecoveryPasses = 2;
+            // One pass after the mode switch settles. Re-running the same view does not help,
+            // so the views themselves are rebuilt (see RecreateViewsAfterDisplayChangeAsync).
             _displayRecoveryTimer.Stop();
             _displayRecoveryTimer.Start();
         }
         return IntPtr.Zero;
     }
 
-    private void RecoverActiveBrowserView()
+    /// <summary>
+    /// After a display mode change the WebView2 surface can stay blank even after F5, while the page
+    /// keeps running. Every tab's control is therefore rebuilt at its current address. The active tab
+    /// reloads at once; the others reload when they are next shown. Form input on pages is not kept.
+    /// </summary>
+    private async Task RecreateViewsAfterDisplayChangeAsync()
     {
         try
         {
-            if (_activeTab?.View is not { } view || view.CoreWebView2 is null)
-                return;
-            view.Visibility = Visibility.Collapsed;
-            BrowserHost.UpdateLayout();
-            view.Visibility = Visibility.Visible;
-            view.InvalidateMeasure();
-            view.InvalidateArrange();
-            view.UpdateLayout();
+            var active = _activeTab;
+            foreach (var tab in _tabs.ToArray())
+            {
+                if (tab.View is not { } view)
+                    continue;
+                tab.View = null;
+                tab.HasCompletedFirstNavigation = false;
+                tab.PendingNavigation = tab.Url;
+                BrowserHost.Children.Remove(view);
+                try
+                {
+                    view.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    CrashLog.Write("display recovery: dispose view", ex);
+                }
+            }
+
+            if (active is not null && _tabs.Contains(active))
+                await ActivateTabAsync(active);
         }
         catch (Exception ex)
         {
             CrashLog.Write("display recovery", ex);
         }
+    }
     }
 
     private Task<CoreWebView2Environment> StartBrowserEnvironmentAsync()
