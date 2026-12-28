@@ -15,7 +15,7 @@ public partial class MainWindow
     /// Replaces a failed page with 3rad's error page. Certificate problems keep WebView2's own warning,
     /// because it is a security decision and must not be softened.
     /// </summary>
-    private bool ShowOwnErrorPage(CoreWebView2 core, CoreWebErrorStatus status)
+    private bool ShowOwnErrorPage(CoreWebView2 core, CoreWebView2WebErrorStatus status)
     {
         var name = status.ToString();
         if (name.StartsWith("Certificate", StringComparison.Ordinal) ||
