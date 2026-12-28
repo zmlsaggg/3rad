@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Windows.Threading;
 
 namespace ThreeRad.Services;
 
@@ -36,4 +37,50 @@ internal static class DiagLog
 
     /// <summary>A single timestamped event with no sequence (focus changes, drag start and end).</summary>
     public static void Event(string message) => CrashLog.Info("DIAG " + message);
+
+    private static bool _healthStarted;
+    private static DateTime _lastBeat;
+    private static DateTime _lastSnapshot;
+    private static DispatcherTimer? _heartbeat;
+    private static Func<string> _context = () => string.Empty;
+
+    /// <summary>
+    /// Starts a heartbeat on the UI thread. A late tick means the UI was blocked; it is logged with the
+    /// process memory and window counts, so a slowdown that appears after hours can be matched to its time.
+    /// Once every five minutes a health line is written as well.
+    /// </summary>
+    public static void StartHealthMonitor(Func<string> context)
+    {
+        if (_healthStarted)
+            return;
+        _healthStarted = true;
+        _context = context;
+        _lastBeat = DateTime.UtcNow;
+        _lastSnapshot = DateTime.UtcNow;
+        _heartbeat = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _heartbeat.Tick += (_, _) => Beat();
+        _heartbeat.Start();
+    }
+
+    private static void Beat()
+    {
+        var now = DateTime.UtcNow;
+        var late = (now - _lastBeat).TotalMilliseconds - 500;
+        _lastBeat = now;
+        if (late > 250)
+            Event($"UI stall {late:0} ms; {Snapshot()}");
+        if ((now - _lastSnapshot).TotalMinutes >= 5)
+        {
+            _lastSnapshot = now;
+            Event("health: " + Snapshot());
+        }
+    }
+
+    private static string Snapshot()
+    {
+        using var process = Process.GetCurrentProcess();
+        var windows = System.Windows.Application.Current?.Windows.Count ?? 0;
+        return $"workingSet={process.WorkingSet64 / 1048576} MB, threads={process.Threads.Count}, " +
+               $"handles={process.HandleCount}, windows={windows}, {_context()}";
+    }
 }
