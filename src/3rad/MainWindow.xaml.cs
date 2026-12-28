@@ -2199,131 +2199,18 @@ public partial class MainWindow : Window
         return true;
     }
 
-    // ---- Tabs moved between windows and out to other programs ----
-    // A tab that leaves its window is handed to the system drag. Its URL goes as text (any browser or app can
-    // read it); a private token lets another 3rad window recognise the tab and open it. Auth, cookies and the page
-    // state are not transferred: the receiving window loads the URL in the same profile.
-
-    private const string TabTransferFormat = "3rad.TabTransfer.v1";
-
-    private sealed class TabTransfer
-    {
-        public required MainWindow Owner { get; init; }
-        public required BrowserTab Tab { get; init; }
-        public bool Accepted { get; set; }
-    }
-
-    private static readonly Dictionary<string, TabTransfer> TabTransfers = new(StringComparer.Ordinal);
-
-    /// <summary>True when the drag carries a tab of 3rad. The transfer may belong to this window.</summary>
-    private static bool TryGetTabTransfer(IDataObject data, out TabTransfer transfer)
-    {
-        transfer = null!;
-        if (!data.GetDataPresent(TabTransferFormat) || data.GetData(TabTransferFormat) is not string token)
-            return false;
-        if (!TabTransfers.TryGetValue(token, out var found))
-            return false;
-        transfer = found;
-        return true;
-    }
-
-    // Only another window of the same kind (normal or private) takes a tab; a private tab never lands in a normal window.
-    private bool CanReceiveTab(TabTransfer transfer) =>
-        !ReferenceEquals(transfer.Owner, this) && transfer.Owner._isPrivateBrowsing == _isPrivateBrowsing;
-
-    private void StartExternalTabDrag(TabDrag drag)
-    {
-        EndTabDrag(commit: false);
-        var tab = drag.Tab;
-        var source = tab.View?.CoreWebView2?.Source;
-        var url = string.IsNullOrEmpty(source) ? tab.Url : source;
-        if (!_tabs.Contains(tab) || !BrowserHistoryStore.IsWebUrl(url))
-            return;
-
-        var token = Guid.NewGuid().ToString("N");
-        var transfer = new TabTransfer { Owner = this, Tab = tab };
-        TabTransfers[token] = transfer;
-        var data = new DataObject();
-        data.SetData(DataFormats.UnicodeText, url);
-        data.SetData(TabTransferFormat, token);
-
-        var cancelled = false;
-        QueryContinueDragEventHandler onQuery = (_, args) =>
-        {
-            if (args.EscapePressed)
-                cancelled = true;
-        };
-        DragDropEffects effect;
-        DragDrop.AddQueryContinueDragHandler(drag.Header, onQuery);
-        try
-        {
-            Mouse.Capture(null);
-            effect = DragDrop.DoDragDrop(drag.Header, data, DragDropEffects.Move | DragDropEffects.Copy);
-        }
-        finally
-        {
-            DragDrop.RemoveQueryContinueDragHandler(drag.Header, onQuery);
-            TabTransfers.Remove(token);
-        }
-
-        // Another 3rad window took the tab: this copy goes away.
-        if (transfer.Accepted)
-        {
-            if (_tabs.Contains(tab))
-                _ = CloseTabAsync(tab);
-            return;
-        }
-        // Released over the desktop or a window that takes no links: the tab opens in a window of its own.
-        if (effect == DragDropEffects.None && !cancelled)
-        {
-            new MainWindow(privateBrowsing: _isPrivateBrowsing, privateStartUrl: url).Show();
-            if (_tabs.Contains(tab))
-                _ = CloseTabAsync(tab);
-        }
-    }
-
-    /// <summary>Opens a tab from another window at the place where it was dropped on the tab bar.</summary>
-    private async Task ReceiveTabAsync(string url, Point pointerBar)
-    {
-        var before = _tabs.Count;
-        await CreateTabAsync(url);
-        if (_tabs.Count != before + 1)
-            return;
-        var created = _tabs[^1];
-
-        var target = 0;
-        foreach (var child in TabBar.Children.OfType<FrameworkElement>().Where(child => child != created.Header))
-        {
-            var left = child.TransformToAncestor(TabBar).Transform(new Point(0, 0)).X;
-            if (pointerBar.X > left + child.ActualWidth / 2)
-                target++;
-        }
-        MoveTab(created, target);
-    }
-
-    /// <summary>Dropping a link on the tab bar opens it in a new tab; a tab from another window is moved here.</summary>
+    /// <summary>Dropping a link on the tab bar opens it in a new tab.</summary>
     private void TabBar_DragOver(object sender, DragEventArgs e)
     {
-        if (TryGetTabTransfer(e.Data, out var transfer))
-            e.Effects = CanReceiveTab(transfer) ? DragDropEffects.Move : DragDropEffects.None;
-        else
-            e.Effects = TryGetDroppedUrl(e.Data, out _) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = TryGetDroppedUrl(e.Data, out _) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void TabBar_Drop(object sender, DragEventArgs e)
     {
-        if (TryGetTabTransfer(e.Data, out var transfer))
-        {
-            if (CanReceiveTab(transfer) && BrowserHistoryStore.IsWebUrl(transfer.Tab.View?.CoreWebView2?.Source ?? transfer.Tab.Url))
-            {
-                transfer.Accepted = true;
-                e.Effects = DragDropEffects.Move;
-                var address = transfer.Tab.View?.CoreWebView2?.Source;
-                _ = ReceiveTabAsync(string.IsNullOrEmpty(address) ? transfer.Tab.Url : address, e.GetPosition(TabBar));
-            }
-        }
-        else if (TryGetDroppedUrl(e.Data, out var url))
+        // Formats of the dropped data, so a dragged browser tab can be told apart from a plain link.
+        CrashLog.Info("tab bar drop formats: " + string.Join(", ", e.Data.GetFormats()));
+        if (TryGetDroppedUrl(e.Data, out var url))
             _ = CreateTabAsync(url);
         e.Handled = true;
     }
@@ -2331,35 +2218,13 @@ public partial class MainWindow : Window
     /// <summary>Dropping a link on the page area replaces the address of the current tab.</summary>
     private void BrowserHost_DragOver(object sender, DragEventArgs e)
     {
-        if (TryGetTabTransfer(e.Data, out var transfer))
-            e.Effects = CanReceiveTab(transfer) ? DragDropEffects.Move : DragDropEffects.None;
-        else
-            e.Effects = TryGetDroppedUrl(e.Data, out _) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = TryGetDroppedUrl(e.Data, out _) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void BrowserHost_Drop(object sender, DragEventArgs e)
     {
-        string url;
-        if (TryGetTabTransfer(e.Data, out var transfer))
-        {
-            // A tab from another window replaces the current page, like a link dropped here.
-            if (!CanReceiveTab(transfer))
-            {
-                e.Handled = true;
-                return;
-            }
-            var address = transfer.Tab.View?.CoreWebView2?.Source;
-            url = string.IsNullOrEmpty(address) ? transfer.Tab.Url : address;
-            if (!BrowserHistoryStore.IsWebUrl(url))
-            {
-                e.Handled = true;
-                return;
-            }
-            transfer.Accepted = true;
-            e.Effects = DragDropEffects.Move;
-        }
-        else if (!TryGetDroppedUrl(e.Data, out url))
+        if (!TryGetDroppedUrl(e.Data, out var url))
             return;
         if (_activeTab?.View?.CoreWebView2 is { } core)
             core.Navigate(url);
@@ -2380,6 +2245,9 @@ public partial class MainWindow : Window
         public required MouseEventHandler Move { get; init; }
         public required MouseButtonEventHandler Up { get; init; }
         public int Target { get; set; }
+        public bool Detached { get; set; }
+        public Point LastScreen { get; set; }
+        public Popup? Preview { get; set; }
     }
 
     private TabDrag? _tabDrag;
@@ -2441,12 +2309,18 @@ public partial class MainWindow : Window
         var drag = _tabDrag;
         if (drag is null)
             return;
-        // The pointer left the window: the tab is handed to the system drag (other 3rad windows, other programs, desktop).
-        if (pointerRoot.X < 0 || pointerRoot.Y < 0 || pointerRoot.X > RootLayout.ActualWidth || pointerRoot.Y > RootLayout.ActualHeight)
+        drag.LastScreen = RootLayout.PointToScreen(pointerRoot);
+        var outside = pointerRoot.X < 0 || pointerRoot.Y < 0 ||
+                      pointerRoot.X > RootLayout.ActualWidth || pointerRoot.Y > RootLayout.ActualHeight;
+        if (outside)
         {
-            StartExternalTabDrag(drag);
+            if (!drag.Detached)
+                BeginDetachedTabDrag(drag);
+            UpdateDetachedTabDrag(drag, pointerRoot);
             return;
         }
+        if (drag.Detached)
+            ReattachTabDrag(drag);
         drag.Ghost.Margin = new Thickness(pointerRoot.X - drag.GrabOffset.X, pointerRoot.Y - drag.GrabOffset.Y, 0, 0);
 
         var others = TabBar.Children.OfType<FrameworkElement>()
@@ -2482,9 +2356,132 @@ public partial class MainWindow : Window
         RootLayout.Children.Remove(drag.Ghost);
         TabBar.Children.Remove(drag.Gap);
         drag.Header.Visibility = Visibility.Visible;
+        if (drag.Preview is not null)
+            drag.Preview.IsOpen = false;
+        if (drag.Detached)
+        {
+            if (commit)
+                DropDetachedTab(drag);
+            return;
+        }
         if (commit && _tabs.Contains(drag.Tab))
             MoveTab(drag.Tab, drag.Target);
     }
+
+    // ---- Tabs moved between windows: while the pointer is outside this window the tab follows as a label. ----
+    // Releasing it over another 3rad window moves it there; releasing over the desktop opens it in a new window.
+    // No OLE drag loop is used: that loop froze the window chrome.
+
+    private void BeginDetachedTabDrag(TabDrag drag)
+    {
+        drag.Detached = true;
+        drag.Ghost.Visibility = Visibility.Collapsed;
+        TabBar.Children.Remove(drag.Gap);
+        drag.Preview = new Popup
+        {
+            AllowsTransparency = true,
+            Placement = PlacementMode.Relative,
+            PlacementTarget = RootLayout,
+            IsHitTestVisible = false,
+            StaysOpen = true,
+            Child = new Border
+            {
+                Background = (Brush)FindResource("ToolbarBackground"),
+                BorderBrush = (Brush)FindResource("ActionBrush"),
+                BorderThickness = new Thickness(1.5),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12, 7, 12, 7),
+                Opacity = 0.85,
+                Child = new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(drag.Tab.Title) ? drag.Tab.Url : drag.Tab.Title,
+                    MaxWidth = 240,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Foreground = (Brush)FindResource("AppForeground"),
+                },
+            },
+        };
+        drag.Preview.IsOpen = true;
+    }
+
+    private void UpdateDetachedTabDrag(TabDrag drag, Point pointerRoot)
+    {
+        if (drag.Preview is null)
+            return;
+        drag.Preview.HorizontalOffset = pointerRoot.X + 14;
+        drag.Preview.VerticalOffset = pointerRoot.Y + 10;
+    }
+
+    private void ReattachTabDrag(TabDrag drag)
+    {
+        drag.Detached = false;
+        drag.Ghost.Visibility = Visibility.Visible;
+        if (drag.Preview is not null)
+            drag.Preview.IsOpen = false;
+        drag.Preview = null;
+    }
+
+    private bool ContainsScreenPoint(Point screen)
+    {
+        var origin = RootLayout.PointToScreen(new Point(0, 0));
+        var end = RootLayout.PointToScreen(new Point(RootLayout.ActualWidth, RootLayout.ActualHeight));
+        return screen.X >= origin.X && screen.X <= end.X && screen.Y >= origin.Y && screen.Y <= end.Y;
+    }
+
+    private void DropDetachedTab(TabDrag drag)
+    {
+        var tab = drag.Tab;
+        if (!_tabs.Contains(tab))
+            return;
+        var source = tab.View?.CoreWebView2?.Source;
+        var url = string.IsNullOrEmpty(source) ? tab.Url : source;
+        if (!BrowserHistoryStore.IsWebUrl(url))
+            return;
+
+        var screen = drag.LastScreen;
+        // Other 3rad windows of the same kind (normal or private); a private tab never lands in a normal window.
+        var target = Application.Current.Windows.OfType<MainWindow>()
+            .FirstOrDefault(window => !ReferenceEquals(window, this) && window.IsVisible &&
+                                      window._isPrivateBrowsing == _isPrivateBrowsing &&
+                                      window.ContainsScreenPoint(screen));
+        if (target is not null)
+        {
+            target.Activate();
+            var toolbarTop = target.ToolbarBorder.PointToScreen(new Point(0, 0)).Y;
+            if (screen.Y < toolbarTop)
+                _ = target.ReceiveTabAsync(url, target.TabBar.PointFromScreen(screen));
+            else if (target._activeTab?.View?.CoreWebView2 is { } core)
+                core.Navigate(url);
+            else
+                _ = target.CreateTabAsync(url);
+        }
+        else
+        {
+            // Released over the desktop or another program: the tab opens in a window of its own.
+            new MainWindow(privateBrowsing: _isPrivateBrowsing, privateStartUrl: url).Show();
+        }
+        _ = CloseTabAsync(tab);
+    }
+
+    /// <summary>Opens a tab moved from another window at the place where it was dropped on the tab bar.</summary>
+    private async Task ReceiveTabAsync(string url, Point pointerBar)
+    {
+        var before = _tabs.Count;
+        await CreateTabAsync(url);
+        if (_tabs.Count != before + 1)
+            return;
+        var created = _tabs[^1];
+
+        var target = 0;
+        foreach (var child in TabBar.Children.OfType<FrameworkElement>().Where(child => child != created.Header))
+        {
+            var left = child.TransformToAncestor(TabBar).Transform(new Point(0, 0)).X;
+            if (pointerBar.X > left + child.ActualWidth / 2)
+                target++;
+        }
+        MoveTab(created, target);
+    }
+
 
     /// <summary>Moves a tab to a position in the list (after the tab is removed from its old place).
     /// Pinned tabs stay in the pinned block at the start; the others stay after it.</summary>
