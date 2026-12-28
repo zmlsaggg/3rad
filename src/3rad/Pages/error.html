@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Не удалось открыть страницу · 3rad</title>
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="stylesheet" href="base.css">
+  <!--3rad:host-->
+  <style>
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; color:var(--text); background:var(--page); font:14px/1.5 "Segoe UI",system-ui,sans-serif; }
+    main { width:min(520px,92vw); padding:34px 32px; border:1px solid var(--stroke); border-radius:22px; background:var(--surface); text-align:left; }
+    .mark { width:46px; height:46px; display:grid; place-items:center; border-radius:16px; color:var(--accent); background:var(--surface-strong); font-size:24px; font-weight:800; }
+    h1 { margin:18px 0 6px; font-size:22px; letter-spacing:-.02em; }
+    .reason { margin:0; font-size:15px; font-weight:600; }
+    .url { margin:12px 0 0; padding:10px 12px; border-radius:12px; color:var(--muted); background:var(--surface-strong); font-size:12.5px; overflow-wrap:anywhere; }
+    .hint { margin:14px 0 0; color:var(--muted); font-size:13px; }
+    .actions { display:flex; gap:10px; margin-top:22px; }
+    button { font:inherit; cursor:pointer; min-height:40px; padding:0 18px; border:1px solid var(--stroke); border-radius:20px; color:var(--text); background:var(--surface); font-weight:600; }
+    button:hover { background:var(--surface-strong); }
+    button.primary { color:var(--on-action); border-color:var(--action); background:var(--action); }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="mark" aria-hidden="true">!</div>
+    <h1>Не удалось открыть страницу</h1>
+    <p class="reason" id="reason">Проверка соединения…</p>
+    <p class="url" id="url"></p>
+    <p class="hint">Проверьте подключение к интернету и адрес. Если используется VPN или прокси, попробуйте отключить его и повторить.</p>
+    <div class="actions">
+      <button class="primary" id="retry" type="button">Повторить</button>
+      <button id="back" type="button">Назад</button>
+    </div>
+  </main>
+  <script>
+    const host = window.chrome?.webview, post = m => host?.postMessage(m);
+    host?.addEventListener('message', ({ data }) => {
+      if (data?.type !== 'state') return;
+      document.getElementById('reason').textContent = data.reason || 'Не удалось открыть страницу';
+      document.getElementById('url').textContent = data.url || '';
+      document.getElementById('retry').disabled = !data.url;
+    });
+    document.getElementById('retry').addEventListener('click', () => post({ type: 'retry' }));
+    document.getElementById('back').addEventListener('click', () => post({ type: 'back' }));
+    post({ type: 'ready' });
+  </script>
+</body>
+</html>

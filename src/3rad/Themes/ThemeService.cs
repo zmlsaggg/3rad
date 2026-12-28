@@ -21,6 +21,8 @@ internal static class ThemeService
         resources["AddressBackground"] = Matte(theme.Address);
         resources["PopupBackground"] = Matte(palette.Surface);
 
+        // Cards in popups and lists (suggestions, password entries): a surface one step above the popup.
+        resources["ItemBackground"] = Matte(palette.SurfaceStrong);
         resources["AppForeground"] = Solid(palette.Text);
         resources["MutedForeground"] = Solid(palette.Muted);
         resources["AccentBrush"] = Solid(palette.Accent);

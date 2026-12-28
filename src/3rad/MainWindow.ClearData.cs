@@ -31,6 +31,9 @@ public partial class MainWindow
         var clearDownloads = ReadFlag(root, "downloads");
         var clearCache = ReadFlag(root, "cache");
         var clearCookies = ReadFlag(root, "cookies");
+        // The saved session cookies go too, or they would come back at the next start.
+        if (clearCookies)
+            SessionCookieStore.Delete(_dataRoot);
 
         if (clearHistory)
         {

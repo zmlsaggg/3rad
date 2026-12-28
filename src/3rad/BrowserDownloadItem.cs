@@ -11,7 +11,8 @@ internal sealed record DownloadHistoryEntry(
     string State,
     long BytesReceived,
     ulong? TotalBytesToReceive,
-    string? InterruptReason);
+    string? InterruptReason,
+    bool FileDeleted = false);
 
 internal sealed class BrowserDownloadItem : INotifyPropertyChanged
 {
@@ -21,6 +22,7 @@ internal sealed class BrowserDownloadItem : INotifyPropertyChanged
     private ulong? _totalBytesToReceive;
     private string? _interruptReason;
     private bool _canResume;
+    private bool _fileDeleted;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -31,10 +33,13 @@ internal sealed class BrowserDownloadItem : INotifyPropertyChanged
     public DateTime StartedAt { get; }
     public string TypeLabel { get; }
     public string StatusText { get; private set; } = "Подготовка…";
+    public DateTime StartedUtc => StartedAt.ToUniversalTime();
+    public bool FileDeleted => _fileDeleted;
+    public bool CanDeleteFile => !_fileDeleted && File.Exists(FilePath);
     public string DetailText { get; private set; } = "";
     public double Progress { get; private set; }
     public bool IsIndeterminate { get; private set; }
-    public bool CanOpen => _state == nameof(CoreWebView2DownloadState.Completed) && File.Exists(FilePath);
+    public bool CanOpen => !_fileDeleted && _state == nameof(CoreWebView2DownloadState.Completed) && File.Exists(FilePath);
     public bool CanReveal => Directory.Exists(Path.GetDirectoryName(FilePath));
     public bool CanCancel => _operation is not null && _state == nameof(CoreWebView2DownloadState.InProgress);
     public bool CanResume => _operation is not null && _canResume && _state == nameof(CoreWebView2DownloadState.Interrupted);
@@ -62,6 +67,7 @@ internal sealed class BrowserDownloadItem : INotifyPropertyChanged
         _bytesReceived = entry.BytesReceived;
         _totalBytesToReceive = entry.TotalBytesToReceive;
         _interruptReason = entry.InterruptReason;
+        _fileDeleted = entry.FileDeleted;
         Refresh();
     }
 
@@ -76,7 +82,28 @@ internal sealed class BrowserDownloadItem : INotifyPropertyChanged
             _canResume = _operation.CanResume;
         }
 
-        StatusText = _state switch
+        // WebView2 reports "None" when there is no reason; that is not a reason to show.
+        if (string.IsNullOrWhiteSpace(_interruptReason) || _interruptReason == "None")
+            _interruptReason = null;
+        // A file that has every byte but was reported as interrupted (no reason) is complete.
+        if (_state == nameof(CoreWebView2DownloadState.Interrupted) && _interruptReason is null &&
+            _totalBytesToReceive is > 0 && File.Exists(FilePath))
+        {
+            try
+            {
+                if ((ulong)new FileInfo(FilePath).Length == _totalBytesToReceive.Value)
+                {
+                    _state = nameof(CoreWebView2DownloadState.Completed);
+                    _bytesReceived = (long)_totalBytesToReceive.Value;
+                }
+            }
+            catch (IOException)
+            {
+                // The file is locked or moved; keep the reported state.
+            }
+        }
+
+        StatusText = _fileDeleted ? "Файл удалён" : _state switch
         {
             nameof(CoreWebView2DownloadState.Completed) => "Завершено",
             nameof(CoreWebView2DownloadState.InProgress) => "Загрузка",
@@ -122,14 +149,23 @@ internal sealed class BrowserDownloadItem : INotifyPropertyChanged
         _state,
         _bytesReceived,
         _totalBytesToReceive,
-        _interruptReason);
+        _interruptReason,
+        _fileDeleted);
+
+    /// <summary>The file was deleted from disk; the list entry stays with a "Файл удалён" status.</summary>
+    public void MarkFileDeleted()
+    {
+        _fileDeleted = true;
+        Refresh();
+    }
 
     private void RaiseAllChanged()
     {
         foreach (var name in new[]
         {
             nameof(FileName), nameof(State), nameof(StatusText), nameof(DetailText), nameof(Progress),
-            nameof(IsIndeterminate), nameof(CanOpen), nameof(CanReveal), nameof(CanCancel), nameof(CanResume)
+            nameof(IsIndeterminate), nameof(CanOpen), nameof(CanReveal), nameof(CanCancel), nameof(CanResume),
+            nameof(CanDeleteFile), nameof(FileDeleted)
         })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }

@@ -42,6 +42,18 @@ public partial class PasswordManagerWindow : Window
             item.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
     }
 
+    /// <summary>Set by the main window: receives the host of a clicked site link.</summary>
+    internal Action<string>? OpenSite { get; set; }
+
+    private void SiteLink_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string host } || string.IsNullOrWhiteSpace(host) || OpenSite is null)
+            return;
+        e.Handled = true;
+        OpenSite(host);
+        Close();
+    }
+
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
 
     private void CredentialsList_SelectionChanged(object sender, SelectionChangedEventArgs e)

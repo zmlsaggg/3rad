@@ -9,6 +9,9 @@
         WindowStartupLocation="CenterScreen" Background="{DynamicResource PageBackground}"
         FontFamily="Segoe UI" Foreground="{DynamicResource AppForeground}"
         UseLayoutRounding="True">
+    <Window.Resources>
+        <DropShadowEffect x:Key="TextHalo" BlurRadius="3" ShadowDepth="0" Color="#000000" Opacity="0.95"/>
+    </Window.Resources>
     <shell:WindowChrome.WindowChrome>
         <!-- The caption area starts below the resize border: 6 + 38 = height of the tab row. -->
         <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="6"
@@ -181,7 +184,7 @@
             <!-- Right and bottom inset equals ResizeBorderThickness: page scrollbars sit at these edges and
                  would otherwise be covered by the window resize hit zone. -->
             <Grid x:Name="BrowserHost" Margin="0,0,6,6" Background="{DynamicResource PageBackground}">
-                <TextBlock x:Name="StartupMessage" Text="{local:T ui.starting}" TextWrapping="Wrap" MaxWidth="640"
+                <TextBlock x:Name="StartupMessage" Text="{local:T ui.starting}" TextWrapping="Wrap" MaxWidth="640" Visibility="Collapsed"
                            TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
                            Foreground="{DynamicResource MutedForeground}" FontSize="14" />
             </Grid>
@@ -252,12 +255,14 @@
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
                             <Setter Property="Padding" Value="10,8"/>
-                            <Setter Property="Margin" Value="0,1"/>
+                            <Setter Property="Margin" Value="0,3"/>
+                            <Setter Property="Foreground" Value="#FFFFFF"/>
                             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="Plate" Background="Transparent" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                                        <Border x:Name="Plate" Background="#E61C2028" CornerRadius="10"
+                                                BorderBrush="#33FFFFFF" BorderThickness="1" Padding="{TemplateBinding Padding}">
                                             <ContentPresenter/>
                                         </Border>
                                         <ControlTemplate.Triggers>
@@ -284,9 +289,10 @@
                                            FontFamily="{StaticResource IconFont}" FontSize="15"
                                            Foreground="{DynamicResource MutedForeground}" VerticalAlignment="Center"/>
                                 <StackPanel Grid.Column="1">
-                                    <TextBlock Text="{Binding Text}" FontSize="13.5" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding Detail}" FontSize="11"
-                                               Foreground="{DynamicResource MutedForeground}" Margin="0,2,0,0"/>
+                                    <TextBlock Text="{Binding Text}" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               Foreground="#FFFFFF" Effect="{StaticResource TextHalo}"/>
+                                    <TextBlock Text="{Binding Detail}" FontSize="14"
+                                               Foreground="#FFFFFF" Effect="{StaticResource TextHalo}" Margin="0,3,0,0"/>
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>

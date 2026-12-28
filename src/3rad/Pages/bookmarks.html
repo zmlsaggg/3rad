@@ -45,6 +45,8 @@
     <header>
       <div class="title-row"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg></span><div><h1>Закладки</h1><p class="subtitle">Сохранённые страницы и быстрый доступ из панели браузера.</p></div></div>
       <button class="button" id="add-current" type="button">＋ Текущая страница</button>
+      <button class="button" id="import" type="button">Импорт…</button>
+      <button class="button" id="export" type="button">Экспорт…</button>
     </header>
     <div class="tools"><input id="search" type="search" placeholder="Поиск по названию или адресу" autocomplete="off"><span id="count"></span></div>
     <section id="list" aria-live="polite"></section>
@@ -90,6 +92,8 @@
     }
     $('search').addEventListener('input',render);
     $('add-current').addEventListener('click',()=>post({type:'addCurrent'}));
+    $('import').addEventListener('click',()=>post({type:'import'}));
+    $('export').addEventListener('click',()=>post({type:'export'}));
     host?.addEventListener('message',({data})=>{ if(data?.type==='state'){ items=data.items||[]; render(); } });
     post({type:'ready'});
   </script>

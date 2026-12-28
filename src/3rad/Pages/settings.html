@@ -283,6 +283,7 @@
         <h2>ИИ (искусственный интеллект)</h2>
         <div class="card matte">
           <label class="row"><div><b>ИИ в боковой панели</b><span>Вход в свои аккаунты, без API-ключей. Закрытая панель выгружается из памяти</span></div><div class="switch"><input type="checkbox" role="switch" data-key="aiEnabled"><i></i></div></label>
+          <label class="row"><div><b>Кнопка ИИ на панели инструментов</b><span>Выключено по умолчанию: кнопка занимает место. Панель ИИ открывается из меню в любой момент.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="aiPinned"><i></i></div></label>
           <div id="ai-services"></div>
         </div>
       </section>
@@ -305,6 +306,7 @@
             <button class="button" id="open-password-manager" type="button">Открыть</button>
           </div>
           <label class="row"><div><b>Запрашивать Windows Hello</b><span>Подтверждать доступ к менеджеру и автозаполнению через PIN, отпечаток или лицо. При отключении остаётся защита DPAPI.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="useWindowsHelloForPasswords"><i></i></div></label>
+          <label class="row"><div><b>Убирать метки отслеживания из адресов</b><span>Удаляются utm_*, fbclid, gclid и похожие параметры до загрузки страницы. Остальные параметры не меняются.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="stripTrackingParameters"><i></i></div></label>
           <label class="row"><div><b>Скрывать рекламу других браузеров в поиске</b><span>На страницах встроенных поисковых систем убираются блоки вида «Скачать Chrome». Действует на вкладки, открытые после изменения.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="searchPromoFilterEnabled"><i></i></div></label>
           <div class="row"><div><b>Расширения</b><span id="extensions">WebView2 не позволяет включать расширение только для одного сайта. Включение, отключение и удаление действуют во всём браузере.</span></div><button class="button" id="open-extensions" type="button">Открыть</button></div>
         </div>

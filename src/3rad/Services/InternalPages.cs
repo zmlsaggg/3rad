@@ -35,6 +35,8 @@ internal static class InternalPages
     public const string StoreUrl = Origin + "store";
     public const string BookmarksUrl = Origin + "bookmarks";
     public const string FlagsUrl = Origin + "flags";
+    // Shown instead of WebView2's own error page, which carries Microsoft Edge branding.
+    public const string ErrorUrl = Origin + "error";
     private const string SettingsAddress = "3rad://settings";
     private const string ExtensionsAddress = "3rad://extensions";
     private const string DownloadsAddress = "3rad://downloads";
@@ -53,7 +55,8 @@ internal static class InternalPages
         [HistoryUrl] = "Pages/history.html",
         [StoreUrl] = "Pages/store.html",
         [BookmarksUrl] = "Pages/bookmarks.html",
-        [FlagsUrl] = "Pages/flags.html"
+        [FlagsUrl] = "Pages/flags.html",
+        [ErrorUrl] = "Pages/error.html"
     };
 
     private static readonly Dictionary<string, (string Resource, string ContentType)> Files = new()
@@ -75,7 +78,7 @@ internal static class InternalPages
     public static bool IsInternal(string? url) =>
         IsStart(url) || IsStartAsset(url) ||
         IsSettings(url) || IsExtensions(url) || IsDownloads(url) ||
-        IsHistory(url) || IsStore(url) || IsBookmarks(url) || IsFlags(url) || IsInternalAsset(url);
+        IsHistory(url) || IsStore(url) || IsBookmarks(url) || IsFlags(url) || IsError(url) || IsInternalAsset(url);
 
     private static bool IsStartAsset(string? value)
     {
@@ -96,6 +99,7 @@ internal static class InternalPages
     public static bool IsStore(string? url) => IsExactInternalPage(url, "store");
     public static bool IsBookmarks(string? url) => IsExactInternalPage(url, "bookmarks");
     public static bool IsFlags(string? url) => IsExactInternalPage(url, "flags");
+    public static bool IsError(string? url) => IsExactInternalPage(url, "error");
 
     private static bool IsExactInternalPage(string? value, string page) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) &&

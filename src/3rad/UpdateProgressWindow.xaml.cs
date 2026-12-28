@@ -73,9 +73,8 @@ public partial class UpdateProgressWindow : Window
         if (_applying)
             return;
         _applying = true;
-        var from = OverallPercent();
-        ProgressFill.BeginAnimation(FrameworkElement.WidthProperty, null);
-        ProgressFill.Width = Math.Max(0, ProgressTrack.ActualWidth * from / 100d);
+        // The download is complete: the bar runs on to 100 % instead of staying where the download stopped.
+        AnimateFill(100d, 0.6);
         TitleText.Text = $"Установка 3rad {_version}";
         StatusText.Text = "Загрузка завершена. Устанавливаем, 3rad перезапустится автоматически.";
         CancelButton.IsEnabled = false;

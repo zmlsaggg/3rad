@@ -28,6 +28,10 @@ internal sealed class BrowserSettings
     public bool SiteNotificationsEnabled { get; set; } = true;
     /// <summary>Hide promotions of other browsers on the result pages of built-in search engines.</summary>
     public bool SearchPromoFilterEnabled { get; set; } = true;
+    /// <summary>Remove click and campaign tracking parameters (utm_*, fbclid, …) from addresses before loading.</summary>
+    public bool StripTrackingParameters { get; set; } = true;
+    /// <summary>Show the AI button on the toolbar. Off by default; the AI panel stays available from the menu.</summary>
+    public bool AiPinned { get; set; }
     /// <summary>The user closed the "make 3rad your default browser" offer.</summary>
     public bool DefaultBrowserPromptDismissed { get; set; }
     /// <summary>Version whose toolbar update notice the user closed.</summary>

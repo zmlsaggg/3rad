@@ -149,6 +149,11 @@ public partial class MainWindow : Window
         Motion.Enabled = _settings.AnimationsEnabled;
 
         Loaded += OnLoaded;
+        // The window appears only when the first page is ready (see RevealWindow), so users never see a
+        // loading screen. Everything else keeps starting in the background.
+        Opacity = 0;
+        _ = Task.Delay(TimeSpan.FromSeconds(5)).ContinueWith(_ => Dispatcher.BeginInvoke(RevealWindow),
+            TaskScheduler.Default);
         Closing += OnClosing;
         Closed += async (_, _) =>
         {
@@ -402,6 +407,7 @@ public partial class MainWindow : Window
             // A bounded wait turns a silent hang into a message the user can act on.
             _environment = await _environmentTask.WaitAsync(TimeSpan.FromSeconds(45));
             CrashLog.Info("OnLoaded: WebView2 environment ready");
+            StartSessionCookieSaving();
 
             if (_pendingStartupNavigation is { } pendingNavigation)
             {
@@ -440,6 +446,7 @@ public partial class MainWindow : Window
             var detail = ex is TimeoutException
                 ? "WebView2 не ответил за 45 секунд. Закройте все окна msedgewebview2.exe в диспетчере задач и запустите 3rad снова."
                 : ex.Message;
+            RevealWindow();
             StartupMessage.Text =
                 "Не удалось запустить WebView2. Установите Microsoft Edge WebView2 Runtime.\n\n" + detail;
             StartupMessage.Visibility = Visibility.Visible;
@@ -634,10 +641,21 @@ public partial class MainWindow : Window
             _lastExternalUrl = tab.Url;
 
         // A page whose renderer died while it was in the background reloads when it is selected again.
+        // Reloads are limited: a page whose renderer keeps dying (for example under heavy GPU load from a game)
+        // would otherwise reload again on every switch. After the limit the user reloads it by hand.
         if (tab.Crashed && tab.View?.CoreWebView2 is { } crashedCore)
         {
-            tab.Crashed = false;
-            crashedCore.Reload();
+            if (AllowAutoReload(tab))
+            {
+                tab.Crashed = false;
+                crashedCore.Reload();
+            }
+            else
+            {
+                tab.View.Visibility = Visibility.Collapsed;
+                StartupMessage.Text = Loc.T("ui.tabCrashed");
+                StartupMessage.Visibility = Visibility.Visible;
+            }
         }
 
         // The previous page stays on screen until the new one has painted. Hiding it first showed an
@@ -709,6 +727,7 @@ public partial class MainWindow : Window
 
             ConfigureWebView(tab, view.CoreWebView2);
             InitializeNativeProfilePrivacy(view.CoreWebView2);
+            RestoreSessionCookies(view.CoreWebView2);
             if (tab.PendingNavigation is { } pendingNavigation)
             {
                 tab.PendingNavigation = null;
@@ -861,8 +880,20 @@ public partial class MainWindow : Window
 
         tab.View.Visibility = Visibility.Visible;
         StartupMessage.Visibility = Visibility.Collapsed;
+        RevealWindow();
         tab.View.Focus();
         HideOtherViewsAfterPaint(tab);
+    }
+
+    private bool _windowRevealed;
+
+    /// <summary>Makes the window visible once, when its first page is painted (or after a fallback delay).</summary>
+    private void RevealWindow()
+    {
+        if (_windowRevealed)
+            return;
+        _windowRevealed = true;
+        Opacity = 1;
     }
 
     /// <summary>Hides the other tabs' views once the selected one has been drawn for a moment.</summary>
@@ -1069,6 +1100,8 @@ public partial class MainWindow : Window
                 await HandleFlagsMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsBookmarks(args.Source))
                 await HandleBookmarksMessageAsync(core, args.WebMessageAsJson);
+            else if (InternalPages.IsError(args.Source))
+                HandleErrorMessage(core, args.WebMessageAsJson);
             else if (InternalPages.IsStart(args.Source))
                 await HandleImageGenerationMessageAsync(core, args.WebMessageAsJson);
             else if (!_isPrivateBrowsing && BrowserHistoryStore.IsWebUrl(args.Source))
@@ -1080,8 +1113,18 @@ public partial class MainWindow : Window
         // which never raises NavigationCompleted.
         core.SourceChanged += (_, _) =>
         {
+            // A tab that fell back to a blank page (for example after its page was discarded) keeps its address:
+            // the page is loaded again instead of replacing the saved address with about:blank.
+            if (core.Source == "about:blank" && BrowserHistoryStore.IsWebUrl(tab.Url))
+            {
+                core.Navigate(tab.Url);
+                return;
+            }
             var previousUrl = tab.Url;
-            tab.Url = core.Source;
+            // The error page stands in for the failed address, so the tab keeps that address.
+            tab.Url = InternalPages.IsError(core.Source) && _failedPages.TryGetValue(core, out var failed)
+                ? failed.Url
+                : core.Source;
             RefreshTabFavicon(tab, core.Source);
             if (!string.Equals(previousUrl, tab.Url, StringComparison.OrdinalIgnoreCase))
                 tab.AddressOverride = null;
@@ -1137,8 +1180,10 @@ public partial class MainWindow : Window
             _ = CaptureTabPreviewAsync(tab, core, delayMs: 2500);
             _ = DetectPageThemeAsync(tab, core);
         };
-        core.NavigationCompleted += (_, _) =>
+        core.NavigationCompleted += (_, args) =>
         {
+            if (!args.IsSuccess && ShowOwnErrorPage(core, args.WebErrorStatus))
+                return;
             UpdateTitle(tab, core);
             // A page that had crashed is back on screen once its reload completes.
             if (tab.Crashed)
@@ -1228,16 +1273,20 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (!_settings.HttpsOnlyEnabled || GetSecureUrl(args.Uri) is not { } secureUrl)
+            // HTTPS-only upgrades the address; tracking parameters are removed from it. Both happen before
+            // the page loads, so the tracking request is never sent. Redirects also raise NavigationStarting.
+            var target = (_settings.HttpsOnlyEnabled ? GetSecureUrl(args.Uri) : null) ?? args.Uri;
+            if (_settings.StripTrackingParameters && TrackingParameters.Strip(target) is { } clean)
+                target = clean;
+            if (target == args.Uri)
                 return;
 
-            // Cancel the insecure request before navigating to the TLS equivalent.
-            // This also applies to redirects because WebView2 raises NavigationStarting for them.
             args.Cancel = true;
+            var destination = target;
             Dispatcher.BeginInvoke(() =>
             {
                 if (isOpen())
-                    core.Navigate(secureUrl);
+                    core.Navigate(destination);
             });
         };
 
@@ -2433,6 +2482,7 @@ public partial class MainWindow : Window
         Add("Открыть в новом окне", () => new MainWindow(privateBrowsing: false, privateStartUrl: tab.Url).Show(), isWeb);
         Add("Открыть в окне инкогнито", () => new MainWindow(privateBrowsing: true, privateStartUrl: tab.Url).Show(), isWeb);
         Add("Копировать адрес", () => Clipboard.SetText(tab.Url), isWeb);
+        Add("Печать или PDF…", () => PrintPage(Core()), isWeb && Core() is not null);
         Add("Исходный код (DevTools)", () => Core()?.OpenDevToolsWindow(), Core() is not null && isWeb);
         menu.Items.Add(new Separator());
         Add("Закрыть вкладку", () => _ = CloseTabAsync(tab));
@@ -2715,12 +2765,52 @@ public partial class MainWindow : Window
             sourceUri = item.SourceUri,
             iconDataUrl = string.IsNullOrEmpty(item.SourceUri) ? null : _faviconStore.GetDataUrl(item.SourceUri),
             startedAt = item.StartedAt.ToString("dd.MM.yyyy HH:mm"),
+            startedUtc = item.StartedUtc.ToString("o"),
             canOpen = item.CanOpen,
             canReveal = item.CanReveal,
             canCancel = item.CanCancel,
-            canResume = item.CanResume
+            canResume = item.CanResume,
+            canDeleteFile = item.CanDeleteFile,
+            fileDeleted = item.FileDeleted,
+            previewDataUrl = GetDownloadPreview(item)
         })
     }, JsonSerializerOptions.Web);
+
+    // Thumbnails for downloaded images, read once per file version and kept in memory.
+    private readonly Dictionary<string, string> _downloadPreviewCache = new(StringComparer.OrdinalIgnoreCase);
+    private const long MaxPreviewBytes = 3 * 1024 * 1024;
+    private static readonly HashSet<string> PreviewExtensions =
+        new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp" };
+
+    private string? GetDownloadPreview(BrowserDownloadItem item)
+    {
+        if (!item.CanOpen || !PreviewExtensions.Contains(Path.GetExtension(item.FilePath)))
+            return null;
+        try
+        {
+            var info = new FileInfo(item.FilePath);
+            if (info.Length > MaxPreviewBytes)
+                return null;
+            var key = $"{item.FilePath}|{info.LastWriteTimeUtc.Ticks}|{info.Length}";
+            if (_downloadPreviewCache.TryGetValue(key, out var cached))
+                return cached;
+            var mime = Path.GetExtension(item.FilePath).ToLowerInvariant() switch
+            {
+                ".jpg" or ".jpeg" => "image/jpeg",
+                ".gif" => "image/gif",
+                ".webp" => "image/webp",
+                ".bmp" => "image/bmp",
+                _ => "image/png"
+            };
+            var url = $"data:{mime};base64,{Convert.ToBase64String(File.ReadAllBytes(item.FilePath))}";
+            _downloadPreviewCache[key] = url;
+            return url;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
 
     private void SendDownloadsState()
     {
@@ -2768,6 +2858,37 @@ public partial class MainWindow : Window
         var item = _downloadItems[index];
         switch (type)
         {
+            case "remove":
+                // Removes only the list entry. The file on disk is kept.
+                if (item.CanCancel)
+                    item.Cancel();
+                _downloadItems.RemoveAt(index);
+                SaveDownloadHistory();
+                SendDownloadsState();
+                return;
+            case "deleteFile":
+                // Removes only the file. The entry stays and shows that the file was deleted.
+                if (item.CanDeleteFile)
+                {
+                    try
+                    {
+                        File.Delete(item.FilePath);
+                        item.MarkFileDeleted();
+                    }
+                    catch (IOException ex)
+                    {
+                        CrashLog.Write("download file delete", ex);
+                        DialogWindow.Show(this, "Файл не удалён",
+                            "Файл занят другой программой или недоступен.\n\n" + ex.Message, accept: "Понятно");
+                    }
+                    catch (UnauthorizedAccessException ex)
+                    {
+                        CrashLog.Write("download file delete", ex);
+                        DialogWindow.Show(this, "Файл не удалён",
+                            "Нет доступа к файлу.\n\n" + ex.Message, accept: "Понятно");
+                    }
+                }
+                break;
             case "open" when item.CanOpen:
                 Process.Start(new ProcessStartInfo { FileName = item.FilePath, UseShellExecute = true });
                 break;
@@ -3131,8 +3252,16 @@ public partial class MainWindow : Window
 
         try
         {
-            var manager = new PasswordManagerWindow(_passwordVault) { Owner = this };
+            // A site link in the list closes the dialog and opens that site in a new tab, after the dialog is gone.
+            string? siteToOpen = null;
+            var manager = new PasswordManagerWindow(_passwordVault)
+            {
+                Owner = this,
+                OpenSite = host => siteToOpen = host
+            };
             manager.ShowDialog();
+            if (siteToOpen is { } host)
+                _ = CreateTabAsync(host.Contains("://", StringComparison.Ordinal) ? host : "https://" + host);
         }
         finally
         {
@@ -3470,6 +3599,7 @@ public partial class MainWindow : Window
             case "deleteCookieSite":
                 await DeleteSiteCookiesAsync(core, root.TryGetProperty("domain", out var domainElement)
                     ? domainElement.GetString() : null);
+                await SaveSessionCookiesAsync();
                 await PostCookieSitesAsync(core);
                 break;
             case "openPasswordManager":
@@ -3843,6 +3973,13 @@ public partial class MainWindow : Window
             case "aiEnabled":
                 _settings.AiEnabled = value.GetBoolean();
                 break;
+            case "stripTrackingParameters":
+                _settings.StripTrackingParameters = value.GetBoolean();
+                break;
+            case "aiPinned":
+                _settings.AiPinned = value.GetBoolean();
+                UpdateAi();
+                break;
             case "searchPromoFilterEnabled":
                 _settings.SearchPromoFilterEnabled = value.GetBoolean();
                 break;
@@ -4068,6 +4205,8 @@ public partial class MainWindow : Window
             httpsOnlyEnabled = _settings.HttpsOnlyEnabled,
             doNotTrackEnabled = _settings.DoNotTrackEnabled,
             searchPromoFilterEnabled = _settings.SearchPromoFilterEnabled,
+            stripTrackingParameters = _settings.StripTrackingParameters,
+            aiPinned = _settings.AiPinned,
             noScriptEnabled = _settings.NoScriptEnabled,
             noScriptMode = _settings.NoScriptMode,
             trustedScriptSites = string.Join(Environment.NewLine, _settings.TrustedScriptSites),
@@ -4438,7 +4577,7 @@ public partial class MainWindow : Window
 
     private void UpdateAi()
     {
-        AiButton.Visibility = _settings.AiEnabled ? Visibility.Visible : Visibility.Collapsed;
+        AiButton.Visibility = _settings.AiEnabled && _settings.AiPinned ? Visibility.Visible : Visibility.Collapsed;
         if (!_settings.AiEnabled || VisibleAiServices.All(service => service.Id != AiPanel.ServiceId))
             CloseAi();
         else
@@ -4955,6 +5094,14 @@ public partial class MainWindow : Window
             case (ModifierKeys.Control, Key.J):
                 e.Handled = true;
                 await OpenDownloadsAsync();
+                break;
+            case (ModifierKeys.Control, Key.P):
+                e.Handled = true;
+                PrintPage(focused);
+                break;
+            case (ModifierKeys.Control | ModifierKeys.Shift, Key.A):
+                e.Handled = true;
+                ShowTabSearch();
                 break;
             case (ModifierKeys.Control, Key.H):
                 e.Handled = true;
