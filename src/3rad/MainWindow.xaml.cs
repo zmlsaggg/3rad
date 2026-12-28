@@ -40,6 +40,7 @@ public partial class MainWindow : Window
     private readonly string _dataRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "3rad");
     private readonly TorService _torService;
+    private bool _torRoutingActive;
     private readonly AdultSiteFilter _adultSiteFilter;
     private readonly bool _isPrivateBrowsing;
     private readonly string? _privateProfilePath;
@@ -351,20 +352,22 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(_dataRoot);
             Directory.CreateDirectory(DownloadsPath);
             Directory.CreateDirectory(ProfilePath);
-            var pacUrl = _torService.StartPacServer().AbsoluteUri;
             _startupRestartFlags = BrowserFlags.SnapshotRestartFlags(_settings);
+            // The PAC script is only passed when the user turned Tor routing on. Otherwise WebView2 keeps
+            // using the system proxy (for example a VPN in system-proxy mode) for every site.
+            _torRoutingActive = _settings.TorRoutingEnabled;
+            IEnumerable<string> torArgs = _torRoutingActive
+                ? new[] { $"--proxy-pac-url=\"{_torService.StartPacServer().AbsoluteUri}\"" }
+                : Array.Empty<string>();
             var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
             {
                 AreBrowserExtensionsEnabled = !_isPrivateBrowsing,
                 EnableTrackingPrevention = true,
                 // Display language of WebView2 (its menus and dialogs). It follows Windows, as the 3rad UI does.
                 Language = WebViewLanguage(),
-                // Only .onion requests use the local SOCKS5 proxy; regular browsing stays direct.
-                // TLS 1.2 is already Chromium's minimum, and --ssl-version-min is not in Microsoft's list of
-                // WebView2 flags, so it is no longer passed. --proxy-pac-url is not in that list either;
-                // it stays because Tor routing depends on it.
-                AdditionalBrowserArguments = string.Join(" ",
-                    BrowserFlags.WebViewSwitches(_settings).Prepend($"--proxy-pac-url=\"{pacUrl}\""))
+                // Only .onion requests use the local SOCKS5 proxy, and only when Tor routing is enabled.
+                // --proxy-pac-url is not in Microsoft's list of WebView2 flags; it is passed only for that case.
+                AdditionalBrowserArguments = string.Join(" ", torArgs.Concat(BrowserFlags.WebViewSwitches(_settings)))
             };
             return CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
@@ -1076,6 +1079,16 @@ public partial class MainWindow : Window
             }
 
             args.Cancel = true;
+            if (!_torRoutingActive)
+            {
+                // Without routing the .onion name would go out through the system DNS, so it is refused here.
+                if (args.IsUserInitiated)
+                    Dispatcher.BeginInvoke(() => DialogWindow.Show(
+                        this, "Tor-маршрутизация выключена",
+                        "Чтобы открывать .onion-адреса, включите «Маршрутизация Tor» в разделе «Tor» настроек и перезапустите 3rad.",
+                        accept: "Понятно"));
+                return;
+            }
             _torPendingNavigations[core] = args.Uri;
             if (_torStartingViews.Add(core))
                 _ = StartTorNavigationAsync(core);
@@ -1293,6 +1306,10 @@ public partial class MainWindow : Window
         core.NewWindowRequested += async (_, args) =>
         {
             args.Handled = true;
+            // Pages open ad and tracker popups without a click. Each one becomes a tab with its own
+            // WebView2 process, so a single page can flood the browser. Popups from a click still open.
+            if (!args.IsUserInitiated)
+                return;
             // The page keeps its link to the new tab: sign-in windows report back through it.
             using var deferral = args.GetDeferral();
             try
@@ -4003,6 +4020,9 @@ public partial class MainWindow : Window
             case "doNotTrackEnabled":
                 _settings.DoNotTrackEnabled = value.GetBoolean();
                 break;
+            case "torRoutingEnabled":
+                _settings.TorRoutingEnabled = value.GetBoolean();
+                break;
             case "noScriptEnabled":
                 _settings.NoScriptEnabled = value.GetBoolean();
                 break;
@@ -4204,6 +4224,7 @@ public partial class MainWindow : Window
             },
             httpsOnlyEnabled = _settings.HttpsOnlyEnabled,
             doNotTrackEnabled = _settings.DoNotTrackEnabled,
+            torRoutingEnabled = _settings.TorRoutingEnabled,
             searchPromoFilterEnabled = _settings.SearchPromoFilterEnabled,
             stripTrackingParameters = _settings.StripTrackingParameters,
             aiPinned = _settings.AiPinned,

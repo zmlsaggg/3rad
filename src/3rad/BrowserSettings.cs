@@ -19,6 +19,10 @@ internal sealed class BrowserSettings
     public string TrackingProtectionLevel { get; set; } = "";
     public bool HttpsOnlyEnabled { get; set; } = true;
     public bool DoNotTrackEnabled { get; set; } = true;
+
+    /// <summary>Routes .onion through the local Tor SOCKS proxy. Off by default: the PAC script it needs
+    /// replaces the system proxy for every site, so VPN apps in system-proxy mode would be bypassed.</summary>
+    public bool TorRoutingEnabled { get; set; } = false;
     public bool NoScriptEnabled { get; set; }
     public string NoScriptMode { get; set; } = "strict";
     public List<string> TrustedScriptSites { get; set; } = [];
