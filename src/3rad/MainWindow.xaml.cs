@@ -207,6 +207,9 @@ public partial class MainWindow : Window
         TabBar.Background = System.Windows.Media.Brushes.Transparent;
         TabBar.DragOver += TabBar_DragOver;
         TabBar.Drop += TabBar_Drop;
+        BrowserHost.AllowDrop = true;
+        BrowserHost.DragOver += BrowserHost_DragOver;
+        BrowserHost.Drop += BrowserHost_Drop;
         UpdateWindowControls();
         InitializeMenu();
         InitializeAi();
@@ -578,18 +581,18 @@ public partial class MainWindow : Window
 
         // Drag a tab with the mouse to reorder it. A short press stays a normal click.
         Point? pressPoint = null;
-        header.PreviewMouseLeftButtonDown += (_, e) => pressPoint = e.GetPosition(null);
+        header.PreviewMouseLeftButtonDown += (_, e) => pressPoint = e.GetPosition(RootLayout);
         header.PreviewMouseLeftButtonUp += (_, _) => pressPoint = null;
         header.PreviewMouseMove += (_, e) =>
         {
-            if (pressPoint is not { } start || e.LeftButton != MouseButtonState.Pressed)
+            if (pressPoint is not { } start || e.LeftButton != MouseButtonState.Pressed || _tabDrag is not null)
                 return;
-            var now = e.GetPosition(null);
+            var now = e.GetPosition(RootLayout);
             if (Math.Abs(now.X - start.X) < SystemParameters.MinimumHorizontalDragDistance &&
                 Math.Abs(now.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance)
                 return;
             pressPoint = null;
-            DragDrop.DoDragDrop(header, new DataObject(TabDragFormat, tab), DragDropEffects.Move);
+            BeginTabDrag(tab, header, now);
         };
         audioButton.Click += (_, _) => ToggleTabMute(tab);
         header.Click += async (_, _) => await ActivateTabAsync(tab);
@@ -2137,36 +2140,163 @@ public partial class MainWindow : Window
 
     // ---- Tab order, pinning and icons ----
 
-    private const string TabDragFormat = "3rad.BrowserTab";
+    /// <summary>A single web link from the drag data (text from a browser tab, a copied address, a link).</summary>
+    private static bool TryGetDroppedUrl(IDataObject data, out string url)
+    {
+        url = string.Empty;
+        if (!data.GetDataPresent(DataFormats.UnicodeText) || data.GetData(DataFormats.UnicodeText) is not string text)
+            return false;
+        var candidate = text.Trim();
+        if (candidate.Length == 0 || candidate.Contains('\n') || candidate.Contains('\r'))
+            return false;
+        if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+            return false;
+        url = uri.AbsoluteUri;
+        return true;
+    }
 
+    /// <summary>Dropping a link on the tab bar opens it in a new tab.</summary>
     private void TabBar_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(TabDragFormat) ? DragDropEffects.Move : DragDropEffects.None;
+        e.Effects = TryGetDroppedUrl(e.Data, out _) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void TabBar_Drop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(TabDragFormat) is not BrowserTab dragged || !_tabs.Contains(dragged))
-            return;
-
-        // The drop goes before the first tab whose middle lies to the right of the pointer.
-        var pointerX = e.GetPosition(TabBar).X;
-        var target = 0;
-        for (var i = 0; i < TabBar.Children.Count; i++)
-        {
-            if (TabBar.Children[i] is not FrameworkElement child)
-                continue;
-            var left = child.TransformToAncestor(TabBar).Transform(new Point(0, 0)).X;
-            if (pointerX > left + child.ActualWidth / 2)
-                target = i + 1;
-        }
-
-        var fromIndex = _tabs.IndexOf(dragged);
-        if (target > fromIndex)
-            target--;
-        MoveTab(dragged, target);
+        if (TryGetDroppedUrl(e.Data, out var url))
+            _ = CreateTabAsync(url);
         e.Handled = true;
+    }
+
+    /// <summary>Dropping a link on the page area replaces the address of the current tab.</summary>
+    private void BrowserHost_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = TryGetDroppedUrl(e.Data, out _) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void BrowserHost_Drop(object sender, DragEventArgs e)
+    {
+        if (!TryGetDroppedUrl(e.Data, out var url))
+            return;
+        if (_activeTab?.View?.CoreWebView2 is { } core)
+            core.Navigate(url);
+        else
+            _ = CreateTabAsync(url);
+        e.Handled = true;
+    }
+
+    // ---- In-app tab drag: a copy of the tab follows the pointer and a gap shows where it will land. ----
+
+    private sealed class TabDrag
+    {
+        public required BrowserTab Tab { get; init; }
+        public required Button Header { get; init; }
+        public required Border Gap { get; init; }
+        public required FrameworkElement Ghost { get; init; }
+        public required Point GrabOffset { get; init; }
+        public required MouseEventHandler Move { get; init; }
+        public required MouseButtonEventHandler Up { get; init; }
+        public int Target { get; set; }
+    }
+
+    private TabDrag? _tabDrag;
+
+    private void BeginTabDrag(BrowserTab tab, Button header, Point pointer)
+    {
+        var origin = header.TranslatePoint(new Point(0, 0), RootLayout);
+        // The copy is taken from the live header, so the ghost has the same layout and colors as the tab.
+        var ghost = new Border
+        {
+            IsHitTestVisible = false,
+            Opacity = 0.75,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Width = header.ActualWidth,
+            Height = header.ActualHeight,
+            CornerRadius = new CornerRadius(10),
+            Margin = new Thickness(origin.X, origin.Y, 0, 0),
+            Background = new VisualBrush(header) { Stretch = Stretch.Fill }
+        };
+        Panel.SetZIndex(ghost, 1000);
+        var gap = new Border
+        {
+            Width = header.ActualWidth,
+            Height = header.ActualHeight,
+            Margin = header.Margin,
+            CornerRadius = new CornerRadius(10),
+            BorderThickness = new Thickness(2),
+            BorderBrush = (Brush)FindResource("ActionBrush"),
+            Background = Brushes.Transparent
+        };
+
+        MouseEventHandler move = (_, e) => UpdateTabDrag(e);
+        MouseButtonEventHandler up = (_, _) => EndTabDrag(commit: true);
+        var drag = new TabDrag
+        {
+            Tab = tab,
+            Header = header,
+            Gap = gap,
+            Ghost = ghost,
+            GrabOffset = new Point(pointer.X - origin.X, pointer.Y - origin.Y),
+            Move = move,
+            Up = up
+        };
+        _tabDrag = drag;
+        RootLayout.Children.Add(ghost);
+        // The gap takes the header's place in the bar; the header itself is hidden while it is carried.
+        TabBar.Children.Insert(TabBar.Children.IndexOf(header), gap);
+        header.Visibility = Visibility.Collapsed;
+        RootLayout.PreviewMouseMove += move;
+        RootLayout.PreviewMouseLeftButtonUp += up;
+        UpdateTabDrag(pointer, RootLayout.TranslatePoint(pointer, TabBar));
+    }
+
+    private void UpdateTabDrag(MouseEventArgs e) => UpdateTabDrag(e.GetPosition(RootLayout), e.GetPosition(TabBar));
+
+    private void UpdateTabDrag(Point pointerRoot, Point pointerBar)
+    {
+        var drag = _tabDrag;
+        if (drag is null)
+            return;
+        drag.Ghost.Margin = new Thickness(pointerRoot.X - drag.GrabOffset.X, pointerRoot.Y - drag.GrabOffset.Y, 0, 0);
+
+        var others = TabBar.Children.OfType<FrameworkElement>()
+            .Where(child => child != drag.Gap && child != drag.Header)
+            .ToList();
+        var pinnedCount = _tabs.Count(item => item.IsPinned && item != drag.Tab);
+        var target = 0;
+        foreach (var child in others)
+        {
+            var left = child.TransformToAncestor(TabBar).Transform(new Point(0, 0)).X;
+            if (pointerBar.X > left + child.ActualWidth / 2)
+                target++;
+        }
+        // Pinned tabs stay in the pinned block; the others stay after it. The gap shows the same rule.
+        target = drag.Tab.IsPinned
+            ? Math.Clamp(target, 0, pinnedCount)
+            : Math.Clamp(target, pinnedCount, others.Count);
+        drag.Target = target;
+
+        TabBar.Children.Remove(drag.Gap);
+        var position = target < others.Count ? TabBar.Children.IndexOf(others[target]) : TabBar.Children.Count;
+        TabBar.Children.Insert(position, drag.Gap);
+    }
+
+    private void EndTabDrag(bool commit)
+    {
+        var drag = _tabDrag;
+        if (drag is null)
+            return;
+        _tabDrag = null;
+        RootLayout.PreviewMouseMove -= drag.Move;
+        RootLayout.PreviewMouseLeftButtonUp -= drag.Up;
+        RootLayout.Children.Remove(drag.Ghost);
+        TabBar.Children.Remove(drag.Gap);
+        drag.Header.Visibility = Visibility.Visible;
+        if (commit && _tabs.Contains(drag.Tab))
+            MoveTab(drag.Tab, drag.Target);
     }
 
     /// <summary>Moves a tab to a position in the list (after the tab is removed from its old place).
@@ -2281,6 +2411,8 @@ public partial class MainWindow : Window
         tab.FaviconImage.Visibility = image is null ? Visibility.Collapsed : Visibility.Visible;
         tab.FallbackIcon.Visibility = image is null ? Visibility.Visible : Visibility.Collapsed;
         tab.FallbackIcon.Text = InternalPages.IsInternal(pageUrl) ? "\uE80F" : "\uE774";
+        if (tab == _activeTab)
+            UpdateSiteInfoButton();
     }
 
     private static BitmapImage? LoadFaviconImage(string path)
@@ -2565,7 +2697,7 @@ public partial class MainWindow : Window
             !Uri.TryCreate(source, UriKind.Absolute, out var uri) ||
             uri.Scheme is not ("http" or "https"))
         {
-            SiteInfoButton.Content = "\uE721";
+            SiteInfoButton.Content = SiteInfoContent(null, "\uE721");
             SiteInfoButton.Foreground = (Brush)FindResource("MutedForeground");
             SiteInfoButton.ToolTip = "Поиск или адрес";
             SiteInfoButton.IsEnabled = false;
@@ -2573,18 +2705,36 @@ public partial class MainWindow : Window
         }
 
         SiteInfoButton.IsEnabled = true;
+        // The site's own icon is shown when it is known; the lock stays in the tooltip and the popup.
         if (uri.Scheme == Uri.UriSchemeHttps)
         {
-            SiteInfoButton.Content = "\uE72E";
+            SiteInfoButton.Content = SiteInfoContent(source, "\uE72E");
             SiteInfoButton.Foreground = (Brush)FindResource("AppForeground");
             SiteInfoButton.ToolTip = "Соединение защищено (HTTPS)";
         }
         else
         {
-            SiteInfoButton.Content = "\uE785";
+            SiteInfoButton.Content = SiteInfoContent(source, "\uE785");
             SiteInfoButton.Foreground = InsecureBrush;
             SiteInfoButton.ToolTip = "Соединение не защищено (HTTP)";
         }
+    }
+
+    /// <summary>The site icon, or a Segoe MDL2 glyph (set explicitly, so it never shows as a box) when there is none.</summary>
+    private object SiteInfoContent(string? pageUrl, string glyph)
+    {
+        var path = string.IsNullOrEmpty(pageUrl) ? null : _faviconStore.GetFilePath(pageUrl);
+        var image = path is null ? null : LoadFaviconImage(path);
+        if (image is not null)
+            return new Image { Source = image, Width = 16, Height = 16, Stretch = Stretch.Uniform };
+        return new TextBlock
+        {
+            Text = glyph,
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 15,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
     }
 
     private CoreWebView2? _siteInfoCore;
