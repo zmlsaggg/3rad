@@ -9,6 +9,9 @@
         WindowStartupLocation="CenterScreen" Background="{DynamicResource PageBackground}"
         FontFamily="Segoe UI" Foreground="{DynamicResource AppForeground}"
         UseLayoutRounding="True">
+    <Window.Resources>
+        <DropShadowEffect x:Key="TextHalo" BlurRadius="3" ShadowDepth="0" Color="#000000" Opacity="0.95"/>
+    </Window.Resources>
     <shell:WindowChrome.WindowChrome>
         <!-- The caption area starts below the resize border: 6 + 38 = height of the tab row. -->
         <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="6"
@@ -287,9 +290,9 @@
                                            Foreground="{DynamicResource MutedForeground}" VerticalAlignment="Center"/>
                                 <StackPanel Grid.Column="1">
                                     <TextBlock Text="{Binding Text}" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                               Foreground="#FFFFFF" Effect="<DropShadowEffect BlurRadius="3" ShadowDepth="0" Color="#000000" Opacity="0.95"/>"/>
+                                               Foreground="#FFFFFF" Effect="{StaticResource TextHalo}"/>
                                     <TextBlock Text="{Binding Detail}" FontSize="14"
-                                               Foreground="#FFFFFF" Effect="<DropShadowEffect BlurRadius="3" ShadowDepth="0" Color="#000000" Opacity="0.95"/>" Margin="0,3,0,0"/>
+                                               Foreground="#FFFFFF" Effect="{StaticResource TextHalo}" Margin="0,3,0,0"/>
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>
