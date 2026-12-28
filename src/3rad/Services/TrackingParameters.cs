@@ -19,11 +19,11 @@ internal static class TrackingParameters
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
             return null;
 
-        var queryStart = url.IndexOf('?', StringComparison.Ordinal);
+        var queryStart = url.IndexOf('?');
         if (queryStart < 0)
             return null;
 
-        var fragmentStart = url.IndexOf('#', queryStart, StringComparison.Ordinal);
+        var fragmentStart = url.IndexOf('#', queryStart);
         var queryEnd = fragmentStart >= 0 ? fragmentStart : url.Length;
         var fragment = fragmentStart >= 0 ? url[fragmentStart..] : string.Empty;
 
@@ -38,7 +38,7 @@ internal static class TrackingParameters
 
     private static bool IsTracking(string part)
     {
-        var equals = part.IndexOf('=', StringComparison.Ordinal);
+        var equals = part.IndexOf('=');
         var name = equals >= 0 ? part[..equals] : part;
         return name.StartsWith("utm_", StringComparison.OrdinalIgnoreCase) || Names.Contains(name);
     }
