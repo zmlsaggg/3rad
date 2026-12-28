@@ -140,7 +140,7 @@
     }
   </script>
   <style>
-    main { display:flex; flex-direction:column; align-items:center; justify-content:flex-start; min-height:100vh; padding:clamp(18px,4vh,40px) 24px 40px; }
+    main { display:flex; flex-direction:column; align-items:center; justify-content:flex-start; min-height:100vh; padding:clamp(8px,2vh,22px) 24px 32px; }
     .search-workspace { display:grid; grid-template-columns:150px minmax(0,1080px); align-items:start; gap:18px; width:min(1120px,100%); }
     .workspace-content { min-width:0; width:100%; position:relative; }
     .search-suggestions { position:absolute; z-index:30; top:82px; left:12px; right:12px; padding:6px; border:1px solid var(--stroke); border-radius:18px; background:var(--surface-strong); box-shadow:0 18px 48px -20px rgb(0 0 0 / .34); animation:suggestions-in .14s ease both; }
@@ -166,7 +166,10 @@
     .top-site { position:relative; display:flex; align-items:center; min-width:0; border:1px solid var(--stroke); border-radius:15px; color:var(--text); background:var(--surface); transition:background .15s ease,transform .15s ease,border-color .15s ease; cursor:grab; }
     .top-site:hover { background:var(--surface-strong); transform:translateY(-1px); }
     .top-site.dragging { opacity:.42; cursor:grabbing; }
-    .top-site.drag-over { border-color:var(--accent); transform:scale(1.02); }
+    .top-site.drag-over { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
+    .top-sites.is-dragging .top-site, .top-sites.is-dragging .top-site:hover { transform:none; transition:none; }
+    .top-site-add { justify-content:center; min-height:56px; border-style:dashed; color:var(--muted); font-size:22px; font-weight:300; cursor:pointer; }
+    .top-site-add:hover { color:var(--text); }
     .top-site-link { display:flex; align-items:center; gap:10px; min-width:0; flex:1; padding:11px 58px 11px 12px; color:inherit; text-decoration:none; }
     .top-site-mark { display:grid; place-items:center; flex:none; width:28px; height:28px; border-radius:50%; color:var(--accent); background:var(--accent-soft); font-size:13px; font-weight:750; text-transform:uppercase; }
     /* Favicons keep their own pixels: no frame and no stretching, so small icons stay sharp. */
@@ -221,24 +224,24 @@
     .hint { margin:16px 0 0; color:var(--muted); font-size:13px; text-align:center; }
     #image-studio { width:100%; animation:studio-in .2s ease both; }
     @keyframes studio-in { from {opacity:0;transform:translateY(8px)} to {opacity:1;transform:translateY(0)} }
-    .studio-heading { margin:0 0 18px; text-align:center; }
+    .studio-heading { margin:0 0 10px; text-align:center; }
     .studio-heading h2 { margin:0; font-size:21px; font-weight:650; letter-spacing:-.025em; }
     .studio-heading p { margin:8px 0 0; color:var(--muted); font-size:14px; }
-    #image-prompt { display:block; width:100%; min-height:116px; resize:vertical; padding:20px 22px; border:1px solid var(--stroke); border-radius:24px; background:var(--surface); box-shadow:0 16px 44px -24px rgb(0 0 0 / .2); font-size:17px; line-height:1.5; transition:border-color .18s ease,box-shadow .18s ease; }
+    #image-prompt { display:block; width:100%; min-height:84px; max-height:180px; resize:vertical; padding:20px 22px; border:1px solid var(--stroke); border-radius:24px; background:var(--surface); box-shadow:0 16px 44px -24px rgb(0 0 0 / .2); font-size:17px; line-height:1.5; transition:border-color .18s ease,box-shadow .18s ease; }
     #image-prompt:focus { outline:0; }
-    .variant-label { margin:22px 0 10px; font-size:14px; font-weight:650; }
+    .variant-label { margin:12px 0 8px; font-size:14px; font-weight:650; }
     .variants { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
-    .variant { min-height:82px; padding:13px 12px; border:1px solid var(--stroke); border-radius:18px; text-align:left; color:var(--text); background:var(--surface); transition:border-color .15s ease,background .15s ease,transform .15s ease; }
+    .variant { min-height:64px; padding:10px 12px; border:1px solid var(--stroke); border-radius:18px; text-align:left; color:var(--text); background:var(--surface); transition:border-color .15s ease,background .15s ease,transform .15s ease; }
     .variant:hover { background:var(--surface-strong); transform:translateY(-1px); }
     .variant[aria-pressed=true] { border-color:var(--accent); background:color-mix(in srgb,var(--surface-strong) 78%,var(--accent-soft)); box-shadow:inset 0 0 0 1px var(--accent); }
     .variant b { display:block; font-size:14px; font-weight:700; }
     .variant span { display:block; margin-top:5px; color:var(--muted); font-size:12px; line-height:1.35; }
-    .studio-actions { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-top:16px; }
+    .studio-actions { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-top:10px; }
     .studio-note { margin:0; max-width:440px; color:var(--muted); font-size:12px; line-height:1.5; }
     .primary-button { min-width:190px; height:52px; border-radius:26px; }
     .primary-button:disabled { cursor:progress; opacity:.58; }
-    #image-status { min-height:22px; margin:18px 0 0; color:var(--muted); font-size:14px; text-align:center; }
-    #image-result { margin:22px auto 0; padding:12px; border:1px solid var(--stroke); border-radius:24px; background:var(--surface); box-shadow:0 24px 60px -24px rgb(0 0 0 / .24); }
+    #image-status { min-height:0; margin:8px 0 0; color:var(--muted); font-size:14px; text-align:center; }
+    #image-result { margin:14px auto 0; padding:12px; border:1px solid var(--stroke); border-radius:24px; background:var(--surface); box-shadow:0 24px 60px -24px rgb(0 0 0 / .24); }
     #result-image { display:block; width:100%; max-height:58vh; border-radius:16px; object-fit:contain; background:var(--page); }
     .result-actions { display:flex; justify-content:center; flex-wrap:wrap; gap:10px; padding:12px 0 2px; }
     .result-actions button,.result-actions a { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:0 16px; border:1px solid var(--stroke); border-radius:20px; color:var(--text); background:var(--surface-strong); font-size:13px; font-weight:600; text-decoration:none; cursor:pointer; }
@@ -313,10 +316,10 @@
       </div>
       <p id="ai-search-note" class="ai-search-note" hidden>Запрос откроется в выбранном сервисе. API-ключ не нужен; доступность и лимиты определяет сам сервис.</p>
     <section id="image-studio" hidden aria-label="Генерация изображений">
-      <div class="studio-heading"><h2>Создать изображение</h2><p>Опишите идею — выберите вариант генерации</p></div>
+      <div class="studio-heading"><h2>Создать изображение</h2><p>Опишите идею</p></div>
       <form id="image-form">
         <textarea id="image-prompt" maxlength="1200" aria-label="Описание изображения" placeholder="Например: уютная комната в дождливый вечер, кинематографичный свет, фотореализм…" required></textarea>
-        <div class="variant-label">Вариант генерации</div>
+        <div class="variant-label">Выбери вариант генерации ниже</div>
         <div class="variants" role="group" aria-label="Вариант генерации">
           <button class="variant" type="button" data-variant="v1" aria-pressed="true"><b>Variant 1</b><span>Без входа · общий лимит</span></button>
           <button class="variant" type="button" data-variant="v2" aria-pressed="false"><b>Variant 2</b><span>Без входа · возможна очередь</span></button>
@@ -324,11 +327,9 @@
           <button class="variant" type="button" data-variant="v4" aria-pressed="false"><b>Variant 4</b><span>Без входа · общая очередь</span></button>
         </div>
         <div class="studio-actions">
-          <p class="studio-note" id="variant-note">Бесплатный режим без входа. Ограничение общего лимита: примерно одно изображение за 45 секунд на IP; на результате может быть водяной знак.</p>
           <button class="primary-button" id="generate-button" type="submit">Создать изображение</button>
         </div>
       </form>
-      <p class="hint" id="share-note">После генерации создаётся публичная ссылка на 48 часов. Файл хранится отдельно от GitHub Pages.</p>
       <div id="image-status" role="status" aria-live="polite"></div>
       <div id="image-result" hidden>
         <img id="result-image" alt="Сгенерированное изображение" decoding="async">
@@ -441,8 +442,6 @@
     const downloadButton = document.getElementById('download-image');
     const openImage = document.getElementById('open-image');
     const copyImageLink = document.getElementById('copy-image-link');
-    const variantNote = document.getElementById('variant-note');
-    const shareNote = document.getElementById('share-note');
     const webview = window.chrome?.webview;
 
     // Establish a connection only when the user approaches a link; keep at most six origins.
@@ -494,12 +493,6 @@
     let lastImageUrl = '';
     let lastShareUrl = '';
 
-    const variantNotes = {
-      v1: 'Без регистрации. Общий лимит — примерно одно изображение за 45 секунд на IP; возможен водяной знак.',
-      v2: 'Публичный FLUX.1 Schnell. Без ключа, но возможны очередь и временные ограничения.',
-      v3: 'GPT Image через Puter. При первом запуске потребуется вход; используются лимиты или кредиты аккаунта.',
-      v4: 'AI Horde. Без регистрации и собственного ключа, но анонимные запросы получают самую низкую очередь.'
-    };
 
     function setMode(mode) {
       activeMode = mode;
@@ -524,7 +517,6 @@
     variants.forEach(button => button.addEventListener('click', () => {
       selectedVariant = button.dataset.variant;
       variants.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-      variantNote.textContent = variantNotes[selectedVariant];
     }));
 
 
@@ -1048,7 +1040,6 @@
         if (window.innerWidth < 760) imageResult.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
         imageStatus.textContent = 'Изображение готово. Публикуем ссылку…';
-        shareNote.textContent = 'Файл оптимизируется и сохраняется отдельно от GitHub Pages. Ссылка будет на домене 3rad.';
         try {
           const shared = await publishGeneratedImage(url);
           lastShareUrl = shared.url;
@@ -1061,13 +1052,9 @@
           const retention = shared.storage === 'pixelvault' ? '30 дней' : '48 часов';
           const storageLabel = shared.storage === 'pixelvault' ? 'PixelVault' : 'резервное хранилище';
           imageStatus.textContent = 'Готово · ссылка создана · изображение сохранено на ' + retention;
-          shareNote.textContent = 'Ссылка на домене 3rad · ' + storageLabel + ' · срок хранения ' + retention + '.';
-          if (shared.storageError)
-            shareNote.textContent += ' PixelVault не отдал публичный файл, поэтому использовано резервное хранилище.';
         } catch (shareError) {
           imageStatus.textContent = 'Изображение создано, но ссылка не сохранена: ' +
             (shareError?.message || 'временное хранилище недоступно.');
-          shareNote.textContent = 'Публикация временно недоступна. Само изображение осталось в предпросмотре.';
         }
       } catch (error) {
         imageStatus.textContent = error?.message || 'Не удалось создать изображение. Попробуйте другой вариант.';
@@ -1093,11 +1080,6 @@
 
     function renderTopSites(items) {
       topSiteItems = Array.isArray(items) ? [...items] : [];
-      if (topSiteItems.length === 0) {
-        topSites.replaceChildren();
-        topSites.hidden = true;
-        return;
-      }
       topSites.replaceChildren(...topSiteItems.slice(0, 12).map(site => {
         const card = document.createElement('article');
         card.className = 'top-site';
@@ -1156,6 +1138,7 @@
         });
         card.addEventListener('dragstart', event => {
           draggedTopSiteDomain = site.domain;
+          topSites.classList.add('is-dragging');
           card.classList.add('dragging');
           if (event.dataTransfer) {
             event.dataTransfer.effectAllowed = 'move';
@@ -1184,6 +1167,7 @@
         });
         card.addEventListener('dragend', () => {
           draggedTopSiteDomain = null;
+          topSites.classList.remove('is-dragging');
           card.classList.remove('dragging');
           topSites.querySelectorAll('.top-site').forEach(item => item.classList.remove('drag-over', 'dragging'));
         });
@@ -1201,7 +1185,54 @@
         card.append(link, edit, remove);
         return card;
       }));
+      topSites.append(createAddTile());
       topSites.hidden = false;
+    }
+
+    // The last tile adds a site of your own. It sits right of the tiles, or below when a row is full.
+    function createAddTile() {
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'top-site top-site-add';
+      add.setAttribute('aria-label', 'Добавить свою плитку');
+      add.title = 'Добавить свою плитку';
+      add.textContent = '+';
+      add.addEventListener('click', openAddTopSiteEditor);
+      return add;
+    }
+
+    function openAddTopSiteEditor() {
+      const overlay = document.createElement('div');
+      overlay.className = 'top-site-editor';
+      const card = document.createElement('div');
+      card.className = 'top-site-editor-card';
+      const heading = Object.assign(document.createElement('h3'), { textContent: 'Новая плитка' });
+      const url = Object.assign(document.createElement('input'), { type: 'text', maxLength: 500, placeholder: 'https://example.com' });
+      url.setAttribute('aria-label', 'Адрес сайта');
+      const name = Object.assign(document.createElement('input'), { type: 'text', maxLength: 60, placeholder: 'Название (необязательно)' });
+      name.setAttribute('aria-label', 'Название');
+      const actions = document.createElement('div');
+      actions.className = 'top-site-editor-actions';
+      const cancel = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Отмена' });
+      const save = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Добавить', className: 'primary' });
+      const close = () => overlay.remove();
+      const submit = () => {
+        let value = url.value.trim();
+        if (!value) { url.focus(); return; }
+        if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = 'https://' + value;
+        webview?.postMessage({ type: 'addTopSite', url: value, title: name.value.trim() });
+        close();
+      };
+      cancel.addEventListener('click', close);
+      save.addEventListener('click', submit);
+      url.addEventListener('keydown', event => { if (event.key === 'Enter') submit(); });
+      name.addEventListener('keydown', event => { if (event.key === 'Enter') submit(); });
+      overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+      actions.append(cancel, save);
+      card.append(heading, url, name, actions);
+      overlay.append(card);
+      document.body.append(overlay);
+      url.focus();
     }
 
     // Editor for one top-site tile: a custom name and a local picture (shrunk to 64 px PNG).

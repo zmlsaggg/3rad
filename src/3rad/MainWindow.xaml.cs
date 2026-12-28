@@ -40,6 +40,7 @@ public partial class MainWindow : Window
     private readonly string _dataRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "3rad");
     private readonly TorService _torService;
+    private bool _torRoutingActive;
     private readonly AdultSiteFilter _adultSiteFilter;
     private readonly bool _isPrivateBrowsing;
     private readonly string? _privateProfilePath;
@@ -206,6 +207,9 @@ public partial class MainWindow : Window
         TabBar.Background = System.Windows.Media.Brushes.Transparent;
         TabBar.DragOver += TabBar_DragOver;
         TabBar.Drop += TabBar_Drop;
+        BrowserHost.AllowDrop = true;
+        BrowserHost.DragOver += BrowserHost_DragOver;
+        BrowserHost.Drop += BrowserHost_Drop;
         UpdateWindowControls();
         InitializeMenu();
         InitializeAi();
@@ -351,20 +355,22 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(_dataRoot);
             Directory.CreateDirectory(DownloadsPath);
             Directory.CreateDirectory(ProfilePath);
-            var pacUrl = _torService.StartPacServer().AbsoluteUri;
             _startupRestartFlags = BrowserFlags.SnapshotRestartFlags(_settings);
+            // The PAC script is only passed when the user turned Tor routing on. Otherwise WebView2 keeps
+            // using the system proxy (for example a VPN in system-proxy mode) for every site.
+            _torRoutingActive = _settings.TorRoutingEnabled;
+            IEnumerable<string> torArgs = _torRoutingActive
+                ? new[] { $"--proxy-pac-url=\"{_torService.StartPacServer().AbsoluteUri}\"" }
+                : Array.Empty<string>();
             var options = new CoreWebView2EnvironmentOptions(customSchemeRegistrations: [InternalPages.CreateScheme()])
             {
                 AreBrowserExtensionsEnabled = !_isPrivateBrowsing,
                 EnableTrackingPrevention = true,
                 // Display language of WebView2 (its menus and dialogs). It follows Windows, as the 3rad UI does.
                 Language = WebViewLanguage(),
-                // Only .onion requests use the local SOCKS5 proxy; regular browsing stays direct.
-                // TLS 1.2 is already Chromium's minimum, and --ssl-version-min is not in Microsoft's list of
-                // WebView2 flags, so it is no longer passed. --proxy-pac-url is not in that list either;
-                // it stays because Tor routing depends on it.
-                AdditionalBrowserArguments = string.Join(" ",
-                    BrowserFlags.WebViewSwitches(_settings).Prepend($"--proxy-pac-url=\"{pacUrl}\""))
+                // Only .onion requests use the local SOCKS5 proxy, and only when Tor routing is enabled.
+                // --proxy-pac-url is not in Microsoft's list of WebView2 flags; it is passed only for that case.
+                AdditionalBrowserArguments = string.Join(" ", torArgs.Concat(BrowserFlags.WebViewSwitches(_settings)))
             };
             return CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
@@ -575,18 +581,18 @@ public partial class MainWindow : Window
 
         // Drag a tab with the mouse to reorder it. A short press stays a normal click.
         Point? pressPoint = null;
-        header.PreviewMouseLeftButtonDown += (_, e) => pressPoint = e.GetPosition(null);
+        header.PreviewMouseLeftButtonDown += (_, e) => pressPoint = e.GetPosition(RootLayout);
         header.PreviewMouseLeftButtonUp += (_, _) => pressPoint = null;
         header.PreviewMouseMove += (_, e) =>
         {
-            if (pressPoint is not { } start || e.LeftButton != MouseButtonState.Pressed)
+            if (pressPoint is not { } start || e.LeftButton != MouseButtonState.Pressed || _tabDrag is not null)
                 return;
-            var now = e.GetPosition(null);
+            var now = e.GetPosition(RootLayout);
             if (Math.Abs(now.X - start.X) < SystemParameters.MinimumHorizontalDragDistance &&
                 Math.Abs(now.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance)
                 return;
             pressPoint = null;
-            DragDrop.DoDragDrop(header, new DataObject(TabDragFormat, tab), DragDropEffects.Move);
+            BeginTabDrag(tab, header, now);
         };
         audioButton.Click += (_, _) => ToggleTabMute(tab);
         header.Click += async (_, _) => await ActivateTabAsync(tab);
@@ -824,6 +830,8 @@ public partial class MainWindow : Window
         {
             _revealPending.Remove(tab);
         }
+        // One more render pass lets the browser composite the painted frame before the view is shown.
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
         RevealTabAfterFirstDocument(tab);
     }
 
@@ -1076,6 +1084,16 @@ public partial class MainWindow : Window
             }
 
             args.Cancel = true;
+            if (!_torRoutingActive)
+            {
+                // Without routing the .onion name would go out through the system DNS, so it is refused here.
+                if (args.IsUserInitiated)
+                    Dispatcher.BeginInvoke(() => DialogWindow.Show(
+                        this, "Tor-маршрутизация выключена",
+                        "Чтобы открывать .onion-адреса, включите «Маршрутизация Tor» в разделе «Tor» настроек и перезапустите 3rad.",
+                        accept: "Понятно"));
+                return;
+            }
             _torPendingNavigations[core] = args.Uri;
             if (_torStartingViews.Add(core))
                 _ = StartTorNavigationAsync(core);
@@ -1206,7 +1224,8 @@ public partial class MainWindow : Window
             // Pages restored from the back/forward cache keep the theme they were left with.
             SendTheme(core);
             // NavigationCompleted is also a fallback for error pages without DOMContentLoaded.
-            RevealTabAfterFirstDocument(tab);
+            // Waiting for a frame here too: revealing a view before it has painted showed a black flash.
+            _ = RevealAfterFirstFrameAsync(tab, core);
         };
 
         core.ProcessFailed += (_, args) => OnTabProcessFailed(tab, args.ProcessFailedKind);
@@ -1293,6 +1312,10 @@ public partial class MainWindow : Window
         core.NewWindowRequested += async (_, args) =>
         {
             args.Handled = true;
+            // Pages open ad and tracker popups without a click. Each one becomes a tab with its own
+            // WebView2 process, so a single page can flood the browser. Popups from a click still open.
+            if (!args.IsUserInitiated)
+                return;
             // The page keeps its link to the new tab: sign-in windows report back through it.
             using var deferral = args.GetDeferral();
             try
@@ -1862,6 +1885,16 @@ public partial class MainWindow : Window
         }
     }
 
+    private static BrowserTopSite? CustomTopSiteEntry(CustomTopSite item)
+    {
+        if (!Uri.TryCreate(item.Url, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https"))
+            return null;
+        var domain = uri.Host.ToLowerInvariant();
+        var title = string.IsNullOrWhiteSpace(item.Title) ? domain : item.Title.Trim();
+        return new BrowserTopSite(uri.AbsoluteUri, title, domain, 0);
+    }
+
     private void PostTopSites(CoreWebView2 core, IReadOnlyList<BrowserTopSite> sites)
     {
         var hidden = new HashSet<string>(_settings.HiddenTopSites ?? [], StringComparer.OrdinalIgnoreCase);
@@ -1869,7 +1902,13 @@ public partial class MainWindow : Window
             .Select((domain, index) => new { Domain = domain, Index = index })
             .GroupBy(item => item.Domain, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First().Index, StringComparer.OrdinalIgnoreCase);
-        var visible = sites
+        // Tiles the user added come after history tiles unless the user reordered them.
+        var custom = (_settings.CustomTopSites ?? [])
+            .Select(item => CustomTopSiteEntry(item))
+            .Where(item => item is not null)
+            .Select(item => item!)
+            .Where(item => !sites.Any(site => site.Domain.Equals(item.Domain, StringComparison.OrdinalIgnoreCase)));
+        var visible = sites.Concat(custom)
             .Where(item => !hidden.Contains(item.Domain))
             .OrderBy(item => order.TryGetValue(item.Domain, out var index) ? index : int.MaxValue)
             .ThenByDescending(item => item.Visits)
@@ -2101,36 +2140,163 @@ public partial class MainWindow : Window
 
     // ---- Tab order, pinning and icons ----
 
-    private const string TabDragFormat = "3rad.BrowserTab";
+    /// <summary>A single web link from the drag data (text from a browser tab, a copied address, a link).</summary>
+    private static bool TryGetDroppedUrl(IDataObject data, out string url)
+    {
+        url = string.Empty;
+        if (!data.GetDataPresent(DataFormats.UnicodeText) || data.GetData(DataFormats.UnicodeText) is not string text)
+            return false;
+        var candidate = text.Trim();
+        if (candidate.Length == 0 || candidate.Contains('\n') || candidate.Contains('\r'))
+            return false;
+        if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+            return false;
+        url = uri.AbsoluteUri;
+        return true;
+    }
 
+    /// <summary>Dropping a link on the tab bar opens it in a new tab.</summary>
     private void TabBar_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(TabDragFormat) ? DragDropEffects.Move : DragDropEffects.None;
+        e.Effects = TryGetDroppedUrl(e.Data, out _) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     private void TabBar_Drop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(TabDragFormat) is not BrowserTab dragged || !_tabs.Contains(dragged))
-            return;
-
-        // The drop goes before the first tab whose middle lies to the right of the pointer.
-        var pointerX = e.GetPosition(TabBar).X;
-        var target = 0;
-        for (var i = 0; i < TabBar.Children.Count; i++)
-        {
-            if (TabBar.Children[i] is not FrameworkElement child)
-                continue;
-            var left = child.TransformToAncestor(TabBar).Transform(new Point(0, 0)).X;
-            if (pointerX > left + child.ActualWidth / 2)
-                target = i + 1;
-        }
-
-        var fromIndex = _tabs.IndexOf(dragged);
-        if (target > fromIndex)
-            target--;
-        MoveTab(dragged, target);
+        if (TryGetDroppedUrl(e.Data, out var url))
+            _ = CreateTabAsync(url);
         e.Handled = true;
+    }
+
+    /// <summary>Dropping a link on the page area replaces the address of the current tab.</summary>
+    private void BrowserHost_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = TryGetDroppedUrl(e.Data, out _) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void BrowserHost_Drop(object sender, DragEventArgs e)
+    {
+        if (!TryGetDroppedUrl(e.Data, out var url))
+            return;
+        if (_activeTab?.View?.CoreWebView2 is { } core)
+            core.Navigate(url);
+        else
+            _ = CreateTabAsync(url);
+        e.Handled = true;
+    }
+
+    // ---- In-app tab drag: a copy of the tab follows the pointer and a gap shows where it will land. ----
+
+    private sealed class TabDrag
+    {
+        public required BrowserTab Tab { get; init; }
+        public required Button Header { get; init; }
+        public required Border Gap { get; init; }
+        public required FrameworkElement Ghost { get; init; }
+        public required Point GrabOffset { get; init; }
+        public required MouseEventHandler Move { get; init; }
+        public required MouseButtonEventHandler Up { get; init; }
+        public int Target { get; set; }
+    }
+
+    private TabDrag? _tabDrag;
+
+    private void BeginTabDrag(BrowserTab tab, Button header, Point pointer)
+    {
+        var origin = header.TranslatePoint(new Point(0, 0), RootLayout);
+        // The copy is taken from the live header, so the ghost has the same layout and colors as the tab.
+        var ghost = new Border
+        {
+            IsHitTestVisible = false,
+            Opacity = 0.75,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Width = header.ActualWidth,
+            Height = header.ActualHeight,
+            CornerRadius = new CornerRadius(10),
+            Margin = new Thickness(origin.X, origin.Y, 0, 0),
+            Background = new VisualBrush(header) { Stretch = Stretch.Fill }
+        };
+        Panel.SetZIndex(ghost, 1000);
+        var gap = new Border
+        {
+            Width = header.ActualWidth,
+            Height = header.ActualHeight,
+            Margin = header.Margin,
+            CornerRadius = new CornerRadius(10),
+            BorderThickness = new Thickness(2),
+            BorderBrush = (Brush)FindResource("ActionBrush"),
+            Background = Brushes.Transparent
+        };
+
+        MouseEventHandler move = (_, e) => UpdateTabDrag(e);
+        MouseButtonEventHandler up = (_, _) => EndTabDrag(commit: true);
+        var drag = new TabDrag
+        {
+            Tab = tab,
+            Header = header,
+            Gap = gap,
+            Ghost = ghost,
+            GrabOffset = new Point(pointer.X - origin.X, pointer.Y - origin.Y),
+            Move = move,
+            Up = up
+        };
+        _tabDrag = drag;
+        RootLayout.Children.Add(ghost);
+        // The gap takes the header's place in the bar; the header itself is hidden while it is carried.
+        TabBar.Children.Insert(TabBar.Children.IndexOf(header), gap);
+        header.Visibility = Visibility.Collapsed;
+        RootLayout.PreviewMouseMove += move;
+        RootLayout.PreviewMouseLeftButtonUp += up;
+        UpdateTabDrag(pointer, RootLayout.TranslatePoint(pointer, TabBar));
+    }
+
+    private void UpdateTabDrag(MouseEventArgs e) => UpdateTabDrag(e.GetPosition(RootLayout), e.GetPosition(TabBar));
+
+    private void UpdateTabDrag(Point pointerRoot, Point pointerBar)
+    {
+        var drag = _tabDrag;
+        if (drag is null)
+            return;
+        drag.Ghost.Margin = new Thickness(pointerRoot.X - drag.GrabOffset.X, pointerRoot.Y - drag.GrabOffset.Y, 0, 0);
+
+        var others = TabBar.Children.OfType<FrameworkElement>()
+            .Where(child => child != drag.Gap && child != drag.Header)
+            .ToList();
+        var pinnedCount = _tabs.Count(item => item.IsPinned && item != drag.Tab);
+        var target = 0;
+        foreach (var child in others)
+        {
+            var left = child.TransformToAncestor(TabBar).Transform(new Point(0, 0)).X;
+            if (pointerBar.X > left + child.ActualWidth / 2)
+                target++;
+        }
+        // Pinned tabs stay in the pinned block; the others stay after it. The gap shows the same rule.
+        target = drag.Tab.IsPinned
+            ? Math.Clamp(target, 0, pinnedCount)
+            : Math.Clamp(target, pinnedCount, others.Count);
+        drag.Target = target;
+
+        TabBar.Children.Remove(drag.Gap);
+        var position = target < others.Count ? TabBar.Children.IndexOf(others[target]) : TabBar.Children.Count;
+        TabBar.Children.Insert(position, drag.Gap);
+    }
+
+    private void EndTabDrag(bool commit)
+    {
+        var drag = _tabDrag;
+        if (drag is null)
+            return;
+        _tabDrag = null;
+        RootLayout.PreviewMouseMove -= drag.Move;
+        RootLayout.PreviewMouseLeftButtonUp -= drag.Up;
+        RootLayout.Children.Remove(drag.Ghost);
+        TabBar.Children.Remove(drag.Gap);
+        drag.Header.Visibility = Visibility.Visible;
+        if (commit && _tabs.Contains(drag.Tab))
+            MoveTab(drag.Tab, drag.Target);
     }
 
     /// <summary>Moves a tab to a position in the list (after the tab is removed from its old place).
@@ -2245,6 +2411,8 @@ public partial class MainWindow : Window
         tab.FaviconImage.Visibility = image is null ? Visibility.Collapsed : Visibility.Visible;
         tab.FallbackIcon.Visibility = image is null ? Visibility.Visible : Visibility.Collapsed;
         tab.FallbackIcon.Text = InternalPages.IsInternal(pageUrl) ? "\uE80F" : "\uE774";
+        if (tab == _activeTab)
+            UpdateSiteInfoButton();
     }
 
     private static BitmapImage? LoadFaviconImage(string path)
@@ -2462,35 +2630,63 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Right-click menu of a tab: larger rows with icons, grouped by purpose.</summary>
     private ContextMenu BuildTabMenu(BrowserTab tab)
     {
-        var menu = new ContextMenu();
-        void Add(string header, Action action, bool enabled = true)
+        var menu = new ContextMenu
         {
-            var item = new MenuItem { Header = header, IsEnabled = enabled };
+            Background = (Brush)FindResource("PageBackground"),
+            BorderBrush = (Brush)FindResource("StrokeBrush"),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(6),
+            HasDropShadow = true,
+            FontSize = 14,
+            MinWidth = 260
+        };
+        void Add(string header, Action action, string glyph, bool enabled = true)
+        {
+            var item = new MenuItem
+            {
+                Header = header,
+                IsEnabled = enabled,
+                Height = 38,
+                Padding = new Thickness(6, 0, 18, 0),
+                Icon = new TextBlock
+                {
+                    Text = glyph,
+                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                    FontSize = 15,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Width = 22
+                }
+            };
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
+        void Group() => menu.Items.Add(new Separator { Margin = new Thickness(8, 4, 8, 4) });
         CoreWebView2? Core() => tab.View?.CoreWebView2;
         var isWeb = BrowserHistoryStore.IsWebUrl(tab.Url);
 
-        Add(tab.IsPinned ? "Открепить вкладку" : "Закрепить вкладку", () => SetTabPinned(tab, !tab.IsPinned));
-        menu.Items.Add(new Separator());
-        Add("Обновить", () => Core()?.Reload(), Core() is not null);
-        Add("Картинка в картинке", () => _ = EnterPictureInPictureAsync(tab), Core() is not null && isWeb);
-        Add("Дублировать вкладку", () => _ = CreateTabAsync(tab.Url), isWeb);
-        Add("Открыть в новом окне", () => new MainWindow(privateBrowsing: false, privateStartUrl: tab.Url).Show(), isWeb);
-        Add("Открыть в окне инкогнито", () => new MainWindow(privateBrowsing: true, privateStartUrl: tab.Url).Show(), isWeb);
-        Add("Копировать адрес", () => Clipboard.SetText(tab.Url), isWeb);
-        Add("Печать или PDF…", () => PrintPage(Core()), isWeb && Core() is not null);
-        Add("Исходный код (DevTools)", () => Core()?.OpenDevToolsWindow(), Core() is not null && isWeb);
-        menu.Items.Add(new Separator());
-        Add("Закрыть вкладку", () => _ = CloseTabAsync(tab));
+        Add(tab.IsPinned ? "Открепить вкладку" : "Закрепить вкладку", () => SetTabPinned(tab, !tab.IsPinned),
+            tab.IsPinned ? "\uE77A" : "\uE718");
+        Group();
+        Add("Обновить", () => Core()?.Reload(), "\uE72C", Core() is not null);
+        Add("Дублировать вкладку", () => _ = CreateTabAsync(tab.Url), "\uE8C8", isWeb);
+        Add("Картинка в картинке", () => _ = EnterPictureInPictureAsync(tab), "\uE8A7", Core() is not null && isWeb);
+        Group();
+        Add("Открыть в новом окне", () => new MainWindow(privateBrowsing: false, privateStartUrl: tab.Url).Show(), "\uE8A7", isWeb);
+        Add("Открыть в окне инкогнито", () => new MainWindow(privateBrowsing: true, privateStartUrl: tab.Url).Show(), "\uE8A7", isWeb);
+        Add("Копировать адрес", () => Clipboard.SetText(tab.Url), "\uE8C8", isWeb);
+        Add("Печать или PDF…", () => PrintPage(Core()), "\uE749", isWeb && Core() is not null);
+        Add("Исходный код (DevTools)", () => Core()?.OpenDevToolsWindow(), "\uE943", Core() is not null && isWeb);
+        Group();
+        Add("Закрыть вкладку", () => _ = CloseTabAsync(tab), "\uE8BB");
         Add("Закрыть остальные", () =>
         {
             foreach (var other in _tabs.Where(item => item != tab).ToArray())
                 _ = CloseTabAsync(other);
-        }, _tabs.Count > 1);
+        }, "\uE711", _tabs.Count > 1);
         return menu;
     }
 
@@ -2529,7 +2725,7 @@ public partial class MainWindow : Window
             !Uri.TryCreate(source, UriKind.Absolute, out var uri) ||
             uri.Scheme is not ("http" or "https"))
         {
-            SiteInfoButton.Content = "\uE721";
+            SiteInfoButton.Content = SiteInfoContent(null, SearchIconPath, (Brush)FindResource("MutedForeground"));
             SiteInfoButton.Foreground = (Brush)FindResource("MutedForeground");
             SiteInfoButton.ToolTip = "Поиск или адрес";
             SiteInfoButton.IsEnabled = false;
@@ -2537,18 +2733,44 @@ public partial class MainWindow : Window
         }
 
         SiteInfoButton.IsEnabled = true;
+        // The site's own icon is shown when it is known; the lock stays in the tooltip and the popup.
         if (uri.Scheme == Uri.UriSchemeHttps)
         {
-            SiteInfoButton.Content = "\uE72E";
+            SiteInfoButton.Content = SiteInfoContent(source, LockIconPath, (Brush)FindResource("AppForeground"));
             SiteInfoButton.Foreground = (Brush)FindResource("AppForeground");
             SiteInfoButton.ToolTip = "Соединение защищено (HTTPS)";
         }
         else
         {
-            SiteInfoButton.Content = "\uE785";
+            SiteInfoButton.Content = SiteInfoContent(source, LockIconPath, InsecureBrush);
             SiteInfoButton.Foreground = InsecureBrush;
             SiteInfoButton.ToolTip = "Соединение не защищено (HTTP)";
         }
+    }
+
+    // Vector outlines instead of font glyphs: they draw the same on every Windows install.
+    private const string SearchIconPath = "M6.5,11.5 A4.5,4.5 0 1 0 6.5,2.5 A4.5,4.5 0 1 0 6.5,11.5 Z M10,10 L14.5,14.5";
+    private const string LockIconPath = "M4,7 H12 V14 H4 Z M6,7 V5 A2,2 0 0 1 10,5 V7";
+
+    /// <summary>The site icon, or a vector outline (search for start pages, lock for sites) when there is none.</summary>
+    private object SiteInfoContent(string? pageUrl, string outline, Brush brush)
+    {
+        var path = string.IsNullOrEmpty(pageUrl) ? null : _faviconStore.GetFilePath(pageUrl);
+        var image = path is null ? null : LoadFaviconImage(path);
+        if (image is not null)
+            return new Image { Source = image, Width = 16, Height = 16, Stretch = Stretch.Uniform };
+        return new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse(outline),
+            Stroke = brush,
+            StrokeThickness = 1.4,
+            StrokeLineJoin = PenLineJoin.Round,
+            Width = 16,
+            Height = 16,
+            Stretch = Stretch.Uniform,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
     }
 
     private CoreWebView2? _siteInfoCore;
@@ -3766,6 +3988,27 @@ public partial class MainWindow : Window
         }, JsonSerializerOptions.Web));
     }
 
+    /// <summary>Adds a start-page tile for an http(s) address; the tile is shown again if it was removed.</summary>
+    private async Task AddTopSiteAsync(CoreWebView2 core, JsonElement root)
+    {
+        if (_isPrivateBrowsing || !InternalPages.IsStart(core.Source)) return;
+        if (!root.TryGetProperty("url", out var urlElement) || urlElement.ValueKind != JsonValueKind.String) return;
+        var title = root.TryGetProperty("title", out var titleElement) && titleElement.ValueKind == JsonValueKind.String
+            ? titleElement.GetString() ?? string.Empty
+            : string.Empty;
+        var entry = CustomTopSiteEntry(new CustomTopSite(urlElement.GetString() ?? string.Empty, title));
+        if (entry is null) return;
+
+        _settings.CustomTopSites ??= [];
+        _settings.HiddenTopSites ??= [];
+        _settings.HiddenTopSites.RemoveAll(item => item.Equals(entry.Domain, StringComparison.OrdinalIgnoreCase));
+        if (_settings.CustomTopSites.Count < 50 &&
+            !_settings.CustomTopSites.Any(item => CustomTopSiteEntry(item)?.Domain.Equals(entry.Domain, StringComparison.OrdinalIgnoreCase) == true))
+            _settings.CustomTopSites.Add(new CustomTopSite(entry.Url, title));
+        _settings.Save(SettingsPath);
+        await SendTopSitesAsync(core);
+    }
+
     private async Task UpdateTopSitesAsync(CoreWebView2 core, JsonElement root, string action)
     {
         if (_isPrivateBrowsing || !InternalPages.IsStart(core.Source)) return;
@@ -3783,6 +4026,8 @@ public partial class MainWindow : Window
             _settings.TopSitesOrder ??= [];
             if (!_settings.HiddenTopSites.Contains(domain, StringComparer.OrdinalIgnoreCase)) _settings.HiddenTopSites.Add(domain);
             _settings.TopSitesOrder.RemoveAll(item => item.Equals(domain, StringComparison.OrdinalIgnoreCase));
+            _settings.CustomTopSites ??= [];
+            _settings.CustomTopSites.RemoveAll(item => CustomTopSiteEntry(item)?.Domain.Equals(domain, StringComparison.OrdinalIgnoreCase) == true);
             if (_settings.HiddenTopSites.Count > 200) _settings.HiddenTopSites.RemoveRange(0, _settings.HiddenTopSites.Count - 200);
         }
         else
@@ -3813,6 +4058,11 @@ public partial class MainWindow : Window
         if (type is "removeTopSite" or "reorderTopSites")
         {
             await UpdateTopSitesAsync(core, root, type);
+            return;
+        }
+        if (type == "addTopSite")
+        {
+            await AddTopSiteAsync(core, root);
             return;
         }
         if (type == "editTopSite")
@@ -4002,6 +4252,9 @@ public partial class MainWindow : Window
                 break;
             case "doNotTrackEnabled":
                 _settings.DoNotTrackEnabled = value.GetBoolean();
+                break;
+            case "torRoutingEnabled":
+                _settings.TorRoutingEnabled = value.GetBoolean();
                 break;
             case "noScriptEnabled":
                 _settings.NoScriptEnabled = value.GetBoolean();
@@ -4204,6 +4457,7 @@ public partial class MainWindow : Window
             },
             httpsOnlyEnabled = _settings.HttpsOnlyEnabled,
             doNotTrackEnabled = _settings.DoNotTrackEnabled,
+            torRoutingEnabled = _settings.TorRoutingEnabled,
             searchPromoFilterEnabled = _settings.SearchPromoFilterEnabled,
             stripTrackingParameters = _settings.StripTrackingParameters,
             aiPinned = _settings.AiPinned,
@@ -4936,6 +5190,12 @@ public partial class MainWindow : Window
     private void InitializeMenu()
     {
         MenuButton.Click += (_, _) => OpenMenu();
+        ExtensionsMenuButton.Click += (_, _) => OpenExtensionsMenu();
+        ExtensionsMenuStore.Click += (_, _) =>
+        {
+            ExtensionsMenu.IsOpen = false;
+            _ = OpenStoreAsync();
+        };
         Deactivated += (_, _) => SoftMenu.CloseOpen();
 
         AddItem(MenuUpdate, async () =>
@@ -4978,6 +5238,7 @@ public partial class MainWindow : Window
         var version = _availableUpdate?.TargetFullRelease.Version.ToString() ?? _legacyUpdate?.Version;
         MenuUpdate.Content = _updateBusy ? _updateStatus : "Обновить до " + version;
         MenuUpdate.IsEnabled = !_updateBusy && (_availableUpdate is not null || _legacyUpdate is not null);
+        MenuVersionText.Text = "3rad " + UpdateService.CurrentVersion;
         MenuCheckUpdates.IsEnabled = !_updateBusy;
         MenuCheckUpdates.ToolTip = _updateBusy ? _updateStatus : "Повторно проверить обновления";
         MenuTracking.IsChecked = _settings.TrackingProtectionEnabled;

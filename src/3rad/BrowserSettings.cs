@@ -14,11 +14,17 @@ internal sealed class BrowserSettings
     public bool ShowBookmarksBar { get; set; } = true;
     public List<string> TopSitesOrder { get; set; } = [];
     public List<string> HiddenTopSites { get; set; } = [];
+    /// <summary>Start-page tiles the user added by hand (the "+" tile).</summary>
+    public List<CustomTopSite> CustomTopSites { get; set; } = [];
     public bool TrackingProtectionEnabled { get; set; } = true;
     // Empty means follow the legacy boolean until the user chooses a new explicit level.
     public string TrackingProtectionLevel { get; set; } = "";
     public bool HttpsOnlyEnabled { get; set; } = true;
     public bool DoNotTrackEnabled { get; set; } = true;
+
+    /// <summary>Routes .onion through the local Tor SOCKS proxy. Off by default: the PAC script it needs
+    /// replaces the system proxy for every site, so VPN apps in system-proxy mode would be bypassed.</summary>
+    public bool TorRoutingEnabled { get; set; } = false;
     public bool NoScriptEnabled { get; set; }
     public string NoScriptMode { get; set; } = "strict";
     public List<string> TrustedScriptSites { get; set; } = [];
@@ -74,6 +80,7 @@ internal sealed class BrowserSettings
         settings.Extensions ??= [];
         settings.TopSitesOrder ??= [];
         settings.HiddenTopSites ??= [];
+        settings.CustomTopSites ??= [];
         settings.TopSiteOverrides ??= new(StringComparer.OrdinalIgnoreCase);
         settings.FlagValues ??= new(StringComparer.Ordinal);
         if (settings.FlagsVersion < BrowserFlags.CurrentVersion)
@@ -89,3 +96,6 @@ public sealed record CustomSearchEngine(string Id, string Name, string UrlTempla
 
 /// <summary>User changes to one start-page tile. Null means "not changed".</summary>
 public sealed record TopSiteOverride(string? Title, string? IconDataUrl);
+
+/// <summary>A start-page tile added by the user: the address and an optional name.</summary>
+public sealed record CustomTopSite(string Url, string Title);
