@@ -128,6 +128,9 @@ public partial class MainWindow : Window
             : null;
         _pendingStartupNavigation = privateStartUrl;
         InitializeComponent();
+        // The address-bar icon is set from code (site icon, lock or vector search). Set it before the first tab,
+        // so no font glyph (which some Windows installs draw as a square) is ever shown.
+        UpdateSiteInfoButton();
         // On small or strongly scaled screens the default size would push the toolbar off screen.
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
@@ -1403,6 +1406,8 @@ public partial class MainWindow : Window
                 CancelImageRequestsFor(core);
                 _torPendingNavigations.Remove(core);
                 _torAllowedNavigations.RemoveWhere(item => ReferenceEquals(item.Core, core));
+                // Pending adult-site confirmations hold the closed view; drop them with the tab.
+                _adultAllowedNavigations.RemoveWhere(item => ReferenceEquals(item.Core, core));
             }
             BrowserHost.Children.Remove(tab.View);
             tab.View.Dispose();
@@ -2670,6 +2675,19 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Right-click menu of a tab: larger rows with icons, grouped by purpose.</summary>
+    // Outline icons for the tab menu (24-unit grid, stroked). Vector paths draw the same on every install.
+    private const string MenuIconPin = "M12 17v5 M5 9l7-7 7 7 M8 9v5l-3 3h14l-3-3V9";
+    private const string MenuIconUnpin = "M12 17v5 M5 9l7-7 7 7 M8 9v5l-3 3h14l-3-3V9 M3 3l18 18";
+    private const string MenuIconRefresh = "M20 12a8 8 0 1 1-2.3-5.6 M20 4v5h-5";
+    private const string MenuIconCopy = "M9 9h11v11H9z M5 15V5h10";
+    private const string MenuIconPip = "M3 5h18v14H3z M12 12h6v4h-6z";
+    private const string MenuIconWindow = "M14 4h6v6 M20 4l-8 8 M18 14v6H4V6h6";
+    private const string MenuIconPrint = "M7 9V3h10v6 M6 18H4v-8h16v8h-2 M7 14h10v7H7z";
+    private const string MenuIconCode = "M8 8l-4 4 4 4 M16 8l4 4-4 4 M14 5l-4 14";
+    private const string MenuIconClose = "M6 6l12 12 M18 6L6 18";
+    private const string MenuIconCloseOthers = "M4 6h9 M4 12h9 M4 18h9 M16 9l4 3-4 3";
+    private const string MenuIconPrivate = "M4 14a8 8 0 0 1 16 0 M3 14h18 M8 18v2 M16 18v2";
+
     private ContextMenu BuildTabMenu(BrowserTab tab)
     {
         var menu = new ContextMenu
@@ -2677,55 +2695,78 @@ public partial class MainWindow : Window
             Background = (Brush)FindResource("PageBackground"),
             BorderBrush = (Brush)FindResource("StrokeBrush"),
             BorderThickness = new Thickness(1),
-            Padding = new Thickness(6),
+            Padding = new Thickness(8),
             HasDropShadow = true,
-            FontSize = 14,
-            MinWidth = 260
+            FontSize = 15,
+            MinWidth = 300,
         };
-        void Add(string header, Action action, string glyph, bool enabled = true)
+        var iconBrush = (Brush)FindResource("MutedForeground");
+
+        // A header row with the page's name, so the menu is clearly about this tab.
+        var title = string.IsNullOrWhiteSpace(tab.Title) ? InternalPages.GetAddress(tab.Url) : tab.Title;
+        menu.Items.Add(new MenuItem
+        {
+            Header = new TextBlock
+            {
+                Text = title,
+                FontWeight = FontWeights.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 280,
+            },
+            IsEnabled = false,
+            Padding = new Thickness(10, 8, 10, 8),
+            Margin = new Thickness(0, 0, 0, 4),
+        });
+
+        void Add(string header, Action action, string outline, bool enabled = true)
         {
             var item = new MenuItem
             {
                 Header = header,
                 IsEnabled = enabled,
-                Height = 38,
-                Padding = new Thickness(6, 0, 18, 0),
-                Icon = new TextBlock
+                Height = 44,
+                Padding = new Thickness(4, 0, 22, 0),
+                Icon = new System.Windows.Shapes.Path
                 {
-                    Text = glyph,
-                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                    FontSize = 15,
-                    VerticalAlignment = VerticalAlignment.Center,
+                    Data = Geometry.Parse(outline),
+                    Stroke = iconBrush,
+                    StrokeThickness = 1.6,
+                    StrokeLineJoin = PenLineJoin.Round,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round,
+                    Width = 18,
+                    Height = 18,
+                    Stretch = Stretch.Uniform,
                     HorizontalAlignment = HorizontalAlignment.Center,
-                    Width = 22
-                }
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
             };
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
-        void Group() => menu.Items.Add(new Separator { Margin = new Thickness(8, 4, 8, 4) });
+        void Group() => menu.Items.Add(new Separator { Margin = new Thickness(10, 6, 10, 6) });
         CoreWebView2? Core() => tab.View?.CoreWebView2;
         var isWeb = BrowserHistoryStore.IsWebUrl(tab.Url);
 
         Add(tab.IsPinned ? "Открепить вкладку" : "Закрепить вкладку", () => SetTabPinned(tab, !tab.IsPinned),
-            tab.IsPinned ? "\uE77A" : "\uE718");
+            tab.IsPinned ? MenuIconUnpin : MenuIconPin);
         Group();
-        Add("Обновить", () => Core()?.Reload(), "\uE72C", Core() is not null);
-        Add("Дублировать вкладку", () => _ = CreateTabAsync(tab.Url), "\uE8C8", isWeb);
-        Add("Картинка в картинке", () => _ = EnterPictureInPictureAsync(tab), "\uE8A7", Core() is not null && isWeb);
+        Add("Обновить", () => Core()?.Reload(), MenuIconRefresh, Core() is not null);
+        Add("Дублировать вкладку", () => _ = CreateTabAsync(tab.Url), MenuIconCopy, isWeb);
+        Add("Картинка в картинке", () => _ = EnterPictureInPictureAsync(tab), MenuIconPip, Core() is not null && isWeb);
         Group();
-        Add("Открыть в новом окне", () => new MainWindow(privateBrowsing: false, privateStartUrl: tab.Url).Show(), "\uE8A7", isWeb);
-        Add("Открыть в окне инкогнито", () => new MainWindow(privateBrowsing: true, privateStartUrl: tab.Url).Show(), "\uE8A7", isWeb);
-        Add("Копировать адрес", () => Clipboard.SetText(tab.Url), "\uE8C8", isWeb);
-        Add("Печать или PDF…", () => PrintPage(Core()), "\uE749", isWeb && Core() is not null);
-        Add("Исходный код (DevTools)", () => Core()?.OpenDevToolsWindow(), "\uE943", Core() is not null && isWeb);
+        Add("Открыть в новом окне", () => new MainWindow(privateBrowsing: false, privateStartUrl: tab.Url).Show(), MenuIconWindow, isWeb);
+        Add("Открыть в окне инкогнито", () => new MainWindow(privateBrowsing: true, privateStartUrl: tab.Url).Show(), MenuIconPrivate, isWeb);
+        Add("Копировать адрес", () => Clipboard.SetText(tab.Url), MenuIconCopy, isWeb);
+        Add("Печать или PDF…", () => PrintPage(Core()), MenuIconPrint, isWeb && Core() is not null);
+        Add("Исходный код (DevTools)", () => Core()?.OpenDevToolsWindow(), MenuIconCode, Core() is not null && isWeb);
         Group();
-        Add("Закрыть вкладку", () => _ = CloseTabAsync(tab), "\uE8BB");
+        Add("Закрыть вкладку", () => _ = CloseTabAsync(tab), MenuIconClose);
         Add("Закрыть остальные", () =>
         {
             foreach (var other in _tabs.Where(item => item != tab).ToArray())
                 _ = CloseTabAsync(other);
-        }, "\uE711", _tabs.Count > 1);
+        }, MenuIconCloseOthers, _tabs.Count > 1);
         return menu;
     }
 

@@ -9,14 +9,8 @@ on:
       - "web/**"
       - "scripts/Prepare-Branding.ps1"
       - ".github/workflows/mobile.yml"
-  pull_request:
-    branches: [main]
-    paths:
-      - "mobile/**"
-      - "src/3rad/Shared/**"
-      - "web/**"
-      - "scripts/Prepare-Branding.ps1"
-      - ".github/workflows/mobile.yml"
+  # Pull requests are not built here: the iOS and macOS jobs need the "xcode-27" runner, which hosted
+  # runners do not provide, so every PR touching web/ sat queued and was cancelled. Run it on main or by hand.
   workflow_dispatch:
 
 permissions:

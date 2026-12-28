@@ -50,6 +50,26 @@ internal static class CrashLog
         }
     }
 
+    // The log is append-only; without a cap a session with many repeated errors grew it without limit,
+    // and every write (on the UI thread) and every bug report read got slower with it.
+    private const long MaxLogBytes = 2L * 1024 * 1024;
+
+    private static void RotateIfLarge(string path)
+    {
+        try
+        {
+            if (new FileInfo(path) is { Exists: true, Length: > MaxLogBytes })
+                File.Move(path, Path.ChangeExtension(path, ".old.log"), overwrite: true);
+        }
+        catch (IOException)
+        {
+            // Rotation is housekeeping; if it fails the log simply keeps growing for now.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
     private static void Append(string header, string? details)
     {
         try
@@ -65,6 +85,7 @@ internal static class CrashLog
                 string? directory = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(directory))
                     Directory.CreateDirectory(directory);
+                RotateIfLarge(path);
                 File.AppendAllText(path, text);
             }
         }
