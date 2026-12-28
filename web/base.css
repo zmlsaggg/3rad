@@ -74,3 +74,9 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Scrollbars of the browser's own pages: a plain, draggable bar in the theme colors. */
+::-webkit-scrollbar { width:12px; height:12px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:var(--stroke); border:3px solid transparent; border-radius:8px; background-clip:content-box; min-height:44px; }
+::-webkit-scrollbar-thumb:hover { background:var(--muted); background-clip:content-box; }

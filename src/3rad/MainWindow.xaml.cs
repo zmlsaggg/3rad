@@ -607,8 +607,39 @@ public partial class MainWindow : Window
         TabBar.Children.Insert(insertAt, header);
         UpdateHeader(tab);
         Motion.Enter(header, offset: 5);
+        _ = RevealWatchdogAsync(tab);
         if (activate)
             await ActivateTabAsync(tab);
+    }
+
+    /// <summary>Schemes a web page may open in a tab. Anything else is handed to other programs, which 3rad does not do from a page.</summary>
+    private static bool IsPageScheme(string uri) =>
+        Uri.TryCreate(uri, UriKind.Absolute, out var parsed) &&
+        parsed.Scheme is "http" or "https" or "about" or "blob" or "data";
+
+    private void HandleExternalLink(BrowserTab tab, CoreWebView2 core, string uri, bool userInitiated)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (userInitiated)
+                DialogWindow.Show(this, "Ссылка открывается в другом приложении",
+                    "3rad не открывает программы по ссылкам со страниц. Скопируйте адрес и откройте его в нужном приложении.",
+                    accept: "Понятно");
+            // A new tab that was only meant for this link shows the start page instead of an empty background.
+            if (!tab.HasCompletedFirstNavigation && _tabs.Contains(tab) && tab.View?.CoreWebView2 is { } current)
+                current.Navigate(InternalPages.StartUrl);
+        });
+    }
+
+    /// <summary>
+    /// A tab stays hidden until its first navigation finishes. A page that never finishes (a stalled server,
+    /// a redirect into another app) would leave the tab on the background color, so it is shown after a while.
+    /// </summary>
+    private async Task RevealWatchdogAsync(BrowserTab tab)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(12));
+        if (!tab.HasCompletedFirstNavigation && _tabs.Contains(tab) && tab.View is not null && _activeTab == tab)
+            RevealTabAfterFirstDocument(tab);
     }
 
     private async Task ActivateTabAsync(BrowserTab tab)
@@ -1055,6 +1086,14 @@ public partial class MainWindow : Window
             if (InternalPages.IsInternal(args.Uri))
             {
                 core.Settings.IsScriptEnabled = true;
+                return;
+            }
+
+            // Links to other apps (tg://, mailto:, custom protocols) are not followed: the tab would wait forever.
+            if (!IsPageScheme(args.Uri))
+            {
+                args.Cancel = true;
+                HandleExternalLink(tab, core, args.Uri, args.IsUserInitiated);
                 return;
             }
 

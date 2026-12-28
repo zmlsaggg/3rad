@@ -84,14 +84,14 @@ public partial class MainWindow
             SaveAndApplySettings();
             SendSettingsState();
             SendStoreState();
-            MessageBox.Show(this,
+            DialogWindow.Show(this, "Импорт оформления",
                 $"Тема «{imported.Name}» импортирована и применена. Прочитана только цветовая палитра; код расширения не запускался.",
-                "Импорт оформления", MessageBoxButton.OK, MessageBoxImage.Information);
+                accept: "Понятно");
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Не удалось импортировать тему.\n\n" + ex.Message,
-                "Импорт оформления", MessageBoxButton.OK, MessageBoxImage.Warning);
+            DialogWindow.Show(this, "Импорт оформления", "Не удалось импортировать тему.\n\n" + ex.Message,
+                accept: "Понятно");
         }
     }
 }
