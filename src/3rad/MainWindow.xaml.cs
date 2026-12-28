@@ -151,6 +151,7 @@ public partial class MainWindow : Window
         Motion.Enabled = _settings.AnimationsEnabled;
 
         Loaded += OnLoaded;
+        DiagLog.StartHealthMonitor(() => $"tabs={_tabs.Count}");
         // The address-bar icon is set from code (site icon, lock or vector search). It needs the theme brushes,
         // which exist only after the XAML is loaded and the theme is applied, so it is set on Loaded.
         Loaded += (_, _) => UpdateSiteInfoButton();
