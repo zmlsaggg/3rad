@@ -2630,35 +2630,63 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Right-click menu of a tab: larger rows with icons, grouped by purpose.</summary>
     private ContextMenu BuildTabMenu(BrowserTab tab)
     {
-        var menu = new ContextMenu();
-        void Add(string header, Action action, bool enabled = true)
+        var menu = new ContextMenu
         {
-            var item = new MenuItem { Header = header, IsEnabled = enabled };
+            Background = (Brush)FindResource("PageBackground"),
+            BorderBrush = (Brush)FindResource("StrokeBrush"),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(6),
+            HasDropShadow = true,
+            FontSize = 14,
+            MinWidth = 260
+        };
+        void Add(string header, Action action, string glyph, bool enabled = true)
+        {
+            var item = new MenuItem
+            {
+                Header = header,
+                IsEnabled = enabled,
+                Height = 38,
+                Padding = new Thickness(6, 0, 18, 0),
+                Icon = new TextBlock
+                {
+                    Text = glyph,
+                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                    FontSize = 15,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Width = 22
+                }
+            };
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
+        void Group() => menu.Items.Add(new Separator { Margin = new Thickness(8, 4, 8, 4) });
         CoreWebView2? Core() => tab.View?.CoreWebView2;
         var isWeb = BrowserHistoryStore.IsWebUrl(tab.Url);
 
-        Add(tab.IsPinned ? "Открепить вкладку" : "Закрепить вкладку", () => SetTabPinned(tab, !tab.IsPinned));
-        menu.Items.Add(new Separator());
-        Add("Обновить", () => Core()?.Reload(), Core() is not null);
-        Add("Картинка в картинке", () => _ = EnterPictureInPictureAsync(tab), Core() is not null && isWeb);
-        Add("Дублировать вкладку", () => _ = CreateTabAsync(tab.Url), isWeb);
-        Add("Открыть в новом окне", () => new MainWindow(privateBrowsing: false, privateStartUrl: tab.Url).Show(), isWeb);
-        Add("Открыть в окне инкогнито", () => new MainWindow(privateBrowsing: true, privateStartUrl: tab.Url).Show(), isWeb);
-        Add("Копировать адрес", () => Clipboard.SetText(tab.Url), isWeb);
-        Add("Печать или PDF…", () => PrintPage(Core()), isWeb && Core() is not null);
-        Add("Исходный код (DevTools)", () => Core()?.OpenDevToolsWindow(), Core() is not null && isWeb);
-        menu.Items.Add(new Separator());
-        Add("Закрыть вкладку", () => _ = CloseTabAsync(tab));
+        Add(tab.IsPinned ? "Открепить вкладку" : "Закрепить вкладку", () => SetTabPinned(tab, !tab.IsPinned),
+            tab.IsPinned ? "\uE77A" : "\uE718");
+        Group();
+        Add("Обновить", () => Core()?.Reload(), "\uE72C", Core() is not null);
+        Add("Дублировать вкладку", () => _ = CreateTabAsync(tab.Url), "\uE8C8", isWeb);
+        Add("Картинка в картинке", () => _ = EnterPictureInPictureAsync(tab), "\uE8A7", Core() is not null && isWeb);
+        Group();
+        Add("Открыть в новом окне", () => new MainWindow(privateBrowsing: false, privateStartUrl: tab.Url).Show(), "\uE8A7", isWeb);
+        Add("Открыть в окне инкогнито", () => new MainWindow(privateBrowsing: true, privateStartUrl: tab.Url).Show(), "\uE8A7", isWeb);
+        Add("Копировать адрес", () => Clipboard.SetText(tab.Url), "\uE8C8", isWeb);
+        Add("Печать или PDF…", () => PrintPage(Core()), "\uE749", isWeb && Core() is not null);
+        Add("Исходный код (DevTools)", () => Core()?.OpenDevToolsWindow(), "\uE943", Core() is not null && isWeb);
+        Group();
+        Add("Закрыть вкладку", () => _ = CloseTabAsync(tab), "\uE8BB");
         Add("Закрыть остальные", () =>
         {
             foreach (var other in _tabs.Where(item => item != tab).ToArray())
                 _ = CloseTabAsync(other);
-        }, _tabs.Count > 1);
+        }, "\uE711", _tabs.Count > 1);
         return menu;
     }
 
@@ -2697,7 +2725,7 @@ public partial class MainWindow : Window
             !Uri.TryCreate(source, UriKind.Absolute, out var uri) ||
             uri.Scheme is not ("http" or "https"))
         {
-            SiteInfoButton.Content = SiteInfoContent(null, "\uE721");
+            SiteInfoButton.Content = SiteInfoContent(null, SearchIconPath, (Brush)FindResource("MutedForeground"));
             SiteInfoButton.Foreground = (Brush)FindResource("MutedForeground");
             SiteInfoButton.ToolTip = "Поиск или адрес";
             SiteInfoButton.IsEnabled = false;
@@ -2708,30 +2736,38 @@ public partial class MainWindow : Window
         // The site's own icon is shown when it is known; the lock stays in the tooltip and the popup.
         if (uri.Scheme == Uri.UriSchemeHttps)
         {
-            SiteInfoButton.Content = SiteInfoContent(source, "\uE72E");
+            SiteInfoButton.Content = SiteInfoContent(source, LockIconPath, (Brush)FindResource("AppForeground"));
             SiteInfoButton.Foreground = (Brush)FindResource("AppForeground");
             SiteInfoButton.ToolTip = "Соединение защищено (HTTPS)";
         }
         else
         {
-            SiteInfoButton.Content = SiteInfoContent(source, "\uE785");
+            SiteInfoButton.Content = SiteInfoContent(source, LockIconPath, InsecureBrush);
             SiteInfoButton.Foreground = InsecureBrush;
             SiteInfoButton.ToolTip = "Соединение не защищено (HTTP)";
         }
     }
 
-    /// <summary>The site icon, or a Segoe MDL2 glyph (set explicitly, so it never shows as a box) when there is none.</summary>
-    private object SiteInfoContent(string? pageUrl, string glyph)
+    // Vector outlines instead of font glyphs: they draw the same on every Windows install.
+    private const string SearchIconPath = "M6.5,11.5 A4.5,4.5 0 1 0 6.5,2.5 A4.5,4.5 0 1 0 6.5,11.5 Z M10,10 L14.5,14.5";
+    private const string LockIconPath = "M4,7 H12 V14 H4 Z M6,7 V5 A2,2 0 0 1 10,5 V7";
+
+    /// <summary>The site icon, or a vector outline (search for start pages, lock for sites) when there is none.</summary>
+    private object SiteInfoContent(string? pageUrl, string outline, Brush brush)
     {
         var path = string.IsNullOrEmpty(pageUrl) ? null : _faviconStore.GetFilePath(pageUrl);
         var image = path is null ? null : LoadFaviconImage(path);
         if (image is not null)
             return new Image { Source = image, Width = 16, Height = 16, Stretch = Stretch.Uniform };
-        return new TextBlock
+        return new System.Windows.Shapes.Path
         {
-            Text = glyph,
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 15,
+            Data = Geometry.Parse(outline),
+            Stroke = brush,
+            StrokeThickness = 1.4,
+            StrokeLineJoin = PenLineJoin.Round,
+            Width = 16,
+            Height = 16,
+            Stretch = Stretch.Uniform,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center
         };
