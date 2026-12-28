@@ -2387,7 +2387,7 @@ public partial class MainWindow : Window
         var bitmap = new RenderTargetBitmap(
             (int)Math.Ceiling(element.ActualWidth * dpi.DpiScaleX),
             (int)Math.Ceiling(element.ActualHeight * dpi.DpiScaleY),
-            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pre32bpp);
+            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
         bitmap.Render(element);
         bitmap.Freeze();
         return bitmap;
