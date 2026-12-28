@@ -407,6 +407,7 @@ public partial class MainWindow : Window
             // A bounded wait turns a silent hang into a message the user can act on.
             _environment = await _environmentTask.WaitAsync(TimeSpan.FromSeconds(45));
             CrashLog.Info("OnLoaded: WebView2 environment ready");
+            StartSessionCookieSaving();
 
             if (_pendingStartupNavigation is { } pendingNavigation)
             {
@@ -640,10 +641,21 @@ public partial class MainWindow : Window
             _lastExternalUrl = tab.Url;
 
         // A page whose renderer died while it was in the background reloads when it is selected again.
+        // Reloads are limited: a page whose renderer keeps dying (for example under heavy GPU load from a game)
+        // would otherwise reload again on every switch. After the limit the user reloads it by hand.
         if (tab.Crashed && tab.View?.CoreWebView2 is { } crashedCore)
         {
-            tab.Crashed = false;
-            crashedCore.Reload();
+            if (AllowAutoReload(tab))
+            {
+                tab.Crashed = false;
+                crashedCore.Reload();
+            }
+            else
+            {
+                tab.View.Visibility = Visibility.Collapsed;
+                StartupMessage.Text = Loc.T("ui.tabCrashed");
+                StartupMessage.Visibility = Visibility.Visible;
+            }
         }
 
         // The previous page stays on screen until the new one has painted. Hiding it first showed an
@@ -715,6 +727,7 @@ public partial class MainWindow : Window
 
             ConfigureWebView(tab, view.CoreWebView2);
             InitializeNativeProfilePrivacy(view.CoreWebView2);
+            RestoreSessionCookies(view.CoreWebView2);
             if (tab.PendingNavigation is { } pendingNavigation)
             {
                 tab.PendingNavigation = null;
@@ -1087,6 +1100,8 @@ public partial class MainWindow : Window
                 await HandleFlagsMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsBookmarks(args.Source))
                 await HandleBookmarksMessageAsync(core, args.WebMessageAsJson);
+            else if (InternalPages.IsError(args.Source))
+                HandleErrorMessage(core, args.WebMessageAsJson);
             else if (InternalPages.IsStart(args.Source))
                 await HandleImageGenerationMessageAsync(core, args.WebMessageAsJson);
             else if (!_isPrivateBrowsing && BrowserHistoryStore.IsWebUrl(args.Source))
@@ -1098,8 +1113,18 @@ public partial class MainWindow : Window
         // which never raises NavigationCompleted.
         core.SourceChanged += (_, _) =>
         {
+            // A tab that fell back to a blank page (for example after its page was discarded) keeps its address:
+            // the page is loaded again instead of replacing the saved address with about:blank.
+            if (core.Source == "about:blank" && BrowserHistoryStore.IsWebUrl(tab.Url))
+            {
+                core.Navigate(tab.Url);
+                return;
+            }
             var previousUrl = tab.Url;
-            tab.Url = core.Source;
+            // The error page stands in for the failed address, so the tab keeps that address.
+            tab.Url = InternalPages.IsError(core.Source) && _failedPages.TryGetValue(core, out var failed)
+                ? failed.Url
+                : core.Source;
             RefreshTabFavicon(tab, core.Source);
             if (!string.Equals(previousUrl, tab.Url, StringComparison.OrdinalIgnoreCase))
                 tab.AddressOverride = null;
@@ -1155,8 +1180,10 @@ public partial class MainWindow : Window
             _ = CaptureTabPreviewAsync(tab, core, delayMs: 2500);
             _ = DetectPageThemeAsync(tab, core);
         };
-        core.NavigationCompleted += (_, _) =>
+        core.NavigationCompleted += (_, args) =>
         {
+            if (!args.IsSuccess && ShowOwnErrorPage(core, args.WebErrorStatus))
+                return;
             UpdateTitle(tab, core);
             // A page that had crashed is back on screen once its reload completes.
             if (tab.Crashed)
@@ -3572,6 +3599,7 @@ public partial class MainWindow : Window
             case "deleteCookieSite":
                 await DeleteSiteCookiesAsync(core, root.TryGetProperty("domain", out var domainElement)
                     ? domainElement.GetString() : null);
+                await SaveSessionCookiesAsync();
                 await PostCookieSitesAsync(core);
                 break;
             case "openPasswordManager":
