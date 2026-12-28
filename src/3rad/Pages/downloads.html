@@ -29,6 +29,12 @@
     .item { display:grid; grid-template-columns:58px minmax(0,1fr) auto; align-items:center; gap:16px; padding:18px; border:1px solid var(--stroke); border-radius:20px; background:var(--surface); box-shadow:0 12px 32px -28px #0008; }
     .icon { display:grid; place-items:center; width:52px; height:52px; border:1px solid var(--stroke); border-radius:16px; color:var(--accent); background:var(--surface-strong); font-size:11px; font-weight:800; letter-spacing:.03em; overflow:hidden; }
     .icon img { width:28px; height:28px; object-fit:contain; }
+    .icon.thumb { cursor:zoom-in; }
+    .icon.thumb img { width:100%; height:100%; object-fit:cover; }
+    select.filter-date { min-height:36px; padding:0 12px; border:1px solid var(--stroke); border-radius:18px; color:var(--text); background:var(--surface); font:inherit; font-weight:600; }
+    .preview-card { width:min(900px,94vw); max-height:92vh; display:flex; flex-direction:column; gap:12px; }
+    .preview-card img { max-width:100%; max-height:76vh; object-fit:contain; border-radius:12px; align-self:center; }
+    .preview-card .name { font-size:14px; }
     .modal { position:fixed; inset:0; display:grid; place-items:center; background:rgba(0,0,0,.45); z-index:10; }
     .modal-card { width:min(420px,92vw); padding:22px; border:1px solid var(--stroke); border-radius:18px; background:var(--surface); box-shadow:0 24px 60px -20px rgba(0,0,0,.5); }
     .modal p { margin:0 0 18px; font-size:14px; }
@@ -45,6 +51,7 @@
     @keyframes travel { from { transform:translateX(0) } to { transform:translateX(210%) } }
     .actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:7px; }
     .actions .button { min-height:36px; padding:0 12px; font-size:12px; }
+    .actions .button.danger { color:#c42b1c; }
     .empty { padding:70px 20px; border:1px dashed var(--stroke); border-radius:22px; color:var(--muted); text-align:center; }
     .empty b { display:block; margin-bottom:6px; color:var(--text); font-size:17px; }
     footer { display:flex; justify-content:space-between; gap:16px; margin-top:24px; color:var(--muted); font-size:12px; }
@@ -78,6 +85,11 @@
       <button class="filter" data-filter="InProgress" aria-pressed="false">Загружаются</button>
       <button class="filter" data-filter="Completed" aria-pressed="false">Завершённые</button>
       <button class="filter" data-filter="Interrupted" aria-pressed="false">Прерванные</button>
+      <select id="date-filter" class="filter-date" aria-label="Период">
+        <option value="all">Все даты</option>
+        <option value="today">Сегодня</option>
+        <option value="week">За 7 дней</option>
+      </select>
       <span id="count"></span>
     </div>
     <section id="list" aria-live="polite"></section>
@@ -92,6 +104,31 @@
     const count = document.getElementById('count');
     let items = [];
     let filter = 'all';
+    let dateRange = 'all';
+
+    function inDateRange(item) {
+      if (dateRange === 'all' || !item.startedUtc) return true;
+      const started = new Date(item.startedUtc).getTime();
+      const now = new Date();
+      if (dateRange === 'today') return started >= new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      return started >= now.getTime() - 7 * 86400000;
+    }
+
+    function openPreview(item) {
+      const overlay = document.createElement('div');
+      overlay.className = 'modal';
+      const card = document.createElement('div');
+      card.className = 'modal-card preview-card';
+      const name = Object.assign(document.createElement('div'), { className: 'name', textContent: item.fileName });
+      const image = Object.assign(document.createElement('img'), { src: item.previewDataUrl, alt: item.fileName });
+      const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+      const onKey = event => { if (event.key === 'Escape') close(); };
+      overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+      document.addEventListener('keydown', onKey);
+      card.append(name, image);
+      overlay.append(card);
+      document.body.append(overlay);
+    }
 
     function button(label, type, index, enabled) {
       const item = document.createElement('button');
@@ -103,16 +140,41 @@
       return item;
     }
 
+    function previewButton(item) {
+      const b = document.createElement('button');
+      b.className = 'button';
+      b.type = 'button';
+      b.textContent = 'Предпросмотр';
+      b.addEventListener('click', () => openPreview(item));
+      return b;
+    }
+
+    function removeButton(label, index, enabled, onClick) {
+      const b = document.createElement('button');
+      b.className = 'button danger';
+      b.type = 'button';
+      b.textContent = label;
+      b.disabled = !enabled;
+      b.addEventListener('click', onClick);
+      return b;
+    }
+
     function render() {
       const query = search.value.trim().toLocaleLowerCase();
       const filtered = items.map((item, index) => ({...item, index}))
         .filter(item => filter === 'all' || item.state === filter)
+        .filter(inDateRange)
         .filter(item => !query || (item.fileName + ' ' + item.sourceUri).toLocaleLowerCase().includes(query));
       list.replaceChildren(...filtered.map(item => {
         const card = document.createElement('article');
         card.className = 'item';
         const icon = Object.assign(document.createElement('div'), {className:'icon', textContent:item.typeLabel || 'FILE'});
-        if (item.iconDataUrl) icon.replaceChildren(Object.assign(document.createElement('img'), {src:item.iconDataUrl, alt:''}));
+        if (item.previewDataUrl) {
+          icon.className = 'icon thumb';
+          icon.title = 'Предпросмотр';
+          icon.replaceChildren(Object.assign(document.createElement('img'), {src:item.previewDataUrl, alt:''}));
+          icon.addEventListener('click', () => openPreview(item));
+        } else if (item.iconDataUrl) icon.replaceChildren(Object.assign(document.createElement('img'), {src:item.iconDataUrl, alt:''}));
         const content = document.createElement('div'); content.className = 'content';
         const name = Object.assign(document.createElement('div'), {className:'name', textContent:item.fileName});
         const meta = Object.assign(document.createElement('div'), {className:'meta', textContent:item.statusText + ' · ' + item.startedAt});
@@ -125,8 +187,13 @@
         content.append(name,meta,source,track,detail);
         const actions = document.createElement('div'); actions.className='actions';
         actions.append(button('Открыть','open',item.index,item.canOpen),button('Показать','reveal',item.index,item.canReveal));
+        if (item.previewDataUrl) actions.append(previewButton(item));
         if(item.canCancel) actions.append(button('Отменить','cancel',item.index,true));
         if(item.canResume) actions.append(button('Продолжить','resume',item.index,true));
+        // Two separate removals: the list entry, or the file on disk.
+        actions.append(removeButton('Убрать из списка', item.index, true, () => post({type:'remove', index:item.index})));
+        actions.append(removeButton('Удалить файл', item.index, item.canDeleteFile, () =>
+          askConfirm('Удалить файл «' + item.fileName + '» с диска? Запись в списке останется.', 'Удалить файл', () => post({type:'deleteFile', index:item.index}))));
         card.append(icon,content,actions);
         return card;
       }));
@@ -135,6 +202,7 @@
     }
 
     search.addEventListener('input',render);
+    document.getElementById('date-filter').addEventListener('change', event => { dateRange = event.target.value; render(); });
     document.querySelectorAll('[data-filter]').forEach(button => button.addEventListener('click',()=>{
       filter=button.dataset.filter;
       document.querySelectorAll('[data-filter]').forEach(x=>x.setAttribute('aria-pressed',String(x===button)));

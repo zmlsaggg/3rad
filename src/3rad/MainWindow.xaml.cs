@@ -149,6 +149,11 @@ public partial class MainWindow : Window
         Motion.Enabled = _settings.AnimationsEnabled;
 
         Loaded += OnLoaded;
+        // The window appears only when the first page is ready (see RevealWindow), so users never see a
+        // loading screen. Everything else keeps starting in the background.
+        Opacity = 0;
+        _ = Task.Delay(TimeSpan.FromSeconds(5)).ContinueWith(_ => Dispatcher.BeginInvoke(RevealWindow),
+            TaskScheduler.Default);
         Closing += OnClosing;
         Closed += async (_, _) =>
         {
@@ -440,6 +445,7 @@ public partial class MainWindow : Window
             var detail = ex is TimeoutException
                 ? "WebView2 не ответил за 45 секунд. Закройте все окна msedgewebview2.exe в диспетчере задач и запустите 3rad снова."
                 : ex.Message;
+            RevealWindow();
             StartupMessage.Text =
                 "Не удалось запустить WebView2. Установите Microsoft Edge WebView2 Runtime.\n\n" + detail;
             StartupMessage.Visibility = Visibility.Visible;
@@ -861,8 +867,20 @@ public partial class MainWindow : Window
 
         tab.View.Visibility = Visibility.Visible;
         StartupMessage.Visibility = Visibility.Collapsed;
+        RevealWindow();
         tab.View.Focus();
         HideOtherViewsAfterPaint(tab);
+    }
+
+    private bool _windowRevealed;
+
+    /// <summary>Makes the window visible once, when its first page is painted (or after a fallback delay).</summary>
+    private void RevealWindow()
+    {
+        if (_windowRevealed)
+            return;
+        _windowRevealed = true;
+        Opacity = 1;
     }
 
     /// <summary>Hides the other tabs' views once the selected one has been drawn for a moment.</summary>
@@ -2719,12 +2737,52 @@ public partial class MainWindow : Window
             sourceUri = item.SourceUri,
             iconDataUrl = string.IsNullOrEmpty(item.SourceUri) ? null : _faviconStore.GetDataUrl(item.SourceUri),
             startedAt = item.StartedAt.ToString("dd.MM.yyyy HH:mm"),
+            startedUtc = item.StartedUtc.ToString("o"),
             canOpen = item.CanOpen,
             canReveal = item.CanReveal,
             canCancel = item.CanCancel,
-            canResume = item.CanResume
+            canResume = item.CanResume,
+            canDeleteFile = item.CanDeleteFile,
+            fileDeleted = item.FileDeleted,
+            previewDataUrl = GetDownloadPreview(item)
         })
     }, JsonSerializerOptions.Web);
+
+    // Thumbnails for downloaded images, read once per file version and kept in memory.
+    private readonly Dictionary<string, string> _downloadPreviewCache = new(StringComparer.OrdinalIgnoreCase);
+    private const long MaxPreviewBytes = 3 * 1024 * 1024;
+    private static readonly HashSet<string> PreviewExtensions =
+        new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp" };
+
+    private string? GetDownloadPreview(BrowserDownloadItem item)
+    {
+        if (!item.CanOpen || !PreviewExtensions.Contains(Path.GetExtension(item.FilePath)))
+            return null;
+        try
+        {
+            var info = new FileInfo(item.FilePath);
+            if (info.Length > MaxPreviewBytes)
+                return null;
+            var key = $"{item.FilePath}|{info.LastWriteTimeUtc.Ticks}|{info.Length}";
+            if (_downloadPreviewCache.TryGetValue(key, out var cached))
+                return cached;
+            var mime = Path.GetExtension(item.FilePath).ToLowerInvariant() switch
+            {
+                ".jpg" or ".jpeg" => "image/jpeg",
+                ".gif" => "image/gif",
+                ".webp" => "image/webp",
+                ".bmp" => "image/bmp",
+                _ => "image/png"
+            };
+            var url = $"data:{mime};base64,{Convert.ToBase64String(File.ReadAllBytes(item.FilePath))}";
+            _downloadPreviewCache[key] = url;
+            return url;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
 
     private void SendDownloadsState()
     {
@@ -2772,6 +2830,37 @@ public partial class MainWindow : Window
         var item = _downloadItems[index];
         switch (type)
         {
+            case "remove":
+                // Removes only the list entry. The file on disk is kept.
+                if (item.CanCancel)
+                    item.Cancel();
+                _downloadItems.RemoveAt(index);
+                SaveDownloadHistory();
+                SendDownloadsState();
+                return;
+            case "deleteFile":
+                // Removes only the file. The entry stays and shows that the file was deleted.
+                if (item.CanDeleteFile)
+                {
+                    try
+                    {
+                        File.Delete(item.FilePath);
+                        item.MarkFileDeleted();
+                    }
+                    catch (IOException ex)
+                    {
+                        CrashLog.Write("download file delete", ex);
+                        DialogWindow.Show(this, "Файл не удалён",
+                            "Файл занят другой программой или недоступен.\n\n" + ex.Message, accept: "Понятно");
+                    }
+                    catch (UnauthorizedAccessException ex)
+                    {
+                        CrashLog.Write("download file delete", ex);
+                        DialogWindow.Show(this, "Файл не удалён",
+                            "Нет доступа к файлу.\n\n" + ex.Message, accept: "Понятно");
+                    }
+                }
+                break;
             case "open" when item.CanOpen:
                 Process.Start(new ProcessStartInfo { FileName = item.FilePath, UseShellExecute = true });
                 break;
