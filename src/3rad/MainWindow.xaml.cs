@@ -128,6 +128,7 @@ public partial class MainWindow : Window
             : null;
         _pendingStartupNavigation = privateStartUrl;
         InitializeComponent();
+        ReloadButton.Content = BuildReloadIcon();
         // The address-bar icon is set from code (site icon, lock or vector search). Set it before the first tab,
         // so no font glyph (which some Windows installs draw as a square) is ever shown.
         UpdateSiteInfoButton();
@@ -1086,6 +1087,7 @@ public partial class MainWindow : Window
 
         core.NavigationStarting += (_, args) =>
         {
+            SetTabLoading(tab, true);
             if (InternalPages.IsInternal(args.Uri))
             {
                 core.Settings.IsScriptEnabled = true;
@@ -1103,6 +1105,7 @@ public partial class MainWindow : Window
             if (TorService.IsOnionUrl(tab.Url) && IsClearnetHttpResource(args.Uri))
             {
                 args.Cancel = true;
+                SetTabLoading(tab, false);
                 if (args.IsUserInitiated)
                 {
                     Dispatcher.BeginInvoke(() => DialogWindow.Show(
@@ -1242,6 +1245,7 @@ public partial class MainWindow : Window
         };
         core.NavigationCompleted += (_, args) =>
         {
+            SetTabLoading(tab, false);
             if (!args.IsSuccess && ShowOwnErrorPage(core, args.WebErrorStatus))
                 return;
             UpdateTitle(tab, core);
@@ -1330,6 +1334,7 @@ public partial class MainWindow : Window
                 !_adultHostsAllowed.Contains(HostKey(args.Uri)))
             {
                 args.Cancel = true;
+                SetTabLoading(ownerTab, false);
                 ShowAdultNotice(ownerTab, core, args.Uri);
                 return;
             }
@@ -1587,7 +1592,7 @@ public partial class MainWindow : Window
 
         try
         {
-            await Task.Delay(95, cancellation.Token);
+            await Task.Delay(150, cancellation.Token);
             var history = await Task.Run(() => _historyStore.Search(query, limit: 12), cancellation.Token);
             if (version != Volatile.Read(ref _addressSuggestionVersion) ||
                 !AddressBox.IsKeyboardFocused ||
@@ -2940,6 +2945,7 @@ public partial class MainWindow : Window
     /// <summary>Lock in the address bar: closed for HTTPS, red and open for HTTP, search icon for app pages.</summary>
     private void UpdateSiteInfoButton()
     {
+        UpdateReloadSpinner();
         var source = _activeTab?.View?.CoreWebView2?.Source ?? _activeTab?.Url ?? string.Empty;
         if (_activeTab is null || InternalPages.IsInternal(source) ||
             !Uri.TryCreate(source, UriKind.Absolute, out var uri) ||
@@ -2971,6 +2977,7 @@ public partial class MainWindow : Window
     // Vector outlines instead of font glyphs: they draw the same on every Windows install.
     private const string SearchIconPath = "M6.5,11.5 A4.5,4.5 0 1 0 6.5,2.5 A4.5,4.5 0 1 0 6.5,11.5 Z M10,10 L14.5,14.5";
     private const string LockIconPath = "M4,7 H12 V14 H4 Z M6,7 V5 A2,2 0 0 1 10,5 V7";
+    private const string OpenLockIconPath = "M4,7 H12 V14 H4 Z M6,7 V5 A2,2 0 0 1 10,5";
 
     /// <summary>The site icon, or a vector outline (search for start pages, lock for sites) when there is none.</summary>
     private object SiteInfoContent(string? pageUrl, string outline, Brush brush)
@@ -3017,21 +3024,138 @@ public partial class MainWindow : Window
             ? "Подключение защищено (HTTPS): данные передаются в зашифрованном виде."
             : "Подключение не защищено (HTTP): пароли и cookies могут быть перехвачены в сети.";
         SiteInfoConnection.Foreground = secure ? (Brush)FindResource("MutedForeground") : InsecureBrush;
+        SiteInfoLock.Data = Geometry.Parse(secure ? LockIconPath : OpenLockIconPath);
+        SiteInfoLock.Stroke = secure ? (Brush)FindResource("MutedForeground") : InsecureBrush;
         SiteInfoUpgradeButton.Visibility = secure ? Visibility.Collapsed : Visibility.Visible;
-        SiteInfoSoundButton.Content = core.IsMuted ? "Включить звук сайта" : "Выключить звук сайта";
-        SiteInfoMicButton.Content = _blockedMedia.Contains(MediaBlockKey(uri.IdnHost, CoreWebView2PermissionKind.Microphone))
-            ? "Микрофон: заблокирован (разрешить)" : "Микрофон: спрашивать (заблокировать)";
-        SiteInfoCamButton.Content = _blockedMedia.Contains(MediaBlockKey(uri.IdnHost, CoreWebView2PermissionKind.Camera))
-            ? "Камера: заблокирована (разрешить)" : "Камера: спрашивать (заблокировать)";
+        // A tick means "on": sound playing, microphone and camera allowed.
+        SiteInfoSoundButton.Content = BuildToggleRow("Звук сайта", !core.IsMuted);
+        SiteInfoMicButton.Content = BuildToggleRow("Микрофон",
+            !_blockedMedia.Contains(MediaBlockKey(uri.IdnHost, CoreWebView2PermissionKind.Microphone)));
+        SiteInfoCamButton.Content = BuildToggleRow("Камера",
+            !_blockedMedia.Contains(MediaBlockKey(uri.IdnHost, CoreWebView2PermissionKind.Camera)));
         SiteInfoCookies.Text = "Считаю cookies…";
+        SiteInfoCookieListScroll.Visibility = Visibility.Collapsed;
         SiteInfoPopup.IsOpen = true;
 
-        var count = (await core.CookieManager.GetCookiesAsync(string.Empty))
-            .Count(cookie => CookieBelongsTo(cookie.Domain, uri.IdnHost));
-        if (_siteInfoCore == core)
-            SiteInfoCookies.Text = count == 0 ? "Cookies сайта нет." : "Cookies сайта: " + count;
+        var cookies = await core.CookieManager.GetCookiesAsync(string.Empty);
+        if (_siteInfoCore != core)
+            return;
+        var own = cookies.Where(cookie => CookieBelongsTo(cookie.Domain, uri.IdnHost)).ToList();
+        var third = cookies.Where(cookie => !CookieBelongsTo(cookie.Domain, uri.IdnHost)).ToList();
+        var trackers = third.Count(cookie => IsKnownTracker(cookie.Domain));
+        SiteInfoCookies.Text = own.Count + third.Count == 0
+            ? "Cookies нет."
+            : $"Cookies сайта: {own.Count}. Сторонних: {third.Count}, из них трекеров: {trackers}.";
+        // Names and domains only: cookie values are never shown.
+        var lines = third
+            .Select(cookie => (IsKnownTracker(cookie.Domain) ? "трекер" : "сторонний") + " · " +
+                              cookie.Domain.TrimStart('.') + " · " + cookie.Name)
+            .Concat(own.Select(cookie => "сайт · " + cookie.Domain.TrimStart('.') + " · " + cookie.Name))
+            .Take(80)
+            .ToList();
+        SiteInfoCookieList.Text = string.Join("\n", lines);
+        SiteInfoCookieListScroll.Visibility = lines.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    private static readonly string[] KnownTrackerDomains =
+    [
+        "google-analytics.com", "googletagmanager.com", "doubleclick.net", "facebook.net", "hotjar.com",
+        "mixpanel.com", "criteo.com", "scorecardresearch.com", "adnxs.com", "taboola.com", "outbrain.com",
+    ];
+
+    /// <summary>A short list of well-known analytics and advertising domains. Not a complete tracker database.</summary>
+    private static bool IsKnownTracker(string cookieDomain)
+    {
+        var domain = cookieDomain.TrimStart('.').ToLowerInvariant();
+        return KnownTrackerDomains.Any(tracker =>
+            domain == tracker || domain.EndsWith("." + tracker, StringComparison.Ordinal));
+    }
+
+    /// <summary>A setting row with a check box: a tick when it is on, an empty box when it is off.</summary>
+    private object BuildToggleRow(string label, bool on)
+    {
+        var box = new Border
+        {
+            Width = 18,
+            Height = 18,
+            CornerRadius = new CornerRadius(5),
+            BorderThickness = new Thickness(1.6),
+            BorderBrush = (Brush)FindResource("MutedForeground"),
+            Background = on ? (Brush)FindResource("ActionBrush") : Brushes.Transparent,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        if (on)
+        {
+            box.Child = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse("M4,9.5 L7.5,13 L14,5.5"),
+                Stroke = (Brush)FindResource("PageBackground"),
+                StrokeThickness = 2,
+                StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                Width = 18,
+                Height = 18,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+        }
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children =
+            {
+                box,
+                new TextBlock { Text = label, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center },
+            },
+        };
+    }
+
+    // ---- Reload button: turns while the active tab loads, including after F5 ----
+
+    private readonly RotateTransform _reloadIconRotation = new();
+    private bool _reloadSpinning;
+
+    private object BuildReloadIcon() => new TextBlock
+    {
+        Text = "\uE72C",
+        FontFamily = (FontFamily)FindResource("IconFont"),
+        FontSize = 15,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        RenderTransformOrigin = new Point(0.5, 0.5),
+        RenderTransform = _reloadIconRotation,
+    };
+
+    private void SetTabLoading(BrowserTab tab, bool loading)
+    {
+        tab.IsLoading = loading;
+        if (ReferenceEquals(_activeTab, tab))
+            UpdateReloadSpinner();
+    }
+
+    private void UpdateReloadSpinner()
+    {
+        var loading = _activeTab?.IsLoading == true;
+        // A reload during a spin keeps the same turn going: the state does not change, so nothing restarts.
+        if (loading == _reloadSpinning)
+            return;
+        _reloadSpinning = loading;
+        if (loading)
+        {
+            _reloadIconRotation.BeginAnimation(RotateTransform.AngleProperty,
+                new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9))
+                {
+                    RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever,
+                });
+        }
+        else
+        {
+            _reloadIconRotation.BeginAnimation(RotateTransform.AngleProperty, null);
+            _reloadIconRotation.Angle = 0;
+        }
+    }
     private static bool CookieBelongsTo(string cookieDomain, string host)
     {
         var domain = cookieDomain.TrimStart('.').ToLowerInvariant();
