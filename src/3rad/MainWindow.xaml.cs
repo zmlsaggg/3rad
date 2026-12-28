@@ -2783,6 +2783,10 @@ public partial class MainWindow : Window
             image.Freeze();
             tab.Preview = image;
         }
+        catch (ObjectDisposedException)
+        {
+            // The tab was closed or its view was released while the capture was pending: nothing to show.
+        }
         catch (Exception ex)
         {
             // A preview is cosmetic; a failed capture must never disturb browsing.
