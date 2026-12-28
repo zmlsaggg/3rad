@@ -176,6 +176,17 @@ public partial class MainWindow : Window
                 await CleanupPrivateProfileAsync();
         };
         PreviewKeyDown += OnPreviewKeyDown;
+        // Keyboard focus diagnostics: which element gets and loses focus, to find where typing is lost.
+        AddHandler(System.Windows.Input.Keyboard.GotKeyboardFocusEvent,
+            new System.Windows.Input.KeyboardFocusChangedEventHandler((_, e) =>
+                DiagLog.Event("focus got: " + (e.NewFocus as FrameworkElement)?.GetType().Name + " " +
+                                  (e.NewFocus as FrameworkElement)?.Name)), true);
+        AddHandler(System.Windows.Input.Keyboard.LostKeyboardFocusEvent,
+            new System.Windows.Input.KeyboardFocusChangedEventHandler((_, e) =>
+                DiagLog.Event("focus lost: " + (e.OldFocus as FrameworkElement)?.GetType().Name + " " +
+                                  (e.OldFocus as FrameworkElement)?.Name)), true);
+        Activated += (_, _) => DiagLog.Event("window activated");
+        Deactivated += (_, _) => DiagLog.Event("window deactivated");
 
         NewTabButton.Click += async (_, _) => await CreateTabAsync(InternalPages.StartUrl);
         TabScroller.PreviewMouseWheel += (_, e) =>
@@ -271,6 +282,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        DiagLog.Event("window drag (DragMove) from " + (e.OriginalSource as DependencyObject)?.GetType().Name);
         try { DragMove(); }
         catch (InvalidOperationException) { }
     }
@@ -1245,6 +1257,7 @@ public partial class MainWindow : Window
         };
         core.NavigationCompleted += (_, args) =>
         {
+            DiagLog.End("navigation completed " + (InternalPages.IsInternal(tab.Url) ? tab.Url : "web page"));
             SetTabLoading(tab, false);
             if (!args.IsSuccess && ShowOwnErrorPage(core, args.WebErrorStatus))
                 return;
@@ -2259,6 +2272,7 @@ public partial class MainWindow : Window
 
     private void BeginTabDrag(BrowserTab tab, Button header, Point pointer)
     {
+        DiagLog.Event("tab drag begin: " + tab.Url);
         var origin = header.TranslatePoint(new Point(0, 0), RootLayout);
         // The copy is taken from the live header, so the ghost has the same layout and colors as the tab.
         var ghost = new Border
@@ -2352,6 +2366,7 @@ public partial class MainWindow : Window
 
     private void EndTabDrag(bool commit)
     {
+        DiagLog.Event("tab drag end: commit=" + commit);
         var drag = _tabDrag;
         if (drag is null)
             return;
@@ -4120,6 +4135,7 @@ public partial class MainWindow : Window
 
     private async Task OpenInternalPageAsync(string page, string section = "")
     {
+        DiagLog.Step("open page " + page);
         var tab = _tabs.FirstOrDefault(IsOpenIn) ??
                   (InternalPages.IsInternal(_activeTab?.Url) ? _activeTab : null) ??
                   _tabs.FirstOrDefault(item => InternalPages.IsInternal(item.Url));
@@ -4130,8 +4146,10 @@ public partial class MainWindow : Window
         }
 
         await ActivateTabAsync(tab);
+        DiagLog.Step("tab activated");
         if (tab.View?.CoreWebView2 is { } core && (section.Length > 0 || !IsOpenIn(tab)))
             core.Navigate(page + section);
+        DiagLog.Step("navigate called");
 
         bool IsOpenIn(BrowserTab item) => item.Url.StartsWith(page, StringComparison.Ordinal);
     }
@@ -5575,8 +5593,10 @@ public partial class MainWindow : Window
 
         void AddItem(Button item, Action action) => item.Click += (_, _) =>
         {
+            DiagLog.Begin("menu " + item.Name);
             AppMenu.IsOpen = false;
             action();
+            DiagLog.Step("action returned");
         };
     }
 
