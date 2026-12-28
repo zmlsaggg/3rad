@@ -99,7 +99,10 @@ internal sealed class GoogleOAuthDesktop
         HttpListenerContext context;
         try
         {
-            context = await listener.GetContextAsync().WaitAsync(timeout.Token);
+            var pending = listener.GetContextAsync();
+            // On timeout the listener is disposed and this request faults; observe it so no unobserved exception is raised.
+            _ = pending.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            context = await pending.WaitAsync(timeout.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
