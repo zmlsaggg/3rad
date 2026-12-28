@@ -2259,6 +2259,8 @@ public partial class MainWindow : Window
         public required Button Header { get; init; }
         public required Border Gap { get; init; }
         public required FrameworkElement Ghost { get; init; }
+        /// <summary>Transparent layer over the whole window that carries the ghost. It takes no part in the layout.</summary>
+        public Canvas? Overlay { get; init; }
         public required Point GrabOffset { get; init; }
         public required MouseEventHandler Move { get; init; }
         public required MouseButtonEventHandler Up { get; init; }
@@ -2274,20 +2276,29 @@ public partial class MainWindow : Window
     {
         DiagLog.Event("tab drag begin: " + tab.Url);
         var origin = header.TranslatePoint(new Point(0, 0), RootLayout);
-        // The copy is taken from the live header, so the ghost has the same layout and colors as the tab.
+        // The ghost is a picture of the header taken now: the header is collapsed below, and a live
+        // VisualBrush of a collapsed element would draw nothing.
         var ghost = new Border
         {
             IsHitTestVisible = false,
             Opacity = 0.75,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top,
             Width = header.ActualWidth,
             Height = header.ActualHeight,
             CornerRadius = new CornerRadius(10),
-            Margin = new Thickness(origin.X, origin.Y, 0, 0),
-            Background = new VisualBrush(header) { Stretch = Stretch.Fill }
+            Background = CaptureSnapshot(header) is { } snapshot
+                ? new ImageBrush(snapshot) { Stretch = Stretch.Fill }
+                : Brushes.Transparent
         };
-        Panel.SetZIndex(ghost, 1000);
+        // The overlay spans every row and column of the window, so the ghost's position is in window
+        // coordinates. A Canvas reports no size to the Grid: moving the ghost no longer resizes the top rows,
+        // which was what pushed the whole top bar down while dragging.
+        var overlay = new Canvas { IsHitTestVisible = false, Background = Brushes.Transparent };
+        Grid.SetRowSpan(overlay, Math.Max(1, RootLayout.RowDefinitions.Count));
+        Grid.SetColumnSpan(overlay, Math.Max(1, RootLayout.ColumnDefinitions.Count));
+        Panel.SetZIndex(overlay, 1000);
+        overlay.Children.Add(ghost);
+        Canvas.SetLeft(ghost, origin.X);
+        Canvas.SetTop(ghost, origin.Y);
         var gap = new Border
         {
             Width = header.ActualWidth,
@@ -2307,12 +2318,13 @@ public partial class MainWindow : Window
             Header = header,
             Gap = gap,
             Ghost = ghost,
+            Overlay = overlay,
             GrabOffset = new Point(pointer.X - origin.X, pointer.Y - origin.Y),
             Move = move,
             Up = up
         };
         _tabDrag = drag;
-        RootLayout.Children.Add(ghost);
+        RootLayout.Children.Add(overlay);
         // The gap takes the header's place in the bar; the header itself is hidden while it is carried.
         TabBar.Children.Insert(TabBar.Children.IndexOf(header), gap);
         header.Visibility = Visibility.Collapsed;
@@ -2340,7 +2352,8 @@ public partial class MainWindow : Window
         }
         if (drag.Detached)
             ReattachTabDrag(drag);
-        drag.Ghost.Margin = new Thickness(pointerRoot.X - drag.GrabOffset.X, pointerRoot.Y - drag.GrabOffset.Y, 0, 0);
+        Canvas.SetLeft(drag.Ghost, pointerRoot.X - drag.GrabOffset.X);
+        Canvas.SetTop(drag.Ghost, pointerRoot.Y - drag.GrabOffset.Y);
 
         var others = TabBar.Children.OfType<FrameworkElement>()
             .Where(child => child != drag.Gap && child != drag.Header)
@@ -2364,6 +2377,21 @@ public partial class MainWindow : Window
         TabBar.Children.Insert(position, drag.Gap);
     }
 
+    /// <summary>A picture of the element as it is drawn now, or null when it has no size yet.</summary>
+    private static ImageSource? CaptureSnapshot(FrameworkElement element)
+    {
+        if (element.ActualWidth <= 0 || element.ActualHeight <= 0)
+            return null;
+        var dpi = VisualTreeHelper.GetDpi(element);
+        var bitmap = new RenderTargetBitmap(
+            (int)Math.Ceiling(element.ActualWidth * dpi.DpiScaleX),
+            (int)Math.Ceiling(element.ActualHeight * dpi.DpiScaleY),
+            dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pre32bpp);
+        bitmap.Render(element);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
     private void EndTabDrag(bool commit)
     {
         DiagLog.Event("tab drag end: commit=" + commit);
@@ -2373,7 +2401,8 @@ public partial class MainWindow : Window
         _tabDrag = null;
         RootLayout.PreviewMouseMove -= drag.Move;
         RootLayout.PreviewMouseLeftButtonUp -= drag.Up;
-        RootLayout.Children.Remove(drag.Ghost);
+        if (drag.Overlay is not null)
+            RootLayout.Children.Remove(drag.Overlay);
         TabBar.Children.Remove(drag.Gap);
         drag.Header.Visibility = Visibility.Visible;
         if (drag.Preview is not null)
