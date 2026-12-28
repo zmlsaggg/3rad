@@ -129,9 +129,6 @@ public partial class MainWindow : Window
         _pendingStartupNavigation = privateStartUrl;
         InitializeComponent();
         ReloadButton.Content = BuildReloadIcon();
-        // The address-bar icon is set from code (site icon, lock or vector search). Set it before the first tab,
-        // so no font glyph (which some Windows installs draw as a square) is ever shown.
-        UpdateSiteInfoButton();
         // On small or strongly scaled screens the default size would push the toolbar off screen.
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
@@ -154,6 +151,9 @@ public partial class MainWindow : Window
         Motion.Enabled = _settings.AnimationsEnabled;
 
         Loaded += OnLoaded;
+        // The address-bar icon is set from code (site icon, lock or vector search). It needs the theme brushes,
+        // which exist only after the XAML is loaded and the theme is applied, so it is set on Loaded.
+        Loaded += (_, _) => UpdateSiteInfoButton();
         // The window appears only when the first page is ready (see RevealWindow), so users never see a
         // loading screen. Everything else keeps starting in the background.
         Opacity = 0;
