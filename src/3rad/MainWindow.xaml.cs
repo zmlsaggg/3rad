@@ -827,6 +827,8 @@ public partial class MainWindow : Window
         {
             _revealPending.Remove(tab);
         }
+        // One more render pass lets the browser composite the painted frame before the view is shown.
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
         RevealTabAfterFirstDocument(tab);
     }
 
@@ -1219,7 +1221,8 @@ public partial class MainWindow : Window
             // Pages restored from the back/forward cache keep the theme they were left with.
             SendTheme(core);
             // NavigationCompleted is also a fallback for error pages without DOMContentLoaded.
-            RevealTabAfterFirstDocument(tab);
+            // Waiting for a frame here too: revealing a view before it has painted showed a black flash.
+            _ = RevealAfterFirstFrameAsync(tab, core);
         };
 
         core.ProcessFailed += (_, args) => OnTabProcessFailed(tab, args.ProcessFailedKind);
@@ -1879,6 +1882,16 @@ public partial class MainWindow : Window
         }
     }
 
+    private static BrowserTopSite? CustomTopSiteEntry(CustomTopSite item)
+    {
+        if (!Uri.TryCreate(item.Url, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https"))
+            return null;
+        var domain = uri.Host.ToLowerInvariant();
+        var title = string.IsNullOrWhiteSpace(item.Title) ? domain : item.Title.Trim();
+        return new BrowserTopSite(uri.AbsoluteUri, title, domain, 0);
+    }
+
     private void PostTopSites(CoreWebView2 core, IReadOnlyList<BrowserTopSite> sites)
     {
         var hidden = new HashSet<string>(_settings.HiddenTopSites ?? [], StringComparer.OrdinalIgnoreCase);
@@ -1886,7 +1899,13 @@ public partial class MainWindow : Window
             .Select((domain, index) => new { Domain = domain, Index = index })
             .GroupBy(item => item.Domain, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First().Index, StringComparer.OrdinalIgnoreCase);
-        var visible = sites
+        // Tiles the user added come after history tiles unless the user reordered them.
+        var custom = (_settings.CustomTopSites ?? [])
+            .Select(item => CustomTopSiteEntry(item))
+            .Where(item => item is not null)
+            .Select(item => item!)
+            .Where(item => !sites.Any(site => site.Domain.Equals(item.Domain, StringComparison.OrdinalIgnoreCase)));
+        var visible = sites.Concat(custom)
             .Where(item => !hidden.Contains(item.Domain))
             .OrderBy(item => order.TryGetValue(item.Domain, out var index) ? index : int.MaxValue)
             .ThenByDescending(item => item.Visits)
@@ -3783,6 +3802,27 @@ public partial class MainWindow : Window
         }, JsonSerializerOptions.Web));
     }
 
+    /// <summary>Adds a start-page tile for an http(s) address; the tile is shown again if it was removed.</summary>
+    private async Task AddTopSiteAsync(CoreWebView2 core, JsonElement root)
+    {
+        if (_isPrivateBrowsing || !InternalPages.IsStart(core.Source)) return;
+        if (!root.TryGetProperty("url", out var urlElement) || urlElement.ValueKind != JsonValueKind.String) return;
+        var title = root.TryGetProperty("title", out var titleElement) && titleElement.ValueKind == JsonValueKind.String
+            ? titleElement.GetString() ?? string.Empty
+            : string.Empty;
+        var entry = CustomTopSiteEntry(new CustomTopSite(urlElement.GetString() ?? string.Empty, title));
+        if (entry is null) return;
+
+        _settings.CustomTopSites ??= [];
+        _settings.HiddenTopSites ??= [];
+        _settings.HiddenTopSites.RemoveAll(item => item.Equals(entry.Domain, StringComparison.OrdinalIgnoreCase));
+        if (_settings.CustomTopSites.Count < 50 &&
+            !_settings.CustomTopSites.Any(item => CustomTopSiteEntry(item)?.Domain.Equals(entry.Domain, StringComparison.OrdinalIgnoreCase) == true))
+            _settings.CustomTopSites.Add(new CustomTopSite(entry.Url, title));
+        _settings.Save(SettingsPath);
+        await SendTopSitesAsync(core);
+    }
+
     private async Task UpdateTopSitesAsync(CoreWebView2 core, JsonElement root, string action)
     {
         if (_isPrivateBrowsing || !InternalPages.IsStart(core.Source)) return;
@@ -3800,6 +3840,8 @@ public partial class MainWindow : Window
             _settings.TopSitesOrder ??= [];
             if (!_settings.HiddenTopSites.Contains(domain, StringComparer.OrdinalIgnoreCase)) _settings.HiddenTopSites.Add(domain);
             _settings.TopSitesOrder.RemoveAll(item => item.Equals(domain, StringComparison.OrdinalIgnoreCase));
+            _settings.CustomTopSites ??= [];
+            _settings.CustomTopSites.RemoveAll(item => CustomTopSiteEntry(item)?.Domain.Equals(domain, StringComparison.OrdinalIgnoreCase) == true);
             if (_settings.HiddenTopSites.Count > 200) _settings.HiddenTopSites.RemoveRange(0, _settings.HiddenTopSites.Count - 200);
         }
         else
@@ -3830,6 +3872,11 @@ public partial class MainWindow : Window
         if (type is "removeTopSite" or "reorderTopSites")
         {
             await UpdateTopSitesAsync(core, root, type);
+            return;
+        }
+        if (type == "addTopSite")
+        {
+            await AddTopSiteAsync(core, root);
             return;
         }
         if (type == "editTopSite")
@@ -4957,6 +5004,12 @@ public partial class MainWindow : Window
     private void InitializeMenu()
     {
         MenuButton.Click += (_, _) => OpenMenu();
+        ExtensionsMenuButton.Click += (_, _) => OpenExtensionsMenu();
+        ExtensionsMenuStore.Click += (_, _) =>
+        {
+            ExtensionsMenu.IsOpen = false;
+            _ = OpenStoreAsync();
+        };
         Deactivated += (_, _) => SoftMenu.CloseOpen();
 
         AddItem(MenuUpdate, async () =>
@@ -4999,6 +5052,7 @@ public partial class MainWindow : Window
         var version = _availableUpdate?.TargetFullRelease.Version.ToString() ?? _legacyUpdate?.Version;
         MenuUpdate.Content = _updateBusy ? _updateStatus : "Обновить до " + version;
         MenuUpdate.IsEnabled = !_updateBusy && (_availableUpdate is not null || _legacyUpdate is not null);
+        MenuVersionText.Text = "3rad " + UpdateService.CurrentVersion;
         MenuCheckUpdates.IsEnabled = !_updateBusy;
         MenuCheckUpdates.ToolTip = _updateBusy ? _updateStatus : "Повторно проверить обновления";
         MenuTracking.IsChecked = _settings.TrackingProtectionEnabled;

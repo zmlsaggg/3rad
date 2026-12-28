@@ -362,6 +362,101 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Dropdown next to the menu button: every installed extension, with pin and open actions.</summary>
+    private void OpenExtensionsMenu()
+    {
+        ExtensionsMenuList.Children.Clear();
+        var installed = _extensions.Installed.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (installed.Count == 0)
+        {
+            ExtensionsMenuList.Children.Add(new TextBlock
+            {
+                Text = "Расширений пока нет",
+                Margin = new Thickness(14, 10, 14, 10),
+                Foreground = (Brush)FindResource("MutedForeground")
+            });
+        }
+        foreach (var extension in installed)
+            ExtensionsMenuList.Children.Add(BuildExtensionMenuRow(extension));
+        ExtensionsMenu.IsOpen = true;
+    }
+
+    private UIElement BuildExtensionMenuRow(InstalledExtension extension)
+    {
+        var id = extension.Id;
+        var pinned = _settings.PinnedExtensions.Contains(id, StringComparer.OrdinalIgnoreCase);
+
+        var row = new Grid { Margin = new Thickness(6, 1, 6, 1) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var label = new StackPanel { Orientation = Orientation.Horizontal };
+        if (_extensions.FindIcon(id) is { } iconPath)
+        {
+            try
+            {
+                var icon = new BitmapImage();
+                icon.BeginInit();
+                icon.CacheOption = BitmapCacheOption.OnLoad;
+                icon.DecodePixelWidth = 20;
+                icon.UriSource = new Uri(iconPath, UriKind.Absolute);
+                icon.EndInit();
+                icon.Freeze();
+                label.Children.Add(new Image { Source = icon, Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0), Stretch = Stretch.Uniform });
+            }
+            catch { /* A broken icon file leaves only the name. */ }
+        }
+        label.Children.Add(new TextBlock
+        {
+            Text = extension.Enabled ? extension.Name : extension.Name + " · выключено",
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+
+        // A click opens the extension's own page (its popup or settings) in a tab.
+        var open = new Button
+        {
+            Style = (Style)FindResource("SoftButton"),
+            Content = label,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Height = 34,
+            Padding = new Thickness(8, 0, 8, 0),
+            IsEnabled = extension.Enabled,
+            ToolTip = extension.Name
+        };
+        open.Click += (_, _) =>
+        {
+            ExtensionsMenu.IsOpen = false;
+            _ = CreateTabAsync(extension.PopupUrl ?? extension.OptionsUrl ?? InternalPages.ExtensionsUrl);
+        };
+        Grid.SetColumn(open, 0);
+
+        var pin = new Button
+        {
+            Style = (Style)FindResource("ToolbarButton"),
+            Content = pinned ? "\uE77A" : "\uE718",
+            Width = 34,
+            Height = 34,
+            ToolTip = pinned ? "Открепить от панели" : "Закрепить на панели",
+            IsEnabled = extension.Enabled || pinned
+        };
+        pin.Click += (_, _) =>
+        {
+            if (pinned)
+                _settings.PinnedExtensions.RemoveAll(item => item.Equals(id, StringComparison.OrdinalIgnoreCase));
+            else if (!_settings.PinnedExtensions.Contains(id, StringComparer.OrdinalIgnoreCase))
+                _settings.PinnedExtensions.Add(id);
+            _settings.Save(SettingsPath);
+            RefreshPinnedExtensions();
+            OpenExtensionsMenu();
+        };
+        Grid.SetColumn(pin, 1);
+
+        row.Children.Add(open);
+        row.Children.Add(pin);
+        return row;
+    }
+
     /// <summary>Right-click menu of a pinned extension: open, settings, store page, unpin, enable, remove.</summary>
     private ContextMenu BuildExtensionMenu(InstalledExtension extension)
     {

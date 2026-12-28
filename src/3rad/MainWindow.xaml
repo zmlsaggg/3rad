@@ -92,6 +92,8 @@
                     <Button x:Name="ShieldButton" Content="&#xEA18;" ToolTip="{local:T ui.tracking}"
                             Style="{StaticResource ToolbarButton}" />
                     <!-- Last on the right: the menu is the full control panel, so it stays at the edge. -->
+                    <Button x:Name="ExtensionsMenuButton" Content="&#xEA86;" ToolTip="{local:T ui.extensions}"
+                            Style="{StaticResource ToolbarButton}" />
                     <Button x:Name="MenuButton" Content="&#xE712;" ToolTip="{local:T ui.menu}"
                             Style="{StaticResource ToolbarButton}" />
                     <!-- Store moved into the menu (three dots) to keep the toolbar quiet. -->
@@ -197,6 +199,8 @@
         <local:SoftMenu x:Name="AppMenu" AlignRight="True" PlacementTarget="{Binding ElementName=MenuButton}">
             <ContentControl Width="344" Style="{StaticResource MenuCard}">
                 <StackPanel>
+                    <TextBlock x:Name="MenuVersionText" Margin="14,4,0,2" FontSize="11"
+                               Foreground="{DynamicResource MutedForeground}" />
                     <Grid Margin="0,0,0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="42" />
@@ -227,6 +231,20 @@
                     <Button x:Name="MenuStore" Tag="&#xE719;" Content="{local:T ui.store}" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuThemes" Tag="&#xE790;" Content="{local:T ui.themes}" Style="{StaticResource MenuItemButton}" />
                     <Button x:Name="MenuSettings" Tag="&#xE713;" Content="{local:T ui.settings}" Style="{StaticResource MenuItemButton}" />
+                </StackPanel>
+            </ContentControl>
+        </local:SoftMenu>
+
+        <!-- Extensions dropdown: one row per installed extension, the store at the bottom. -->
+        <local:SoftMenu x:Name="ExtensionsMenu" AlignRight="True" PlacementTarget="{Binding ElementName=ExtensionsMenuButton}">
+            <ContentControl Width="300" Style="{StaticResource MenuCard}">
+                <StackPanel>
+                    <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="ExtensionsMenuList" Margin="0,0,0,2" />
+                    </ScrollViewer>
+                    <Border Height="1" Margin="12,6" Background="{DynamicResource StrokeBrush}" />
+                    <Button x:Name="ExtensionsMenuStore" Tag="&#xE719;" Content="{local:T ui.store}"
+                            Style="{StaticResource MenuItemButton}" />
                 </StackPanel>
             </ContentControl>
         </local:SoftMenu>
