@@ -128,6 +128,10 @@ public partial class MainWindow : Window
             : null;
         _pendingStartupNavigation = privateStartUrl;
         InitializeComponent();
+        ReloadButton.Content = BuildReloadIcon();
+        // The address-bar icon is set from code (site icon, lock or vector search). Set it before the first tab,
+        // so no font glyph (which some Windows installs draw as a square) is ever shown.
+        UpdateSiteInfoButton();
         // On small or strongly scaled screens the default size would push the toolbar off screen.
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
@@ -1083,6 +1087,7 @@ public partial class MainWindow : Window
 
         core.NavigationStarting += (_, args) =>
         {
+            SetTabLoading(tab, true);
             if (InternalPages.IsInternal(args.Uri))
             {
                 core.Settings.IsScriptEnabled = true;
@@ -1100,6 +1105,7 @@ public partial class MainWindow : Window
             if (TorService.IsOnionUrl(tab.Url) && IsClearnetHttpResource(args.Uri))
             {
                 args.Cancel = true;
+                SetTabLoading(tab, false);
                 if (args.IsUserInitiated)
                 {
                     Dispatcher.BeginInvoke(() => DialogWindow.Show(
@@ -1239,6 +1245,7 @@ public partial class MainWindow : Window
         };
         core.NavigationCompleted += (_, args) =>
         {
+            SetTabLoading(tab, false);
             if (!args.IsSuccess && ShowOwnErrorPage(core, args.WebErrorStatus))
                 return;
             UpdateTitle(tab, core);
@@ -1327,6 +1334,7 @@ public partial class MainWindow : Window
                 !_adultHostsAllowed.Contains(HostKey(args.Uri)))
             {
                 args.Cancel = true;
+                SetTabLoading(ownerTab, false);
                 ShowAdultNotice(ownerTab, core, args.Uri);
                 return;
             }
@@ -1403,6 +1411,8 @@ public partial class MainWindow : Window
                 CancelImageRequestsFor(core);
                 _torPendingNavigations.Remove(core);
                 _torAllowedNavigations.RemoveWhere(item => ReferenceEquals(item.Core, core));
+                // Pending adult-site confirmations hold the closed view; drop them with the tab.
+                _adultAllowedNavigations.RemoveWhere(item => ReferenceEquals(item.Core, core));
             }
             BrowserHost.Children.Remove(tab.View);
             tab.View.Dispose();
@@ -1582,7 +1592,7 @@ public partial class MainWindow : Window
 
         try
         {
-            await Task.Delay(95, cancellation.Token);
+            await Task.Delay(150, cancellation.Token);
             var history = await Task.Run(() => _historyStore.Search(query, limit: 12), cancellation.Token);
             if (version != Volatile.Read(ref _addressSuggestionVersion) ||
                 !AddressBox.IsKeyboardFocused ||
@@ -2203,6 +2213,8 @@ public partial class MainWindow : Window
 
     private void TabBar_Drop(object sender, DragEventArgs e)
     {
+        // Formats of the dropped data, so a dragged browser tab can be told apart from a plain link.
+        CrashLog.Info("tab bar drop formats: " + string.Join(", ", e.Data.GetFormats()));
         if (TryGetDroppedUrl(e.Data, out var url))
             _ = CreateTabAsync(url);
         e.Handled = true;
@@ -2238,6 +2250,9 @@ public partial class MainWindow : Window
         public required MouseEventHandler Move { get; init; }
         public required MouseButtonEventHandler Up { get; init; }
         public int Target { get; set; }
+        public bool Detached { get; set; }
+        public Point LastScreen { get; set; }
+        public Popup? Preview { get; set; }
     }
 
     private TabDrag? _tabDrag;
@@ -2299,6 +2314,18 @@ public partial class MainWindow : Window
         var drag = _tabDrag;
         if (drag is null)
             return;
+        drag.LastScreen = RootLayout.PointToScreen(pointerRoot);
+        var outside = pointerRoot.X < 0 || pointerRoot.Y < 0 ||
+                      pointerRoot.X > RootLayout.ActualWidth || pointerRoot.Y > RootLayout.ActualHeight;
+        if (outside)
+        {
+            if (!drag.Detached)
+                BeginDetachedTabDrag(drag);
+            UpdateDetachedTabDrag(drag, pointerRoot);
+            return;
+        }
+        if (drag.Detached)
+            ReattachTabDrag(drag);
         drag.Ghost.Margin = new Thickness(pointerRoot.X - drag.GrabOffset.X, pointerRoot.Y - drag.GrabOffset.Y, 0, 0);
 
         var others = TabBar.Children.OfType<FrameworkElement>()
@@ -2334,9 +2361,132 @@ public partial class MainWindow : Window
         RootLayout.Children.Remove(drag.Ghost);
         TabBar.Children.Remove(drag.Gap);
         drag.Header.Visibility = Visibility.Visible;
+        if (drag.Preview is not null)
+            drag.Preview.IsOpen = false;
+        if (drag.Detached)
+        {
+            if (commit)
+                DropDetachedTab(drag);
+            return;
+        }
         if (commit && _tabs.Contains(drag.Tab))
             MoveTab(drag.Tab, drag.Target);
     }
+
+    // ---- Tabs moved between windows: while the pointer is outside this window the tab follows as a label. ----
+    // Releasing it over another 3rad window moves it there; releasing over the desktop opens it in a new window.
+    // No OLE drag loop is used: that loop froze the window chrome.
+
+    private void BeginDetachedTabDrag(TabDrag drag)
+    {
+        drag.Detached = true;
+        drag.Ghost.Visibility = Visibility.Collapsed;
+        TabBar.Children.Remove(drag.Gap);
+        drag.Preview = new Popup
+        {
+            AllowsTransparency = true,
+            Placement = PlacementMode.Relative,
+            PlacementTarget = RootLayout,
+            IsHitTestVisible = false,
+            StaysOpen = true,
+            Child = new Border
+            {
+                Background = (Brush)FindResource("ToolbarBackground"),
+                BorderBrush = (Brush)FindResource("ActionBrush"),
+                BorderThickness = new Thickness(1.5),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12, 7, 12, 7),
+                Opacity = 0.85,
+                Child = new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(drag.Tab.Title) ? drag.Tab.Url : drag.Tab.Title,
+                    MaxWidth = 240,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Foreground = (Brush)FindResource("AppForeground"),
+                },
+            },
+        };
+        drag.Preview.IsOpen = true;
+    }
+
+    private void UpdateDetachedTabDrag(TabDrag drag, Point pointerRoot)
+    {
+        if (drag.Preview is null)
+            return;
+        drag.Preview.HorizontalOffset = pointerRoot.X + 14;
+        drag.Preview.VerticalOffset = pointerRoot.Y + 10;
+    }
+
+    private void ReattachTabDrag(TabDrag drag)
+    {
+        drag.Detached = false;
+        drag.Ghost.Visibility = Visibility.Visible;
+        if (drag.Preview is not null)
+            drag.Preview.IsOpen = false;
+        drag.Preview = null;
+    }
+
+    private bool ContainsScreenPoint(Point screen)
+    {
+        var origin = RootLayout.PointToScreen(new Point(0, 0));
+        var end = RootLayout.PointToScreen(new Point(RootLayout.ActualWidth, RootLayout.ActualHeight));
+        return screen.X >= origin.X && screen.X <= end.X && screen.Y >= origin.Y && screen.Y <= end.Y;
+    }
+
+    private void DropDetachedTab(TabDrag drag)
+    {
+        var tab = drag.Tab;
+        if (!_tabs.Contains(tab))
+            return;
+        var source = tab.View?.CoreWebView2?.Source;
+        var url = string.IsNullOrEmpty(source) ? tab.Url : source;
+        if (!BrowserHistoryStore.IsWebUrl(url))
+            return;
+
+        var screen = drag.LastScreen;
+        // Other 3rad windows of the same kind (normal or private); a private tab never lands in a normal window.
+        var target = Application.Current.Windows.OfType<MainWindow>()
+            .FirstOrDefault(window => !ReferenceEquals(window, this) && window.IsVisible &&
+                                      window._isPrivateBrowsing == _isPrivateBrowsing &&
+                                      window.ContainsScreenPoint(screen));
+        if (target is not null)
+        {
+            target.Activate();
+            var toolbarTop = target.ToolbarBorder.PointToScreen(new Point(0, 0)).Y;
+            if (screen.Y < toolbarTop)
+                _ = target.ReceiveTabAsync(url, target.TabBar.PointFromScreen(screen));
+            else if (target._activeTab?.View?.CoreWebView2 is { } core)
+                core.Navigate(url);
+            else
+                _ = target.CreateTabAsync(url);
+        }
+        else
+        {
+            // Released over the desktop or another program: the tab opens in a window of its own.
+            new MainWindow(privateBrowsing: _isPrivateBrowsing, privateStartUrl: url).Show();
+        }
+        _ = CloseTabAsync(tab);
+    }
+
+    /// <summary>Opens a tab moved from another window at the place where it was dropped on the tab bar.</summary>
+    private async Task ReceiveTabAsync(string url, Point pointerBar)
+    {
+        var before = _tabs.Count;
+        await CreateTabAsync(url);
+        if (_tabs.Count != before + 1)
+            return;
+        var created = _tabs[^1];
+
+        var target = 0;
+        foreach (var child in TabBar.Children.OfType<FrameworkElement>().Where(child => child != created.Header))
+        {
+            var left = child.TransformToAncestor(TabBar).Transform(new Point(0, 0)).X;
+            if (pointerBar.X > left + child.ActualWidth / 2)
+                target++;
+        }
+        MoveTab(created, target);
+    }
+
 
     /// <summary>Moves a tab to a position in the list (after the tab is removed from its old place).
     /// Pinned tabs stay in the pinned block at the start; the others stay after it.</summary>
@@ -2670,6 +2820,19 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Right-click menu of a tab: larger rows with icons, grouped by purpose.</summary>
+    // Outline icons for the tab menu (24-unit grid, stroked). Vector paths draw the same on every install.
+    private const string MenuIconPin = "M12 17v5 M5 9l7-7 7 7 M8 9v5l-3 3h14l-3-3V9";
+    private const string MenuIconUnpin = "M12 17v5 M5 9l7-7 7 7 M8 9v5l-3 3h14l-3-3V9 M3 3l18 18";
+    private const string MenuIconRefresh = "M20 12a8 8 0 1 1-2.3-5.6 M20 4v5h-5";
+    private const string MenuIconCopy = "M9 9h11v11H9z M5 15V5h10";
+    private const string MenuIconPip = "M3 5h18v14H3z M12 12h6v4h-6z";
+    private const string MenuIconWindow = "M14 4h6v6 M20 4l-8 8 M18 14v6H4V6h6";
+    private const string MenuIconPrint = "M7 9V3h10v6 M6 18H4v-8h16v8h-2 M7 14h10v7H7z";
+    private const string MenuIconCode = "M8 8l-4 4 4 4 M16 8l4 4-4 4 M14 5l-4 14";
+    private const string MenuIconClose = "M6 6l12 12 M18 6L6 18";
+    private const string MenuIconCloseOthers = "M4 6h9 M4 12h9 M4 18h9 M16 9l4 3-4 3";
+    private const string MenuIconPrivate = "M4 14a8 8 0 0 1 16 0 M3 14h18 M8 18v2 M16 18v2";
+
     private ContextMenu BuildTabMenu(BrowserTab tab)
     {
         var menu = new ContextMenu
@@ -2677,55 +2840,78 @@ public partial class MainWindow : Window
             Background = (Brush)FindResource("PageBackground"),
             BorderBrush = (Brush)FindResource("StrokeBrush"),
             BorderThickness = new Thickness(1),
-            Padding = new Thickness(6),
+            Padding = new Thickness(8),
             HasDropShadow = true,
-            FontSize = 14,
-            MinWidth = 260
+            FontSize = 15,
+            MinWidth = 300,
         };
-        void Add(string header, Action action, string glyph, bool enabled = true)
+        var iconBrush = (Brush)FindResource("MutedForeground");
+
+        // A header row with the page's name, so the menu is clearly about this tab.
+        var title = string.IsNullOrWhiteSpace(tab.Title) ? InternalPages.GetAddress(tab.Url) : tab.Title;
+        menu.Items.Add(new MenuItem
+        {
+            Header = new TextBlock
+            {
+                Text = title,
+                FontWeight = FontWeights.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 280,
+            },
+            IsEnabled = false,
+            Padding = new Thickness(10, 8, 10, 8),
+            Margin = new Thickness(0, 0, 0, 4),
+        });
+
+        void Add(string header, Action action, string outline, bool enabled = true)
         {
             var item = new MenuItem
             {
                 Header = header,
                 IsEnabled = enabled,
-                Height = 38,
-                Padding = new Thickness(6, 0, 18, 0),
-                Icon = new TextBlock
+                Height = 44,
+                Padding = new Thickness(4, 0, 22, 0),
+                Icon = new System.Windows.Shapes.Path
                 {
-                    Text = glyph,
-                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                    FontSize = 15,
-                    VerticalAlignment = VerticalAlignment.Center,
+                    Data = Geometry.Parse(outline),
+                    Stroke = iconBrush,
+                    StrokeThickness = 1.6,
+                    StrokeLineJoin = PenLineJoin.Round,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round,
+                    Width = 18,
+                    Height = 18,
+                    Stretch = Stretch.Uniform,
                     HorizontalAlignment = HorizontalAlignment.Center,
-                    Width = 22
-                }
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
             };
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
-        void Group() => menu.Items.Add(new Separator { Margin = new Thickness(8, 4, 8, 4) });
+        void Group() => menu.Items.Add(new Separator { Margin = new Thickness(10, 6, 10, 6) });
         CoreWebView2? Core() => tab.View?.CoreWebView2;
         var isWeb = BrowserHistoryStore.IsWebUrl(tab.Url);
 
         Add(tab.IsPinned ? "Открепить вкладку" : "Закрепить вкладку", () => SetTabPinned(tab, !tab.IsPinned),
-            tab.IsPinned ? "\uE77A" : "\uE718");
+            tab.IsPinned ? MenuIconUnpin : MenuIconPin);
         Group();
-        Add("Обновить", () => Core()?.Reload(), "\uE72C", Core() is not null);
-        Add("Дублировать вкладку", () => _ = CreateTabAsync(tab.Url), "\uE8C8", isWeb);
-        Add("Картинка в картинке", () => _ = EnterPictureInPictureAsync(tab), "\uE8A7", Core() is not null && isWeb);
+        Add("Обновить", () => Core()?.Reload(), MenuIconRefresh, Core() is not null);
+        Add("Дублировать вкладку", () => _ = CreateTabAsync(tab.Url), MenuIconCopy, isWeb);
+        Add("Картинка в картинке", () => _ = EnterPictureInPictureAsync(tab), MenuIconPip, Core() is not null && isWeb);
         Group();
-        Add("Открыть в новом окне", () => new MainWindow(privateBrowsing: false, privateStartUrl: tab.Url).Show(), "\uE8A7", isWeb);
-        Add("Открыть в окне инкогнито", () => new MainWindow(privateBrowsing: true, privateStartUrl: tab.Url).Show(), "\uE8A7", isWeb);
-        Add("Копировать адрес", () => Clipboard.SetText(tab.Url), "\uE8C8", isWeb);
-        Add("Печать или PDF…", () => PrintPage(Core()), "\uE749", isWeb && Core() is not null);
-        Add("Исходный код (DevTools)", () => Core()?.OpenDevToolsWindow(), "\uE943", Core() is not null && isWeb);
+        Add("Открыть в новом окне", () => new MainWindow(privateBrowsing: false, privateStartUrl: tab.Url).Show(), MenuIconWindow, isWeb);
+        Add("Открыть в окне инкогнито", () => new MainWindow(privateBrowsing: true, privateStartUrl: tab.Url).Show(), MenuIconPrivate, isWeb);
+        Add("Копировать адрес", () => Clipboard.SetText(tab.Url), MenuIconCopy, isWeb);
+        Add("Печать или PDF…", () => PrintPage(Core()), MenuIconPrint, isWeb && Core() is not null);
+        Add("Исходный код (DevTools)", () => Core()?.OpenDevToolsWindow(), MenuIconCode, Core() is not null && isWeb);
         Group();
-        Add("Закрыть вкладку", () => _ = CloseTabAsync(tab), "\uE8BB");
+        Add("Закрыть вкладку", () => _ = CloseTabAsync(tab), MenuIconClose);
         Add("Закрыть остальные", () =>
         {
             foreach (var other in _tabs.Where(item => item != tab).ToArray())
                 _ = CloseTabAsync(other);
-        }, "\uE711", _tabs.Count > 1);
+        }, MenuIconCloseOthers, _tabs.Count > 1);
         return menu;
     }
 
@@ -2759,6 +2945,7 @@ public partial class MainWindow : Window
     /// <summary>Lock in the address bar: closed for HTTPS, red and open for HTTP, search icon for app pages.</summary>
     private void UpdateSiteInfoButton()
     {
+        UpdateReloadSpinner();
         var source = _activeTab?.View?.CoreWebView2?.Source ?? _activeTab?.Url ?? string.Empty;
         if (_activeTab is null || InternalPages.IsInternal(source) ||
             !Uri.TryCreate(source, UriKind.Absolute, out var uri) ||
@@ -2790,6 +2977,7 @@ public partial class MainWindow : Window
     // Vector outlines instead of font glyphs: they draw the same on every Windows install.
     private const string SearchIconPath = "M6.5,11.5 A4.5,4.5 0 1 0 6.5,2.5 A4.5,4.5 0 1 0 6.5,11.5 Z M10,10 L14.5,14.5";
     private const string LockIconPath = "M4,7 H12 V14 H4 Z M6,7 V5 A2,2 0 0 1 10,5 V7";
+    private const string OpenLockIconPath = "M4,7 H12 V14 H4 Z M6,7 V5 A2,2 0 0 1 10,5";
 
     /// <summary>The site icon, or a vector outline (search for start pages, lock for sites) when there is none.</summary>
     private object SiteInfoContent(string? pageUrl, string outline, Brush brush)
@@ -2836,21 +3024,138 @@ public partial class MainWindow : Window
             ? "Подключение защищено (HTTPS): данные передаются в зашифрованном виде."
             : "Подключение не защищено (HTTP): пароли и cookies могут быть перехвачены в сети.";
         SiteInfoConnection.Foreground = secure ? (Brush)FindResource("MutedForeground") : InsecureBrush;
+        SiteInfoLock.Data = Geometry.Parse(secure ? LockIconPath : OpenLockIconPath);
+        SiteInfoLock.Stroke = secure ? (Brush)FindResource("MutedForeground") : InsecureBrush;
         SiteInfoUpgradeButton.Visibility = secure ? Visibility.Collapsed : Visibility.Visible;
-        SiteInfoSoundButton.Content = core.IsMuted ? "Включить звук сайта" : "Выключить звук сайта";
-        SiteInfoMicButton.Content = _blockedMedia.Contains(MediaBlockKey(uri.IdnHost, CoreWebView2PermissionKind.Microphone))
-            ? "Микрофон: заблокирован (разрешить)" : "Микрофон: спрашивать (заблокировать)";
-        SiteInfoCamButton.Content = _blockedMedia.Contains(MediaBlockKey(uri.IdnHost, CoreWebView2PermissionKind.Camera))
-            ? "Камера: заблокирована (разрешить)" : "Камера: спрашивать (заблокировать)";
+        // A tick means "on": sound playing, microphone and camera allowed.
+        SiteInfoSoundButton.Content = BuildToggleRow("Звук сайта", !core.IsMuted);
+        SiteInfoMicButton.Content = BuildToggleRow("Микрофон",
+            !_blockedMedia.Contains(MediaBlockKey(uri.IdnHost, CoreWebView2PermissionKind.Microphone)));
+        SiteInfoCamButton.Content = BuildToggleRow("Камера",
+            !_blockedMedia.Contains(MediaBlockKey(uri.IdnHost, CoreWebView2PermissionKind.Camera)));
         SiteInfoCookies.Text = "Считаю cookies…";
+        SiteInfoCookieListScroll.Visibility = Visibility.Collapsed;
         SiteInfoPopup.IsOpen = true;
 
-        var count = (await core.CookieManager.GetCookiesAsync(string.Empty))
-            .Count(cookie => CookieBelongsTo(cookie.Domain, uri.IdnHost));
-        if (_siteInfoCore == core)
-            SiteInfoCookies.Text = count == 0 ? "Cookies сайта нет." : "Cookies сайта: " + count;
+        var cookies = await core.CookieManager.GetCookiesAsync(string.Empty);
+        if (_siteInfoCore != core)
+            return;
+        var own = cookies.Where(cookie => CookieBelongsTo(cookie.Domain, uri.IdnHost)).ToList();
+        var third = cookies.Where(cookie => !CookieBelongsTo(cookie.Domain, uri.IdnHost)).ToList();
+        var trackers = third.Count(cookie => IsKnownTracker(cookie.Domain));
+        SiteInfoCookies.Text = own.Count + third.Count == 0
+            ? "Cookies нет."
+            : $"Cookies сайта: {own.Count}. Сторонних: {third.Count}, из них трекеров: {trackers}.";
+        // Names and domains only: cookie values are never shown.
+        var lines = third
+            .Select(cookie => (IsKnownTracker(cookie.Domain) ? "трекер" : "сторонний") + " · " +
+                              cookie.Domain.TrimStart('.') + " · " + cookie.Name)
+            .Concat(own.Select(cookie => "сайт · " + cookie.Domain.TrimStart('.') + " · " + cookie.Name))
+            .Take(80)
+            .ToList();
+        SiteInfoCookieList.Text = string.Join("\n", lines);
+        SiteInfoCookieListScroll.Visibility = lines.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    private static readonly string[] KnownTrackerDomains =
+    [
+        "google-analytics.com", "googletagmanager.com", "doubleclick.net", "facebook.net", "hotjar.com",
+        "mixpanel.com", "criteo.com", "scorecardresearch.com", "adnxs.com", "taboola.com", "outbrain.com",
+    ];
+
+    /// <summary>A short list of well-known analytics and advertising domains. Not a complete tracker database.</summary>
+    private static bool IsKnownTracker(string cookieDomain)
+    {
+        var domain = cookieDomain.TrimStart('.').ToLowerInvariant();
+        return KnownTrackerDomains.Any(tracker =>
+            domain == tracker || domain.EndsWith("." + tracker, StringComparison.Ordinal));
+    }
+
+    /// <summary>A setting row with a check box: a tick when it is on, an empty box when it is off.</summary>
+    private object BuildToggleRow(string label, bool on)
+    {
+        var box = new Border
+        {
+            Width = 18,
+            Height = 18,
+            CornerRadius = new CornerRadius(5),
+            BorderThickness = new Thickness(1.6),
+            BorderBrush = (Brush)FindResource("MutedForeground"),
+            Background = on ? (Brush)FindResource("ActionBrush") : Brushes.Transparent,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        if (on)
+        {
+            box.Child = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse("M4,9.5 L7.5,13 L14,5.5"),
+                Stroke = (Brush)FindResource("PageBackground"),
+                StrokeThickness = 2,
+                StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                Width = 18,
+                Height = 18,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+        }
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children =
+            {
+                box,
+                new TextBlock { Text = label, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center },
+            },
+        };
+    }
+
+    // ---- Reload button: turns while the active tab loads, including after F5 ----
+
+    private readonly RotateTransform _reloadIconRotation = new();
+    private bool _reloadSpinning;
+
+    private object BuildReloadIcon() => new TextBlock
+    {
+        Text = "\uE72C",
+        FontFamily = (FontFamily)FindResource("IconFont"),
+        FontSize = 15,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        RenderTransformOrigin = new Point(0.5, 0.5),
+        RenderTransform = _reloadIconRotation,
+    };
+
+    private void SetTabLoading(BrowserTab tab, bool loading)
+    {
+        tab.IsLoading = loading;
+        if (ReferenceEquals(_activeTab, tab))
+            UpdateReloadSpinner();
+    }
+
+    private void UpdateReloadSpinner()
+    {
+        var loading = _activeTab?.IsLoading == true;
+        // A reload during a spin keeps the same turn going: the state does not change, so nothing restarts.
+        if (loading == _reloadSpinning)
+            return;
+        _reloadSpinning = loading;
+        if (loading)
+        {
+            _reloadIconRotation.BeginAnimation(RotateTransform.AngleProperty,
+                new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9))
+                {
+                    RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever,
+                });
+        }
+        else
+        {
+            _reloadIconRotation.BeginAnimation(RotateTransform.AngleProperty, null);
+            _reloadIconRotation.Angle = 0;
+        }
+    }
     private static bool CookieBelongsTo(string cookieDomain, string host)
     {
         var domain = cookieDomain.TrimStart('.').ToLowerInvariant();
