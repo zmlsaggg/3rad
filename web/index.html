@@ -36,6 +36,9 @@
     };
     // Voice input through the browser's speech recognition. The button stays hidden where the API is missing.
     function initVoiceSearch() {
+      // Declared here: reading an undeclared variable threw on the first click, so the button did nothing.
+      let listening = false;
+      let recognizer = null;
       const button = document.getElementById('voice-search');
       const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!button || !Recognition) return;
@@ -236,6 +239,10 @@
     .variant[aria-pressed=true] { border-color:var(--accent); background:color-mix(in srgb,var(--surface-strong) 78%,var(--accent-soft)); box-shadow:inset 0 0 0 1px var(--accent); }
     .variant b { display:block; font-size:14px; font-weight:700; }
     .variant span { display:block; margin-top:5px; color:var(--muted); font-size:12px; line-height:1.35; }
+    /* The prompt and the generate button share one row, like the search field and its button. */
+    .prompt-row { display:flex; align-items:center; gap:14px; }
+    .prompt-row #image-prompt { flex:1; min-width:0; }
+    .prompt-row .primary-button { flex:none; width:auto; height:56px; min-width:150px; margin:0; }
     .studio-actions { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-top:10px; }
     .studio-note { margin:0; max-width:440px; color:var(--muted); font-size:12px; line-height:1.5; }
     .primary-button { min-width:190px; height:52px; border-radius:26px; }
@@ -309,16 +316,16 @@
     <section id="image-studio" hidden aria-label="Генерация изображений">
       <div class="studio-heading"><h2>Создать изображение</h2><p>Опишите идею</p></div>
       <form id="image-form">
-        <textarea id="image-prompt" maxlength="1200" aria-label="Описание изображения" placeholder="Например: уютная комната в дождливый вечер, кинематографичный свет, фотореализм…" required></textarea>
+        <div class="prompt-row">
+          <textarea id="image-prompt" maxlength="1200" aria-label="Описание изображения" placeholder="Например: уютная комната в дождливый вечер, кинематографичный свет, фотореализм…" required></textarea>
+          <button class="primary-button" id="generate-button" type="submit">Создать изображение</button>
+        </div>
         <div class="variant-label">Выбери вариант генерации ниже</div>
         <div class="variants" role="group" aria-label="Вариант генерации">
           <button class="variant" type="button" data-variant="v1" aria-pressed="true"><b>Variant 1</b><span>Без входа · общий лимит</span></button>
           <button class="variant" type="button" data-variant="v2" aria-pressed="false"><b>Variant 2</b><span>Без входа · возможна очередь</span></button>
           <button class="variant" type="button" data-variant="v3" aria-pressed="false"><b>Variant 3</b><span>Вход в аккаунт · GPT Image</span></button>
           <button class="variant" type="button" data-variant="v4" aria-pressed="false"><b>Variant 4</b><span>Без входа · общая очередь</span></button>
-        </div>
-        <div class="studio-actions">
-          <button class="primary-button" id="generate-button" type="submit">Создать изображение</button>
         </div>
       </form>
       <div id="image-status" role="status" aria-live="polite"></div>
