@@ -2455,6 +2455,7 @@ public partial class MainWindow : Window
         Add("Открыть в новом окне", () => new MainWindow(privateBrowsing: false, privateStartUrl: tab.Url).Show(), isWeb);
         Add("Открыть в окне инкогнито", () => new MainWindow(privateBrowsing: true, privateStartUrl: tab.Url).Show(), isWeb);
         Add("Копировать адрес", () => Clipboard.SetText(tab.Url), isWeb);
+        Add("Печать или PDF…", () => PrintPage(Core()), isWeb && Core() is not null);
         Add("Исходный код (DevTools)", () => Core()?.OpenDevToolsWindow(), Core() is not null && isWeb);
         menu.Items.Add(new Separator());
         Add("Закрыть вкладку", () => _ = CloseTabAsync(tab));
@@ -5065,6 +5066,14 @@ public partial class MainWindow : Window
             case (ModifierKeys.Control, Key.J):
                 e.Handled = true;
                 await OpenDownloadsAsync();
+                break;
+            case (ModifierKeys.Control, Key.P):
+                e.Handled = true;
+                PrintPage(focused);
+                break;
+            case (ModifierKeys.Control | ModifierKeys.Shift, Key.A):
+                e.Handled = true;
+                ShowTabSearch();
                 break;
             case (ModifierKeys.Control, Key.H):
                 e.Handled = true;

@@ -281,6 +281,12 @@ public partial class MainWindow
                     urlElement.GetString() is { } url && BrowserHistoryStore.IsWebUrl(url))
                     await CreateTabAsync(url);
                 break;
+            case "export":
+                ExportBookmarks();
+                break;
+            case "import":
+                ImportBookmarks();
+                break;
             case "delete":
                 if (root.TryGetProperty("id", out var deleteId) && deleteId.GetString() is { } id)
                     _bookmarkStore.Delete(id);
