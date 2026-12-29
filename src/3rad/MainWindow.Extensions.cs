@@ -109,7 +109,7 @@ public partial class MainWindow
                 await CreateTabAsync(options);
                 break;
             case "popup" when installed?.PopupUrl is { } popup:
-                await CreateTabAsync(popup);
+                OpenExtensionPopup(id, popup, ExtensionsMenuButton);
                 break;
             case "remove" when installed is { BuiltIn: false }:
                 // A dialog must not run its message loop inside the WebView2 event that asked for it.
@@ -309,6 +309,44 @@ public partial class MainWindow
         checking = _extensionCheckBusy
     }, JsonSerializerOptions.Web);
 
+    private ExtensionPopupWindow? _extensionPopup;
+    private DateTime _extensionPopupClosedAt = DateTime.MinValue;
+
+    /// <summary>
+    /// Shows an extension's popup under its toolbar button, in a small window that closes on a click elsewhere.
+    /// A click on the same button closes the popup first (the window deactivates on mouse down); that click must
+    /// not reopen it, so a reopen within half a second of closing is ignored.
+    /// </summary>
+    private void OpenExtensionPopup(string extensionId, string popupUrl, FrameworkElement anchor)
+    {
+        if (_extensionPopup is not null)
+        {
+            _extensionPopup.Close();
+            return;
+        }
+        if (DateTime.UtcNow - _extensionPopupClosedAt < TimeSpan.FromMilliseconds(500))
+            return;
+        if (_environment is null)
+        {
+            _ = CreateTabAsync(popupUrl);
+            return;
+        }
+
+        var core = _activeTab?.View?.CoreWebView2;
+        var activeUrl = core?.Source is { Length: > 0 } source ? source : (_activeTab?.Url ?? string.Empty);
+        var activeTitle = core?.DocumentTitle ?? string.Empty;
+        var popup = new ExtensionPopupWindow { Owner = this };
+        _extensionPopup = popup;
+        popup.Gone += () =>
+        {
+            if (ReferenceEquals(_extensionPopup, popup))
+                _extensionPopup = null;
+            _extensionPopupClosedAt = DateTime.UtcNow;
+        };
+        _ = popup.OpenAsync(_environment, popupUrl, anchor, activeUrl, activeTitle, url => _ = CreateTabAsync(url));
+        DiagLog.Event("extension popup: " + extensionId);
+    }
+
     private void RefreshPinnedExtensions()
     {
         PinnedExtensionsPanel.Children.Clear();
@@ -354,10 +392,12 @@ public partial class MainWindow
                 Margin = new Thickness(1, 0, 1, 0),
                 ToolTip = extension.Name
             };
-            button.Click += async (_, _) =>
+            button.Click += (_, _) =>
             {
-                var target = extension.PopupUrl ?? extension.OptionsUrl ?? InternalPages.ExtensionsUrl;
-                await CreateTabAsync(target);
+                if (extension.PopupUrl is { } popup)
+                    OpenExtensionPopup(extension.Id, popup, button);
+                else
+                    _ = CreateTabAsync(extension.OptionsUrl ?? InternalPages.ExtensionsUrl);
             };
             button.ContextMenu = BuildExtensionMenu(extension);
             PinnedExtensionsPanel.Children.Add(button);
@@ -429,7 +469,10 @@ public partial class MainWindow
         open.Click += (_, _) =>
         {
             ExtensionsMenu.IsOpen = false;
-            _ = CreateTabAsync(extension.PopupUrl ?? extension.OptionsUrl ?? InternalPages.ExtensionsUrl);
+            if (extension.PopupUrl is { } popup)
+                OpenExtensionPopup(extension.Id, popup, ExtensionsMenuButton);
+            else
+                _ = CreateTabAsync(extension.OptionsUrl ?? InternalPages.ExtensionsUrl);
         };
         Grid.SetColumn(open, 0);
 

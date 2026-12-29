@@ -1,0 +1,14 @@
+<Window x:Class="ThreeRad.ExtensionPopupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        WindowStyle="None" AllowsTransparency="False" ResizeMode="NoResize"
+        ShowInTaskbar="False" ShowActivated="True"
+        Width="360" Height="480" UseLayoutRounding="True"
+        FontFamily="Segoe UI">
+    <!-- A plain window, not a transparent one: Windows 11 rounds its corners natively (see the code). -->
+    <Border x:Name="Frame" BorderThickness="1" Background="{DynamicResource PopupBackground}"
+            BorderBrush="{DynamicResource StrokeBrush}">
+        <wv2:WebView2 x:Name="PopupView"/>
+    </Border>
+</Window>
