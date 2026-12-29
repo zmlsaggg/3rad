@@ -27,6 +27,9 @@ public partial class MainWindow : Window
 {
     private static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromHours(6);
     private const double MinAiPanelWidth = 340;
+    private static readonly object TouchKeyboardLaunchLock = new();
+    private static DateTime _lastTouchKeyboardLaunchUtc = DateTime.MinValue;
+    private static readonly TimeSpan TouchKeyboardLaunchCooldown = TimeSpan.FromSeconds(2);
 
     private readonly UpdateService _updateService = new();
     private readonly ImageGenerationService _imageGeneration = new();
@@ -1968,19 +1971,27 @@ public partial class MainWindow : Window
         await SendTopSitesAsync(core);
     }
 
-    /// <summary>Starts Windows' touch keyboard, the same keyboard Edge and Chrome use on Windows.</summary>
+    /// <summary>Starts Windows' touch keyboard without flooding the shell when focus changes.</summary>
     private static void OpenTouchKeyboard()
     {
-        try
+        lock (TouchKeyboardLaunchLock)
         {
-            var tabTip = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                "Common Files", "microsoft shared", "ink", "TabTip.exe");
-            if (File.Exists(tabTip))
-                Process.Start(new ProcessStartInfo(tabTip) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            CrashLog.Write("touch keyboard", ex);
+            var now = DateTime.UtcNow;
+            if (now - _lastTouchKeyboardLaunchUtc < TouchKeyboardLaunchCooldown)
+                return;
+
+            _lastTouchKeyboardLaunchUtc = now;
+            try
+            {
+                var tabTip = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                    "Common Files", "microsoft shared", "ink", "TabTip.exe");
+                if (File.Exists(tabTip))
+                    Process.Start(new ProcessStartInfo(tabTip) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write("touch keyboard", ex);
+            }
         }
     }
 
@@ -4574,7 +4585,7 @@ public partial class MainWindow : Window
         if (type == "focusSearch")
         {
             if (_settings.OnScreenKeyboardForSearch)
-                OpenTouchKeyboard();
+                _ = Task.Run(OpenTouchKeyboard);
             return;
         }
         if (type == "searchSuggest")
@@ -5757,15 +5768,21 @@ public partial class MainWindow : Window
     private async void OnClosing(object? sender, CancelEventArgs e)
     {
         _historyStore.Flush();
-        if (!_restartForUpdate && !_closeConfirmed && _settings.ConfirmCloseMultipleTabs && _tabs.Count > 1)
+        if (!_restartForUpdate && !_closeConfirmed &&
+            _settings.ConfirmCloseMultipleTabs && _tabs.Count > 1)
         {
+            // WebView2 raises WindowCloseRequested just after WPF starts Closing.
+            // Cancel now and yield once so the WebView2 event can mark this as a page-close
+            // before showing the whole-browser confirmation.
+            e.Cancel = true;
+            await Dispatcher.InvokeAsync(() => { });
+            if (_pageAskedToClose)
+                return;
+
             var confirmed = DialogWindow.Show(this, "Закрытие 3rad",
                 $"Открыто вкладок: {_tabs.Count}. Закрыть все?", accept: "Закрыть все", cancel: "Отмена");
             if (!confirmed)
-            {
-                e.Cancel = true;
                 return;
-            }
         }
 
         foreach (var request in _imageRequests.Values.ToArray())

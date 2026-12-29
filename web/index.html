@@ -397,7 +397,11 @@
   <script>
     const input = document.getElementById('search-input');
     initVoiceSearch();
-    document.getElementById('search-input')?.addEventListener('focus', () => webview?.postMessage({ type: 'focusSearch' }));
+    // Do not launch TabTip for autofocus or focus restoration: the touch keyboard can
+    // steal focus from WebView2 and cause a repeated focus/launch cycle.
+    document.getElementById('search-input')?.addEventListener('pointerdown', () => {
+      webview?.postMessage({ type: 'focusSearch' });
+    }, { passive: true });
     const searchForm = document.getElementById('search-form');
     const imageForm = document.getElementById('image-form');
     const promptInput = document.getElementById('image-prompt');
