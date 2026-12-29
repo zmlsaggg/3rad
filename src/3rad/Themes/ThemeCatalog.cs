@@ -41,7 +41,10 @@ internal static class ThemeCatalog
         new("citrus", "Citrus Pop", C("#20251D"), C("#282F23"), C("#303A28"), C("#3A452F"), C("#F2F8E8"), C("#B7C39F"), C("#C4E36D")),
         new("blueprint", "Blueprint", C("#122A43"), C("#183654"), C("#1C3F62"), C("#244B70"), C("#E8F2FF"), C("#A7C3E5"), C("#64B5E5")),
         new("rose", "Rose Quartz", C("#F5E8ED"), C("#EBD9E1"), C("#F9EEF2"), C("#EEDFE7"), C("#49313C"), C("#8E7380"), C("#C581A2")),
-        new("neon", "Neon Night", C("#151B24"), C("#1B2430"), C("#222D3B"), C("#2A3A4B"), C("#F0F7FF"), C("#A9BDCF"), C("#61E7D7"))
+        new("neon", "Neon Night", C("#151B24"), C("#1B2430"), C("#222D3B"), C("#2A3A4B"), C("#F0F7FF"), C("#A9BDCF"), C("#61E7D7")),
+        new("dots", "Dot Grid", C("#F4F5F7"), C("#E6E8EC"), C("#F7F8FA"), C("#EDEFF3"), C("#2A2F38"), C("#6B7280"), C("#4F7CFF"), Wallpapers.Dots),
+        new("stripes", "Pinstripe Night", C("#1F2326"), C("#262B2F"), C("#2A3035"), C("#343B41"), C("#E6EAEE"), C("#9AA4AE"), C("#5FB3B3"), Wallpapers.Stripes),
+        new("graph", "Graph Paper", C("#FBFAF5"), C("#EEEDE6"), C("#F7F6EF"), C("#F0EFE8"), C("#2F3437"), C("#7A7F84"), C("#D9822B"), Wallpapers.Grid)
     ];
 
     public static IReadOnlyList<BrowserTheme> GetAll(IEnumerable<ImportedBrowserTheme>? imported) =>
@@ -60,7 +63,8 @@ internal static class ThemeCatalog
         theme.Id, theme.Name,
         Parse(theme.Page, All[0].Page), Parse(theme.TabStrip, All[0].TabStrip),
         Parse(theme.Toolbar, All[0].Toolbar), Parse(theme.Address, All[0].Address),
-        Parse(theme.Text, All[0].Text), Parse(theme.MutedText, All[0].MutedText), Parse(theme.Accent, All[0].Accent));
+        Parse(theme.Text, All[0].Text), Parse(theme.MutedText, All[0].MutedText), Parse(theme.Accent, All[0].Accent),
+        Wallpapers.Known(theme.Wallpaper), theme.AnimatedByDefault);
 
     private static Color Parse(string? value, Color fallback)
     {

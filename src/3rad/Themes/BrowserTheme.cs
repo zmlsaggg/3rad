@@ -4,7 +4,8 @@ namespace ThreeRad.Themes;
 
 internal sealed record ImportedBrowserTheme(
     string Id, string Name, string Page, string TabStrip, string Toolbar, string Address,
-    string Text, string MutedText, string Accent, DateTime ImportedAtUtc);
+    string Text, string MutedText, string Accent, DateTime ImportedAtUtc,
+    string? Wallpaper = null, bool AnimatedByDefault = false);
 
 internal sealed record BrowserTheme(
     string Id,
@@ -15,7 +16,11 @@ internal sealed record BrowserTheme(
     Color Address,
     Color Text,
     Color MutedText,
-    Color Accent)
+    Color Accent,
+    /// <summary>Chrome wallpaper: "noise" (default texture) or a pattern from <see cref="Wallpapers"/>.</summary>
+    string Wallpaper = Wallpapers.Noise,
+    /// <summary>Third-party themes may ask for animation by default; built-in themes never do.</summary>
+    bool AnimatedByDefault = false)
 {
     public bool IsDark => ThemeColors.Luminance(Page) < 0.2;
 }
