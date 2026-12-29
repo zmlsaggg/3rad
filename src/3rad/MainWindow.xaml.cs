@@ -5768,18 +5768,21 @@ public partial class MainWindow : Window
     private async void OnClosing(object? sender, CancelEventArgs e)
     {
         _historyStore.Flush();
-        // A page closing its own popup/tab is not a user request to close the whole browser.
-        // WebView2 can raise WindowCloseRequested just before WPF receives Closing.
-        if (!_pageAskedToClose && !_restartForUpdate && !_closeConfirmed &&
+        if (!_restartForUpdate && !_closeConfirmed &&
             _settings.ConfirmCloseMultipleTabs && _tabs.Count > 1)
         {
+            // WebView2 raises WindowCloseRequested just after WPF starts Closing.
+            // Cancel now and yield once so the WebView2 event can mark this as a page-close
+            // before showing the whole-browser confirmation.
+            e.Cancel = true;
+            await Dispatcher.InvokeAsync(() => { });
+            if (_pageAskedToClose)
+                return;
+
             var confirmed = DialogWindow.Show(this, "Закрытие 3rad",
                 $"Открыто вкладок: {_tabs.Count}. Закрыть все?", accept: "Закрыть все", cancel: "Отмена");
             if (!confirmed)
-            {
-                e.Cancel = true;
                 return;
-            }
         }
 
         foreach (var request in _imageRequests.Values.ToArray())
