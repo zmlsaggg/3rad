@@ -303,9 +303,16 @@
                                     <ColumnDefinition Width="30"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="⌕"
-                                           FontFamily="{StaticResource IconFont}" FontSize="15"
-                                           Foreground="{DynamicResource MutedForeground}" VerticalAlignment="Center"/>
+                                <!-- A site icon when there is one; otherwise a drawn magnifier (the icon font has no such glyph). -->
+                                <Image x:Name="SuggestionIcon" Source="{Binding Icon}" Width="18" Height="18"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       RenderOptions.BitmapScalingMode="HighQuality"/>
+                                <Path x:Name="SuggestionSearchIcon" Visibility="Collapsed"
+                                      Data="M 4.5,11 A 6.5,6.5 0 1,0 17.5,11 A 6.5,6.5 0 1,0 4.5,11 Z M 16,16 L 20.5,20.5"
+                                      Stroke="{DynamicResource MutedForeground}" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="17" Height="17" Stretch="Uniform"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 <StackPanel Grid.Column="1">
                                     <TextBlock Text="{Binding Text}" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                                Foreground="#FFFFFF" Effect="{StaticResource TextHalo}"/>
@@ -313,6 +320,12 @@
                                                Foreground="#FFFFFF" Effect="{StaticResource TextHalo}" Margin="0,3,0,0"/>
                                 </StackPanel>
                             </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+                                    <Setter TargetName="SuggestionIcon" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="SuggestionSearchIcon" Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
