@@ -2331,8 +2331,16 @@ public partial class MainWindow : Window
         public required MouseEventHandler Move { get; init; }
         public required MouseButtonEventHandler Up { get; init; }
         public int Target { get; set; }
+        /// <summary>
+        /// Where each other tab sat when the drag began (its centre in tab-bar coordinates). Fixed for the whole drag,
+        /// so the drop place depends only on the pointer, not on the gap that moves through the bar.
+        /// </summary>
+        public List<(FrameworkElement Item, double Center)> Slots { get; } = new();
         /// <summary>The last pointer position over the tab bar; the drop position is computed from it on release.</summary>
         public Point LastBar { get; set; }
+        /// <summary>Where the ghost should be; it eases towards this point every frame.</summary>
+        public Point GhostAt { get; set; }
+        public EventHandler? Smooth { get; set; }
         /// <summary>Ends the drag as soon as the mouse button is seen released, even if no release event arrives.</summary>
         public DispatcherTimer? Poll { get; set; }
         public bool Detached { get; set; }
@@ -2353,14 +2361,14 @@ public partial class MainWindow : Window
         var ghost = new Border
         {
             IsHitTestVisible = false,
-            Opacity = 0.9,
+            Opacity = 0.92,
             Width = Math.Max(120, header.ActualWidth),
             Height = Math.Max(30, header.ActualHeight),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(12, 0, 12, 0),
             Background = (Brush)FindResource("AddressBackground"),
-            BorderBrush = (Brush)FindResource("ActionBrush"),
-            BorderThickness = new Thickness(2),
+            BorderBrush = (Brush)FindResource("StrokeBrush"),
+            BorderThickness = new Thickness(1),
             Child = new TextBlock
             {
                 Text = tab.HeaderText.Text,
@@ -2380,16 +2388,21 @@ public partial class MainWindow : Window
         overlay.Children.Add(ghost);
         Canvas.SetLeft(ghost, origin.X);
         Canvas.SetTop(ghost, origin.Y);
+        // The place where the tab will land: a soft fill with no border, so it does not flash when it moves.
         var gap = new Border
         {
             Width = header.ActualWidth,
             Height = header.ActualHeight,
             Margin = header.Margin,
             CornerRadius = new CornerRadius(10),
-            BorderThickness = new Thickness(2),
-            BorderBrush = (Brush)FindResource("ActionBrush"),
-            Background = Brushes.Transparent
+            Background = (Brush)FindResource("HoverBackground")
         };
+        // Where each other tab is now. Taken before the header is collapsed and before the gap is placed.
+        var slots = TabBar.Children.OfType<FrameworkElement>()
+            .Where(child => child != header)
+            .Select(child => (Item: child, Center: child.TransformToAncestor(TabBar).Transform(new Point(0, 0)).X + child.ActualWidth / 2))
+            .ToList();
+        var startIndex = TabBar.Children.IndexOf(header);
 
         MouseEventHandler move = (_, e) => UpdateTabDrag(e);
         MouseButtonEventHandler up = (_, _) => EndTabDrag(commit: true);
@@ -2404,6 +2417,11 @@ public partial class MainWindow : Window
             Move = move,
             Up = up
         };
+        drag.Slots.AddRange(slots);
+        drag.Target = startIndex;
+        drag.GhostAt = new Point(origin.X, origin.Y);
+        drag.Smooth = (_, _) => SmoothGhost(drag);
+        CompositionTarget.Rendering += drag.Smooth;
         _tabDrag = drag;
         // A release over the title bar is often swallowed by the window frame, so the button state is checked
         // while the tab is carried. Without this the drop waited for the next click.
@@ -2442,35 +2460,59 @@ public partial class MainWindow : Window
         }
         if (drag.Detached)
             ReattachTabDrag(drag);
-        Canvas.SetLeft(drag.Ghost, pointerRoot.X - drag.GrabOffset.X);
-        Canvas.SetTop(drag.Ghost, pointerRoot.Y - drag.GrabOffset.Y);
-
         drag.LastBar = pointerBar;
-        var target = DropTarget(drag, pointerBar, out var others);
+        drag.GhostAt = new Point(pointerRoot.X - drag.GrabOffset.X, pointerRoot.Y - drag.GrabOffset.Y);
+
+        var target = DropTarget(drag, pointerBar);
+        // The gap moves only when the place really changes, and only then the bar is re-laid out.
+        if (target == drag.Target && drag.Gap.Parent == TabBar)
+            return;
         drag.Target = target;
 
+        var others = TabBar.Children.OfType<FrameworkElement>()
+            .Where(child => child != drag.Gap && child != drag.Header)
+            .ToList();
         TabBar.Children.Remove(drag.Gap);
         var position = target < others.Count ? TabBar.Children.IndexOf(others[target]) : TabBar.Children.Count;
         TabBar.Children.Insert(position, drag.Gap);
     }
 
-    /// <summary>Where the dragged tab goes, counted among the other tabs. Pinned tabs stay in the pinned block.</summary>
-    private int DropTarget(TabDrag drag, Point pointerBar, out List<FrameworkElement> others)
+    /// <summary>Eases the ghost towards the pointer each frame, so it glides instead of jumping.</summary>
+    private static void SmoothGhost(TabDrag drag)
     {
-        others = TabBar.Children.OfType<FrameworkElement>()
-            .Where(child => child != drag.Gap && child != drag.Header)
-            .ToList();
-        var pinnedCount = _tabs.Count(item => item.IsPinned && item != drag.Tab);
-        var target = 0;
-        foreach (var child in others)
+        if (drag.Detached)
+            return;
+        var x = Canvas.GetLeft(drag.Ghost);
+        var y = Canvas.GetTop(drag.Ghost);
+        if (double.IsNaN(x) || double.IsNaN(y))
         {
-            var left = child.TransformToAncestor(TabBar).Transform(new Point(0, 0)).X;
-            if (pointerBar.X > left + child.ActualWidth / 2)
-                target++;
+            x = drag.GhostAt.X;
+            y = drag.GhostAt.Y;
         }
+        var dx = drag.GhostAt.X - x;
+        var dy = drag.GhostAt.Y - y;
+        if (Math.Abs(dx) < 0.5 && Math.Abs(dy) < 0.5)
+        {
+            x = drag.GhostAt.X;
+            y = drag.GhostAt.Y;
+        }
+        else
+        {
+            x += dx * 0.35;
+            y += dy * 0.35;
+        }
+        Canvas.SetLeft(drag.Ghost, x);
+        Canvas.SetTop(drag.Ghost, y);
+    }
+
+    /// <summary>Where the dragged tab goes, counted among the other tabs. Pinned tabs stay in the pinned block.</summary>
+    private int DropTarget(TabDrag drag, Point pointerBar)
+    {
+        var pinnedCount = _tabs.Count(item => item.IsPinned && item != drag.Tab);
+        var target = drag.Slots.Count(slot => pointerBar.X > slot.Center);
         return drag.Tab.IsPinned
             ? Math.Clamp(target, 0, pinnedCount)
-            : Math.Clamp(target, pinnedCount, others.Count);
+            : Math.Clamp(target, pinnedCount, drag.Slots.Count);
     }
 
     /// <summary>A picture of the element as it is drawn now, or null when it has no size yet.</summary>
@@ -2496,8 +2538,10 @@ public partial class MainWindow : Window
             return;
         _tabDrag = null;
         drag.Poll?.Stop();
+        if (drag.Smooth is not null)
+            CompositionTarget.Rendering -= drag.Smooth;
         if (commit && !drag.Detached && _tabs.Contains(drag.Tab))
-            drag.Target = DropTarget(drag, drag.LastBar, out _);
+            drag.Target = DropTarget(drag, drag.LastBar);
         RootLayout.PreviewMouseMove -= drag.Move;
         RootLayout.PreviewMouseLeftButtonUp -= drag.Up;
         if (drag.Overlay is not null)
