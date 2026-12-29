@@ -70,13 +70,20 @@ internal static class CrashLog
         }
     }
 
+    /// <summary>
+    /// Log files are meant to be shared for support, so the query string and fragment of any address are removed:
+    /// they often carry sign-in codes and tokens. The host and path stay, which is enough to find the problem.
+    /// </summary>
+    internal static string Redact(string text) =>
+        System.Text.RegularExpressions.Regex.Replace(text, @"(https?://[^\s'""<>?#]+)[?#][^\s'""<>]*", "$1?…");
+
     private static void Append(string header, string? details)
     {
         try
         {
-            string text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + header + Environment.NewLine;
+            string text = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + Redact(header) + Environment.NewLine;
             if (details != null)
-                text += details + Environment.NewLine;
+                text += Redact(details) + Environment.NewLine;
             text += Environment.NewLine;
 
             lock (Gate)

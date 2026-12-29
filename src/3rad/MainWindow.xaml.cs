@@ -1449,10 +1449,15 @@ public partial class MainWindow : Window
 
         _tabs.RemoveAt(index);
         TabBar.Children.Remove(tab.Header);
+        // Per-tab bookkeeping must go with the tab, or closed views and tabs stay referenced for the whole session.
+        _autoReloads.Remove(tab);
+        _revealPending.Remove(tab);
         if (tab.View is not null)
         {
             if (tab.View.CoreWebView2 is { } core)
             {
+                _failedPages.Remove(core);
+                _quietRetries.Remove(core);
                 CancelImageRequestsFor(core);
                 _torPendingNavigations.Remove(core);
                 _torAllowedNavigations.RemoveWhere(item => ReferenceEquals(item.Core, core));
