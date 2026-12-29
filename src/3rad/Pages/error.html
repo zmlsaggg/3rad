@@ -13,7 +13,7 @@
     main { width:min(520px,92vw); padding:34px 32px; border:1px solid var(--stroke); border-radius:22px; background:var(--surface); text-align:left; }
     .mark { width:46px; height:46px; display:grid; place-items:center; border-radius:16px; color:var(--accent); background:var(--surface-strong); font-size:24px; font-weight:800; }
     h1 { margin:18px 0 6px; font-size:22px; letter-spacing:-.02em; }
-    .reason { margin:0; font-size:15px; font-weight:600; }
+    .code { margin:6px 0 0; color:var(--muted); font:12.5px ui-monospace,Consolas,monospace; }
     .url { margin:12px 0 0; padding:10px 12px; border-radius:12px; color:var(--muted); background:var(--surface-strong); font-size:12.5px; overflow-wrap:anywhere; }
     .hint { margin:14px 0 0; color:var(--muted); font-size:13px; }
     .actions { display:flex; gap:10px; margin-top:22px; }
@@ -25,10 +25,10 @@
 <body>
   <main>
     <div class="mark" aria-hidden="true">!</div>
-    <h1>Не удалось открыть страницу</h1>
-    <p class="reason" id="reason">Проверка соединения…</p>
+    <h1 id="title">Не удалось открыть страницу</h1>
+    <p class="code" id="code"></p>
     <p class="url" id="url"></p>
-    <p class="hint">Проверьте подключение к интернету и адрес. Если используется VPN или прокси, попробуйте отключить его и повторить.</p>
+    <p class="hint">Проверьте адрес и подключение к интернету. Если включён VPN или прокси, попробуйте отключить его.</p>
     <div class="actions">
       <button class="primary" id="retry" type="button">Повторить</button>
       <button id="back" type="button">Назад</button>
@@ -38,7 +38,8 @@
     const host = window.chrome?.webview, post = m => host?.postMessage(m);
     host?.addEventListener('message', ({ data }) => {
       if (data?.type !== 'state') return;
-      document.getElementById('reason').textContent = data.reason || 'Не удалось открыть страницу';
+      document.getElementById('title').textContent = data.reason || 'Не удалось открыть страницу';
+      document.getElementById('code').textContent = data.code || '';
       document.getElementById('url').textContent = data.url || '';
       document.getElementById('retry').disabled = !data.url;
     });

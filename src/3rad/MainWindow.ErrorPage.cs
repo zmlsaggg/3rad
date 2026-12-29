@@ -28,10 +28,52 @@ public partial class MainWindow
         if (InternalPages.IsInternal(failedUrl) || !BrowserHistoryStore.IsWebUrl(failedUrl))
             return false;
 
+        // A short network glitch often clears by itself. One quiet retry, after a moment, before the error page.
+        if (TransientStatuses.Contains(name) && _quietRetried.Add(core))
+        {
+            RetryQuietlyAsync(core, failedUrl);
+            return true;
+        }
+
         _failedPages[core] = new FailedPage(failedUrl, name);
         core.Navigate(InternalPages.ErrorUrl);
         return true;
     }
+
+    private static readonly HashSet<string> TransientStatuses = new()
+    {
+        "ConnectionAborted", "ConnectionReset", "Disconnected", "CannotConnect"
+    };
+
+    /// <summary>Pages that already had their quiet retry; cleared when a navigation succeeds.</summary>
+    private readonly HashSet<CoreWebView2> _quietRetried = new();
+
+    private async void RetryQuietlyAsync(CoreWebView2 core, string url)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(1200));
+            await Dispatcher.InvokeAsync(() => core.Navigate(url));
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("quiet retry failed", ex);
+        }
+    }
+
+    /// <summary>The error code as Chromium-based browsers name it, shown under the reason so the cause is visible.</summary>
+    private static string ErrorCode(string status) => status switch
+    {
+        "ConnectionAborted" => "ERR_CONNECTION_ABORTED",
+        "ConnectionReset" => "ERR_CONNECTION_RESET",
+        "Disconnected" => "ERR_INTERNET_DISCONNECTED",
+        "Timeout" => "ERR_TIMED_OUT",
+        "ServerUnreachable" => "ERR_ADDRESS_UNREACHABLE",
+        "CannotConnect" => "ERR_CONNECTION_FAILED",
+        "HostNameNotResolved" => "ERR_NAME_NOT_RESOLVED",
+        "ErrorHttpInvalidServerResponse" => "ERR_INVALID_RESPONSE",
+        _ => status
+    };
 
     private readonly Dictionary<BrowserTab, List<DateTime>> _autoReloads = new();
 
@@ -77,7 +119,8 @@ public partial class MainWindow
                     {
                         type = "state",
                         url = failed!.Url,
-                        reason = ReasonText(failed.Status)
+                        reason = ReasonText(failed.Status),
+                        code = ErrorCode(failed.Status)
                     }, JsonSerializerOptions.Web));
                 else
                     core.Navigate(InternalPages.StartUrl);
