@@ -36,6 +36,12 @@ public partial class MainWindow
                 await System.Windows.Threading.Dispatcher.Yield();
                 await ImportBrowserThemeAsync();
                 break;
+            case "toggleAnimation":
+                // Turns the wallpaper animation of the current theme on or off; the switch in settings shows the same value.
+                _settings.AnimateWallpaper = !WallpaperAnimated;
+                SaveAndApplySettings();
+                core.PostWebMessageAsJson(BuildStoreState());
+                break;
         }
     }
 
@@ -43,6 +49,7 @@ public partial class MainWindow
     {
         type = "state",
         themeId = Theme.Id,
+        animateWallpaper = WallpaperAnimated,
         themes = ThemeCatalog.GetAll(_settings.ImportedThemes).Select(theme => new
         {
             id = theme.Id,
@@ -51,7 +58,9 @@ public partial class MainWindow
             strip = ThemeColors.Css(theme.TabStrip),
             toolbar = ThemeColors.Css(theme.Toolbar),
             address = ThemeColors.Css(theme.Address),
-            text = ThemeColors.Css(theme.Text)
+            text = ThemeColors.Css(theme.Text),
+            wallpaper = theme.Wallpaper,
+            animated = theme.AnimatedByDefault
         })
     }, System.Text.Json.JsonSerializerOptions.Web);
 

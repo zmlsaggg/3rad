@@ -35,6 +35,10 @@ h2{margin:28px 0 7px;font-size:21px;letter-spacing:-.02em}
 .theme-card.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
 .theme-preview{display:flex;gap:5px;height:78px;padding:10px;background:var(--theme-page)}
 .theme-preview span{display:block;flex:1;border:1px solid color-mix(in srgb,var(--theme-text) 17%,transparent);border-radius:9px;background:var(--theme-toolbar)}
+.theme-preview[data-wallpaper=dots]{background-color:var(--theme-page);background-image:radial-gradient(circle,color-mix(in srgb,var(--theme-text) 14%,transparent) 1.6px,transparent 2.2px);background-size:12px 12px}
+.theme-preview[data-wallpaper=stripes]{background-color:var(--theme-page);background-image:repeating-linear-gradient(45deg,color-mix(in srgb,var(--theme-text) 9%,transparent) 0 3px,transparent 3px 8px)}
+.theme-preview[data-wallpaper=grid]{background-color:var(--theme-page);background-image:linear-gradient(color-mix(in srgb,var(--theme-text) 9%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--theme-text) 9%,transparent) 1px,transparent 1px);background-size:24px 24px}
+.theme-badge{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:10px;font-size:10px;font-weight:700;color:var(--on-action,#fff);background:var(--action,#4F7CFF);vertical-align:middle}
 .theme-preview span:nth-child(2){background:var(--theme-strip)}
 .theme-preview span:nth-child(3){background:var(--theme-address)}
 .theme-meta{padding:13px}
@@ -134,16 +138,26 @@ function renderThemes(){
   preview.style.setProperty('--theme-page',theme.page);preview.style.setProperty('--theme-strip',theme.strip);
   preview.style.setProperty('--theme-toolbar',theme.toolbar);preview.style.setProperty('--theme-address',theme.address);
   preview.style.setProperty('--theme-text',theme.text);
+  preview.dataset.wallpaper=theme.wallpaper||'noise';
   for(let i=0;i<3;i++)preview.append(document.createElement('span'));
   const meta=document.createElement('div');meta.className='theme-meta';
   const name=document.createElement('b');name.textContent=theme.name;
-  const type=document.createElement('small');type.textContent=theme.id.startsWith('imported-')?'Импортированная тема':'Бесплатная тема 3rad';
+  if(theme.animated){const badge=document.createElement('span');badge.className='theme-badge';badge.textContent='Animated';badge.title='Фон этой темы анимирован по умолчанию';name.append(badge);}
+  const type=document.createElement('small');type.textContent=(theme.id.startsWith('imported-')?'Импортированная тема':'Бесплатная тема 3rad')+(theme.wallpaper&&theme.wallpaper!=='noise'?' · узор':'');
   const actions=document.createElement('div');actions.className='theme-actions';
   const apply=document.createElement('button');apply.className='button'+(theme.id===storeState.themeId?' primary':'');apply.type='button';
   apply.textContent=theme.id===storeState.themeId?'Применена':'Применить';
   apply.disabled=theme.id===storeState.themeId;
   apply.addEventListener('click',()=>host?.postMessage({type:'applyTheme',id:theme.id}));
-  actions.append(apply);meta.append(name,type,actions);card.append(preview,meta);gallery.append(card);
+  actions.append(apply);
+  if(theme.id===storeState.themeId){
+    const motion=document.createElement('button');motion.className='button';motion.type='button';
+    motion.textContent=storeState.animateWallpaper?'Выключить анимацию':'Включить анимацию';
+    motion.title='Анимация фона только этой темы: шум шуршит, узоры плавно двигаются';
+    motion.addEventListener('click',()=>host?.postMessage({type:'toggleAnimation'}));
+    actions.append(motion);
+  }
+  meta.append(name,type,actions);card.append(preview,meta);gallery.append(card);
  }
 }
 function render(){
