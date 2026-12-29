@@ -125,7 +125,7 @@
                                 </TextBlock.Style>
                             </TextBlock>
                             <TextBox x:Name="AddressBox" BorderThickness="0" Background="Transparent"
-                                     Foreground="{DynamicResource AppForeground}" CaretBrush="{DynamicResource AppForeground}"
+                                     Foreground="{DynamicResource MutedForeground}" CaretBrush="{DynamicResource AppForeground}"
                                      VerticalContentAlignment="Center" FontSize="14" Padding="2,0,82,0" />
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
                                         Margin="0,0,5,0">
@@ -359,10 +359,9 @@
                 <TextBlock Text="{local:T ui.siteData}" FontSize="12" FontWeight="SemiBold"
                            Foreground="{DynamicResource MutedForeground}" Margin="0,0,0,6" />
                 <TextBlock x:Name="SiteInfoCookies" FontSize="13" Margin="0,0,0,8" />
-                <ScrollViewer x:Name="SiteInfoCookieListScroll" MaxHeight="160" Margin="0,0,0,8"
+                <ScrollViewer x:Name="SiteInfoCookieListScroll" MaxHeight="200" Margin="0,0,0,8"
                               VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                    <TextBlock x:Name="SiteInfoCookieList" FontSize="12" TextWrapping="Wrap"
-                               Foreground="{DynamicResource MutedForeground}" />
+                    <StackPanel x:Name="SiteInfoCookieRows" />
                 </ScrollViewer>
                 <Button Style="{StaticResource SoftButton}" HorizontalContentAlignment="Left" Height="42" Padding="14,0" Margin="0,0,0,6" Content="{local:T ui.clearCookies}"
                         Click="SiteInfoClearCookies_Click" />

@@ -199,6 +199,9 @@ public partial class MainWindow : Window
         ForwardButton.Click += (_, _) => NavigateForward(_activeTab?.View?.CoreWebView2);
         ReloadButton.Click += (_, _) => _activeTab?.View?.CoreWebView2?.Reload();
         AddressBox.KeyDown += OnAddressKeyDown;
+        // The address text is grey until the field is used, then it takes the normal text colour.
+        AddressBox.GotKeyboardFocus += (_, _) => AddressBox.Foreground = (Brush)FindResource("AppForeground");
+        AddressBox.LostKeyboardFocus += (_, _) => AddressBox.Foreground = (Brush)FindResource("MutedForeground");
         AddressBox.TextChanged += AddressBox_TextChanged;
         ShieldButton.Click += (_, _) => ToggleTrackingProtection();
         SyncButton.Click += async (_, _) => await SyncDevicesAsync(SyncButton);
@@ -293,6 +296,7 @@ public partial class MainWindow : Window
         base.OnSourceInitialized(e);
         WindowFrame.KeepMaximizedInWorkArea(this);
         WindowFrame.Apply(this, Theme.IsDark);
+        _displaySignature = DisplaySignature();
         InstallDisplayChangeHook();
     }
 
@@ -308,11 +312,22 @@ public partial class MainWindow : Window
         _displayRecoveryTimer.Tick += (_, _) =>
         {
             _displayRecoveryTimer.Stop();
+            // Alt-tabbing out of a game sends display messages without a real change of screen mode.
+            // Reloading every page for that is what users saw as "the page refreshes when I alt-tab".
+            var signature = DisplaySignature();
+            if (signature == _displaySignature)
+                return;
+            _displaySignature = signature;
             _ = RecreateViewsAfterDisplayChangeAsync();
         };
         if (System.Windows.PresentationSource.FromVisual(this) is System.Windows.Interop.HwndSource source)
             source.AddHook(DisplayChangeHook);
     }
+
+    private string? _displaySignature;
+
+    private string DisplaySignature() =>
+        $"{SystemParameters.PrimaryScreenWidth}x{SystemParameters.PrimaryScreenHeight}@{VisualTreeHelper.GetDpi(this).PixelsPerInchX}";
 
     private IntPtr DisplayChangeHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
@@ -3095,15 +3110,51 @@ public partial class MainWindow : Window
         SiteInfoCookies.Text = own.Count + third.Count == 0
             ? "Cookies нет."
             : $"Cookies сайта: {own.Count}. Сторонних: {third.Count}, из них трекеров: {trackers}.";
-        // Names and domains only: cookie values are never shown.
-        var lines = third
-            .Select(cookie => (IsKnownTracker(cookie.Domain) ? "трекер" : "сторонний") + " · " +
-                              cookie.Domain.TrimStart('.') + " · " + cookie.Name)
-            .Concat(own.Select(cookie => "сайт · " + cookie.Domain.TrimStart('.') + " · " + cookie.Name))
+        // Third-party cookies, trackers first. Names and domains only: cookie values are never shown.
+        SiteInfoCookieRows.Children.Clear();
+        var rows = third
+            .OrderByDescending(cookie => IsKnownTracker(cookie.Domain))
             .Take(80)
             .ToList();
-        SiteInfoCookieList.Text = string.Join("\n", lines);
-        SiteInfoCookieListScroll.Visibility = lines.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var cookie in rows)
+            SiteInfoCookieRows.Children.Add(BuildCookieRow(core, cookie));
+        SiteInfoCookieListScroll.Visibility = rows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>One third-party cookie with its own delete button; deleting removes only this cookie.</summary>
+    private UIElement BuildCookieRow(CoreWebView2 core, CoreWebView2Cookie cookie)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var label = new TextBlock
+        {
+            Text = (IsKnownTracker(cookie.Domain) ? "трекер" : "сторонний") + " · " +
+                   cookie.Domain.TrimStart('.') + " · " + cookie.Name,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = (Brush)FindResource("MutedForeground")
+        };
+        var delete = new Button
+        {
+            Content = "×",
+            Width = 28,
+            Height = 28,
+            Margin = new Thickness(8, 0, 0, 0),
+            Padding = new Thickness(0),
+            ToolTip = "Удалить эту cookie",
+            Style = (Style)FindResource("SoftButton")
+        };
+        delete.Click += (_, _) =>
+        {
+            core.CookieManager.DeleteCookie(cookie);
+            grid.Visibility = Visibility.Collapsed;
+        };
+        Grid.SetColumn(delete, 1);
+        grid.Children.Add(label);
+        grid.Children.Add(delete);
+        return grid;
     }
 
     private static readonly string[] KnownTrackerDomains =
@@ -5590,7 +5641,7 @@ public partial class MainWindow : Window
         ExtensionsMenuStore.Click += (_, _) =>
         {
             ExtensionsMenu.IsOpen = false;
-            _ = OpenStoreAsync();
+            _ = OpenExtensionsAsync();
         };
         Deactivated += (_, _) => SoftMenu.CloseOpen();
 
