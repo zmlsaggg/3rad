@@ -1275,7 +1275,7 @@ public partial class MainWindow : Window
         {
             DiagLog.End("navigation completed " + (InternalPages.IsInternal(tab.Url) ? tab.Url : "web page"));
             SetTabLoading(tab, false);
-            if (!args.IsSuccess && ShowOwnErrorPage(core, args.WebErrorStatus))
+            if (!args.IsSuccess && ShowOwnErrorPage(core, args.WebErrorStatus, tab.Url))
                 return;
             UpdateTitle(tab, core);
             // A page that had crashed is back on screen once its reload completes.
@@ -2283,6 +2283,8 @@ public partial class MainWindow : Window
         public int Target { get; set; }
         /// <summary>The last pointer position over the tab bar; the drop position is computed from it on release.</summary>
         public Point LastBar { get; set; }
+        /// <summary>Ends the drag as soon as the mouse button is seen released, even if no release event arrives.</summary>
+        public DispatcherTimer? Poll { get; set; }
         public bool Detached { get; set; }
         public Point LastScreen { get; set; }
         public Popup? Preview { get; set; }
@@ -2353,6 +2355,15 @@ public partial class MainWindow : Window
             Up = up
         };
         _tabDrag = drag;
+        // A release over the title bar is often swallowed by the window frame, so the button state is checked
+        // while the tab is carried. Without this the drop waited for the next click.
+        drag.Poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+        drag.Poll.Tick += (_, _) =>
+        {
+            if (_tabDrag == drag && Mouse.LeftButton == MouseButtonState.Released)
+                EndTabDrag(commit: true);
+        };
+        drag.Poll.Start();
         RootLayout.Children.Add(overlay);
         // The gap takes the header's place in the bar; the header itself is hidden while it is carried.
         TabBar.Children.Insert(TabBar.Children.IndexOf(header), gap);
@@ -2434,6 +2445,7 @@ public partial class MainWindow : Window
         if (drag is null)
             return;
         _tabDrag = null;
+        drag.Poll?.Stop();
         if (commit && !drag.Detached && _tabs.Contains(drag.Tab))
             drag.Target = DropTarget(drag, drag.LastBar, out _);
         RootLayout.PreviewMouseMove -= drag.Move;
