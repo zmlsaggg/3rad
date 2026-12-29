@@ -1679,7 +1679,8 @@ public partial class MainWindow : Window
                 {
                     var uri = new Uri(entry.Url);
                     var title = string.IsNullOrWhiteSpace(entry.Title) ? uri.Host : entry.Title;
-                    return new SearchSuggestion(title, uri.Host + " · История", "history", entry.Url);
+                    return new SearchSuggestion(title, uri.Host + " · История", "history", entry.Url,
+                        _faviconStore.GetDataUrl(entry.Url));
                 })
                 .Take(7)
                 .ToList();
@@ -4518,7 +4519,9 @@ public partial class MainWindow : Window
             {
                 var uri = new Uri(entry.Url);
                 var title = string.IsNullOrWhiteSpace(entry.Title) ? uri.IdnHost : entry.Title;
-                return new SearchSuggestion(title, uri.IdnHost + " · История", "history", entry.Url);
+                // The site's own icon when one was saved; the page draws a plain clock otherwise.
+                return new SearchSuggestion(title, uri.IdnHost + " · История", "history", entry.Url,
+                    _faviconStore.GetDataUrl(entry.Url));
             })
             .ToArray();
     }

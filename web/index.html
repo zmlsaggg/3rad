@@ -151,7 +151,9 @@
     @keyframes suggestions-in { from {opacity:0;transform:translateY(-5px)} to {opacity:1;transform:translateY(0)} }
     .search-suggestion { display:flex; align-items:center; gap:12px; width:100%; min-height:42px; padding:8px 12px; border:0; border-radius:12px; color:var(--text); background:transparent; text-align:left; font:inherit; cursor:pointer; }
     .search-suggestion:hover,.search-suggestion[aria-selected=true] { background:var(--accent-soft); }
-    .search-suggestion-mark { flex:none; width:26px; color:var(--muted); text-align:center; }
+    .search-suggestion-mark { flex:none; width:26px; height:26px; display:grid; place-items:center; color:var(--muted); }
+    .search-suggestion-mark img { display:block; width:18px; height:18px; object-fit:contain; }
+    .search-suggestion-mark svg { display:block; }
     .search-suggestion-text { overflow:hidden; min-width:0; text-overflow:ellipsis; white-space:nowrap; font-size:15px; font-weight:550; color:var(--text); text-shadow:0 0 1px var(--surface-strong),0 0 3px var(--surface-strong); }
 
     .ai-search-note { margin:0 12px 12px; color:var(--muted); font-size:13px; line-height:1.45; }
@@ -287,6 +289,13 @@
     .download-banner-actions a[hidden] { display:none; }
     .download-banner-close { flex:none; align-self:flex-start; display:grid; place-items:center; width:30px; height:30px; padding:0; border:0; border-radius:10px; color:var(--muted); background:transparent; font:700 18px/1 "Segoe UI",sans-serif; cursor:pointer; }
     .download-banner-close:hover { color:var(--text); background:var(--accent-soft); }
+    #browser-note { position:fixed; right:16px; bottom:16px; z-index:50; display:flex; align-items:center; gap:8px; padding:7px 6px 7px 10px; border:1px solid var(--stroke); border-radius:14px; background:var(--surface-strong); color:var(--muted); font-size:12.5px; box-shadow:0 12px 30px -16px rgb(0 0 0 / .35); animation:banner-in .3s ease both; }
+    #browser-note[hidden] { display:none; }
+    .browser-note-check { flex:none; width:16px; height:16px; color:var(--accent); }
+    #browser-note a { color:var(--text); font-weight:650; text-decoration:none; white-space:nowrap; }
+    #browser-note a:hover { text-decoration:underline; }
+    .browser-note-close { flex:none; display:grid; place-items:center; width:24px; height:24px; padding:0; border:0; border-radius:8px; color:var(--muted); background:transparent; font:700 15px/1 "Segoe UI",sans-serif; cursor:pointer; }
+    .browser-note-close:hover { color:var(--text); background:var(--accent-soft); }
     @keyframes banner-in { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:none; } }
     @media (max-width:620px) { #download-banner { left:12px; right:12px; bottom:12px; max-width:none; } }
     @media (prefers-reduced-motion:reduce) { #download-banner { animation:none; } }
@@ -353,6 +362,13 @@
     </div>
   </main>
 
+  <aside id="browser-note" aria-label="Вы используете 3rad browser" hidden>
+    <svg class="browser-note-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>Вы используете 3rad browser</span>
+    <a id="browser-note-download" href="https://github.com/zmlsaggg/3rad/releases/latest">Скачать 3rad</a>
+    <button id="browser-note-close" class="browser-note-close" type="button" aria-label="Закрыть">×</button>
+  </aside>
+
   <aside id="download-banner" aria-label="Скачать 3rad" hidden>
     <img src="logo.png" alt="" width="44" height="44">
     <div class="download-banner-text">
@@ -369,20 +385,46 @@
   <script>
     // Download offer: the file depends on the device. Android gets the APK, Windows the installer.
     (() => {
+      // The browser's own start page is served from 0.3.3.3 and must not show any offer.
+      if (location.hostname === '0.3.3.3') return;
+      const ua = navigator.userAgent || '';
+      // 3rad adds its own token ("3rad/1.0") to the user agent of every tab it shows.
+      const inThreeRad = /\s3rad\/\d/.test(' ' + ua);
+
+      // The file depends on the device. Android gets the APK, Windows the installer, others the release page.
+      let href = 'https://github.com/zmlsaggg/3rad/releases/latest';
+      let label = null;
+      if (/Android/i.test(ua)) {
+        href = 'https://github.com/zmlsaggg/3rad/releases/latest/download/3rad-android.apk';
+        label = 'Скачать для Android';
+      } else if (/Windows/i.test(ua)) {
+        href = 'https://github.com/zmlsaggg/3rad/releases/latest/download/3rad-Setup.exe';
+        label = 'Скачать для Windows';
+      }
+
+      if (inThreeRad) {
+        // Inside 3rad the big offer is not shown: a small note in the corner instead, with a close button.
+        const note = document.getElementById('browser-note');
+        const NOTE_KEY = '3rad-browser-note-hidden';
+        try { if (localStorage.getItem(NOTE_KEY) === '1') return; } catch (e) { /* storage may be blocked */ }
+        const link = document.getElementById('browser-note-download');
+        link.href = href;
+        note.hidden = false;
+        document.getElementById('browser-note-close').addEventListener('click', () => {
+          note.hidden = true;
+          try { localStorage.setItem(NOTE_KEY, '1'); } catch (e) { /* ignore */ }
+        });
+        return;
+      }
+
       const banner = document.getElementById('download-banner');
-      // The browser's own start page is served from 0.3.3.3 and must not show the offer.
-      if (!banner || location.hostname === '0.3.3.3') return;
+      if (!banner) return;
       const HIDDEN_KEY = '3rad-download-banner-hidden';
       try { if (localStorage.getItem(HIDDEN_KEY) === '1') return; } catch (e) { /* storage may be blocked */ }
-
-      const ua = navigator.userAgent || '';
       const download = document.getElementById('download-link');
-      if (/Android/i.test(ua)) {
-        download.href = 'https://github.com/zmlsaggg/3rad/releases/latest/download/3rad-android.apk';
-        download.textContent = 'Скачать для Android';
-      } else if (/Windows/i.test(ua)) {
-        download.href = 'https://github.com/zmlsaggg/3rad/releases/latest/download/3rad-Setup.exe';
-        download.textContent = 'Скачать для Windows';
+      if (label) {
+        download.href = href;
+        download.textContent = label;
       } else {
         // iOS and other systems: there is no installer to offer, so only the release page is shown.
         download.hidden = true;
@@ -437,6 +479,9 @@
     selectAiEngine(savedAiEngine || 'perplexity');
     const topSites = document.getElementById('top-sites');
     const searchSuggestions = document.getElementById('search-suggestions');
+    // Fixed markup only (no user text): drawn with strokes, so no font is needed.
+    const HISTORY_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
+    const SEARCH_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
     let suggestionRequest = 0;
     let suggestionItems = [];
     let selectedSuggestion = -1;
@@ -563,7 +608,19 @@
         button.dataset.index = String(index);
         const mark = document.createElement('span');
         mark.className = 'search-suggestion-mark';
-        mark.textContent = item.kind === 'history' ? '◷' : '⌕';
+        // A saved site icon when there is one, otherwise a plain drawn icon (text glyphs show as empty squares).
+        const plainIcon = item.kind === 'history' ? HISTORY_ICON : SEARCH_ICON;
+        if (item.kind === 'history' && typeof item.iconDataUrl === 'string' && item.iconDataUrl.startsWith('data:image/png;base64,')) {
+          const icon = document.createElement('img');
+          icon.alt = '';
+          icon.width = 18;
+          icon.height = 18;
+          icon.src = item.iconDataUrl;
+          icon.addEventListener('error', () => { mark.innerHTML = plainIcon; });
+          mark.append(icon);
+        } else {
+          mark.innerHTML = plainIcon;
+        }
         const text = document.createElement('span');
         text.className = 'search-suggestion-text';
         text.textContent = item.text || '';

@@ -1,10 +1,49 @@
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace ThreeRad.Services;
 
-internal sealed record SearchSuggestion(string Text, string Detail, string Kind, string Value);
+internal sealed record SearchSuggestion(string Text, string Detail, string Kind, string Value, string? IconDataUrl = null)
+{
+    private const string PngPrefix = "data:image/png;base64,";
+    private ImageSource? _icon;
+
+    /// <summary>The site icon as a picture for the address-bar list. Not sent to web pages.</summary>
+    [JsonIgnore]
+    public ImageSource? Icon => _icon ??= DecodeIcon(IconDataUrl);
+
+    private static ImageSource? DecodeIcon(string? dataUrl)
+    {
+        if (dataUrl is null || !dataUrl.StartsWith(PngPrefix, StringComparison.Ordinal))
+            return null;
+        try
+        {
+            var bytes = Convert.FromBase64String(dataUrl[PngPrefix.Length..]);
+            using var stream = new MemoryStream(bytes);
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.DecodePixelWidth = 32;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+        catch (NotSupportedException)
+        {
+            return null;
+        }
+    }
+}
 
 /// <summary>
 /// Queries the selected search provider's lightweight suggestion endpoint.
