@@ -12,14 +12,17 @@ internal sealed class SyncCoordinator
     private readonly GoogleOAuthDesktop _oauth;
     private readonly GoogleDriveAppDataClient _drive;
 
+        private static readonly HttpClient SharedHttp = new();
+
     public SyncCoordinator(string dataRoot)
     {
         _oauth = new GoogleOAuthDesktop(
             Path.Combine(dataRoot, "sync-refresh-token.dpapi"),
             Secrets.GoogleClientId,
             Secrets.GoogleClientSecret);
+        // A shared client: each coordinator used to create a new HttpClient that was never disposed.
         _drive = new GoogleDriveAppDataClient(
-            new HttpClient(),
+            SharedHttp,
             cancellationToken => _oauth.GetAccessTokenAsync(cancellationToken));
     }
 

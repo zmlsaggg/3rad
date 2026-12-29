@@ -18,7 +18,9 @@ public partial class MainWindow
     // What is happening to an extension, or why it failed. Shown next to it until the next action.
     private sealed record ExtensionJob(string Text, bool Busy);
 
-    private readonly ExtensionStore _extensionStore = new();
+    // One store for the whole process: each window used to create its own store with its own HttpClient,
+    // which was never disposed, so every new window left sockets and threads behind.
+    private static readonly ExtensionStore _extensionStore = new();
     private readonly ExtensionManager _extensions;
     private readonly Dictionary<string, ExtensionJob> _extensionJobs = new();
     private string _extensionStatus = string.Empty;
