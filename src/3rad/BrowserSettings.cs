@@ -10,6 +10,8 @@ internal sealed class BrowserSettings
     public string ThemeId { get; set; } = "chrome";
     public List<ImportedBrowserTheme> ImportedThemes { get; set; } = [];
     public bool AnimationsEnabled { get; set; } = true;
+    /// <summary>Wallpaper animation. Null follows the theme (third-party themes may start animated).</summary>
+    public bool? AnimateWallpaper { get; set; }
     public double UiScale { get; set; } = 1.0;
     public bool ShowBookmarksBar { get; set; } = true;
     public List<string> TopSitesOrder { get; set; } = [];

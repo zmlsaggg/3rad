@@ -138,6 +138,7 @@
       transition: transform .18s ease;
     }
     .theme:hover { transform: translateY(-2px); }
+    .theme .badge { display:inline-block; margin-top:4px; padding:1px 8px; border-radius:10px; font-size:11px; font-weight:700; color:var(--on-action, #fff); background:var(--action); }
     .theme[aria-pressed=true] { border-color: var(--action); box-shadow: 0 0 0 2px var(--action); }
     .preview { height: 96px; margin-bottom: 10px; padding: 9px; border-radius: 14px; overflow: hidden; }
     .preview div { height: 20px; border-radius: 10px; }
@@ -268,6 +269,7 @@
         </div>
         <div class="card matte">
           <label class="row"><div><b>Анимации интерфейса</b></div><div class="switch"><input type="checkbox" role="switch" data-key="animationsEnabled"><i></i></div></label>
+          <label class="row"><div><b>Анимация фона темы</b><span>Фон шуршит или плавно движется. Включайте, если компьютер справляется. Касается только панели браузера, страницы не меняются.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="animateWallpaper"><i></i></div></label>
           <div class="row"><div><b>Импорт оформления из других браузеров</b><span>Импорт цветовых палитр Chrome/Edge (.crx) и Firefox (.xpi). Скрипты и расширения из пакета не запускаются.</span></div><button class="button" id="import-theme" type="button">Импортировать тему</button></div>
         </div>
       </section>
@@ -531,6 +533,13 @@
           preview.append(bar);
         }
         card.append(preview, theme.name);
+        if (theme.animated) {
+          const badge = document.createElement('span');
+          badge.className = 'badge';
+          badge.textContent = 'Animated';
+          badge.title = 'Фон этой темы анимирован по умолчанию. Выключить можно ниже в настройках.';
+          card.append(badge);
+        }
         card.addEventListener('click', () => set('themeId', theme.id));
         return card;
       }));

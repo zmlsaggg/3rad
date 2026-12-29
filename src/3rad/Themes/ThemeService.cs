@@ -5,12 +5,13 @@ namespace ThreeRad.Themes;
 
 internal static class ThemeService
 {
-    public static void Apply(BrowserTheme theme)
+    public static void Apply(BrowserTheme theme, bool animate = false)
     {
         var palette = new PagePalette(theme);
         var resources = Application.Current.Resources;
 
-        Brush Matte(Color color) => MatteBrush.Create(color, palette.Grain);
+        Wallpapers.ClearAnimated();
+        Brush Matte(Color color) => Wallpapers.Create(color, palette.Text, palette.Grain, theme.Wallpaper, animate);
 
         resources["PageBackground"] = Matte(palette.Page);
         // Solid copy for code that needs a color, not a brush (WebView2 background before first paint).

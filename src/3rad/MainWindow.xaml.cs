@@ -112,6 +112,9 @@ public partial class MainWindow : Window
 
     private BrowserTheme Theme => ThemeCatalog.Get(_settings.ThemeId, _settings.ImportedThemes);
 
+    /// <summary>Animated wallpaper: off unless the user turned it on or the theme asks for it, and never with UI animations off.</summary>
+    private bool WallpaperAnimated => _settings.AnimationsEnabled && (_settings.AnimateWallpaper ?? Theme.AnimatedByDefault);
+
     public MainWindow() : this(privateBrowsing: false, privateStartUrl: null) { }
 
     public MainWindow(bool privateBrowsing, string? privateStartUrl = null)
@@ -147,7 +150,7 @@ public partial class MainWindow : Window
             Path.Combine(AppContext.BaseDirectory, "extensions"), Path.Combine(privateDataRoot, "Extensions"),
             _isPrivateBrowsing ? [] : _settings.Extensions,
             () => { if (!_isPrivateBrowsing) _settings.Save(SettingsPath); });
-        ThemeService.Apply(Theme);
+        ThemeService.Apply(Theme, WallpaperAnimated);
         Motion.Enabled = _settings.AnimationsEnabled;
 
         Loaded += OnLoaded;
@@ -4720,6 +4723,10 @@ public partial class MainWindow : Window
             case "animationsEnabled":
                 _settings.AnimationsEnabled = value.GetBoolean();
                 break;
+            case "animateWallpaper":
+                _settings.AnimateWallpaper = value.ValueKind == JsonValueKind.True || value.ValueKind == JsonValueKind.False
+                    ? value.GetBoolean() : null;
+                break;
             case "uiScale":
                 _settings.UiScale = Math.Clamp(value.GetDouble(), 0.85, 1.25);
                 break;
@@ -4819,7 +4826,7 @@ public partial class MainWindow : Window
     {
         if (!_isPrivateBrowsing)
             _settings.Save(SettingsPath);
-        ThemeService.Apply(Theme);
+        ThemeService.Apply(Theme, WallpaperAnimated);
         WindowFrame.Apply(this, Theme.IsDark);
         Motion.Enabled = _settings.AnimationsEnabled;
         ApplyUiScale();
@@ -4923,7 +4930,8 @@ public partial class MainWindow : Window
             strip = ThemeColors.Css(theme.TabStrip),
             address = ThemeColors.Css(theme.Address),
             text = ThemeColors.Css(theme.Text),
-            accent = ThemeColors.Css(theme.Accent)
+            accent = ThemeColors.Css(theme.Accent),
+            animated = theme.AnimatedByDefault
         }),
         aiServices = AiServices.All.Select(service => new
         {
@@ -4950,6 +4958,7 @@ public partial class MainWindow : Window
             searchEngine = _settings.SearchEngine,
             themeId = Theme.Id,
             animationsEnabled = _settings.AnimationsEnabled,
+            animateWallpaper = _settings.AnimateWallpaper ?? Theme.AnimatedByDefault,
             uiScale = _settings.UiScale,
             showBookmarksBar = _settings.ShowBookmarksBar,
             aiEnabled = _settings.AiEnabled,

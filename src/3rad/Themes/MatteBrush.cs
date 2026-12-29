@@ -10,20 +10,11 @@ internal static class MatteBrush
     private static readonly Lazy<(byte[] Pixels, int Size)> Noise = new(LoadNoise);
 
     // One texture pixel per screen pixel: scaled noise turns into blur.
-    private static readonly double DpiScale = VisualTreeHelper.GetDpi(new DrawingVisual()).DpiScaleX;
+    internal static readonly double DpiScale = VisualTreeHelper.GetDpi(new DrawingVisual()).DpiScaleX;
 
     public static Brush Create(Color color, double grain)
     {
-        var (noise, size) = Noise.Value;
-        var pixels = new byte[noise.Length];
-        for (var i = 0; i < pixels.Length; i += 4)
-        {
-            var amount = noise[i + 3] / 255.0 * grain;
-            pixels[i] = Blend(color.B, noise[i], amount);
-            pixels[i + 1] = Blend(color.G, noise[i + 1], amount);
-            pixels[i + 2] = Blend(color.R, noise[i + 2], amount);
-        }
-
+        var (pixels, size) = NoiseTile(color, grain);
         var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgr32, null, pixels, size * 4);
         bitmap.Freeze();
 
@@ -37,7 +28,22 @@ internal static class MatteBrush
         return brush;
     }
 
-    private static byte Blend(byte from, byte to, double amount) =>
+    /// <summary>The noise texture blended onto a color: BGRA pixels and the tile size in pixels.</summary>
+    internal static (byte[] Pixels, int Size) NoiseTile(Color color, double grain)
+    {
+        var (noise, size) = Noise.Value;
+        var pixels = new byte[noise.Length];
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            var amount = noise[i + 3] / 255.0 * grain;
+            pixels[i] = Blend(color.B, noise[i], amount);
+            pixels[i + 1] = Blend(color.G, noise[i + 1], amount);
+            pixels[i + 2] = Blend(color.R, noise[i + 2], amount);
+        }
+        return (pixels, size);
+    }
+
+    internal static byte Blend(byte from, byte to, double amount) =>
         (byte)Math.Round(from + (to - from) * amount);
 
     private static (byte[] Pixels, int Size) LoadNoise()
