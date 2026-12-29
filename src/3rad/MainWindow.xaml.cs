@@ -2281,6 +2281,8 @@ public partial class MainWindow : Window
         public required MouseEventHandler Move { get; init; }
         public required MouseButtonEventHandler Up { get; init; }
         public int Target { get; set; }
+        /// <summary>The last pointer position over the tab bar; the drop position is computed from it on release.</summary>
+        public Point LastBar { get; set; }
         public bool Detached { get; set; }
         public Point LastScreen { get; set; }
         public Popup? Preview { get; set; }
@@ -2294,16 +2296,27 @@ public partial class MainWindow : Window
         var origin = header.TranslatePoint(new Point(0, 0), RootLayout);
         // The ghost is a picture of the header taken now: the header is collapsed below, and a live
         // VisualBrush of a collapsed element would draw nothing.
+        // The ghost is a plate with the tab's title, drawn from theme colours. It does not depend on a snapshot,
+        // so it is always visible while the tab is carried.
         var ghost = new Border
         {
             IsHitTestVisible = false,
-            Opacity = 0.75,
-            Width = header.ActualWidth,
-            Height = header.ActualHeight,
+            Opacity = 0.9,
+            Width = Math.Max(120, header.ActualWidth),
+            Height = Math.Max(30, header.ActualHeight),
             CornerRadius = new CornerRadius(10),
-            Background = CaptureSnapshot(header) is { } snapshot
-                ? new ImageBrush(snapshot) { Stretch = Stretch.Fill }
-                : Brushes.Transparent
+            Padding = new Thickness(12, 0, 12, 0),
+            Background = (Brush)FindResource("AddressBackground"),
+            BorderBrush = (Brush)FindResource("ActionBrush"),
+            BorderThickness = new Thickness(2),
+            Child = new TextBlock
+            {
+                Text = tab.HeaderText.Text,
+                FontSize = 13,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource("AppForeground")
+            }
         };
         // The overlay spans every row and column of the window, so the ghost's position is in window
         // coordinates. A Canvas reports no size to the Grid: moving the ghost no longer resizes the top rows,
@@ -2371,7 +2384,19 @@ public partial class MainWindow : Window
         Canvas.SetLeft(drag.Ghost, pointerRoot.X - drag.GrabOffset.X);
         Canvas.SetTop(drag.Ghost, pointerRoot.Y - drag.GrabOffset.Y);
 
-        var others = TabBar.Children.OfType<FrameworkElement>()
+        drag.LastBar = pointerBar;
+        var target = DropTarget(drag, pointerBar, out var others);
+        drag.Target = target;
+
+        TabBar.Children.Remove(drag.Gap);
+        var position = target < others.Count ? TabBar.Children.IndexOf(others[target]) : TabBar.Children.Count;
+        TabBar.Children.Insert(position, drag.Gap);
+    }
+
+    /// <summary>Where the dragged tab goes, counted among the other tabs. Pinned tabs stay in the pinned block.</summary>
+    private int DropTarget(TabDrag drag, Point pointerBar, out List<FrameworkElement> others)
+    {
+        others = TabBar.Children.OfType<FrameworkElement>()
             .Where(child => child != drag.Gap && child != drag.Header)
             .ToList();
         var pinnedCount = _tabs.Count(item => item.IsPinned && item != drag.Tab);
@@ -2382,15 +2407,9 @@ public partial class MainWindow : Window
             if (pointerBar.X > left + child.ActualWidth / 2)
                 target++;
         }
-        // Pinned tabs stay in the pinned block; the others stay after it. The gap shows the same rule.
-        target = drag.Tab.IsPinned
+        return drag.Tab.IsPinned
             ? Math.Clamp(target, 0, pinnedCount)
             : Math.Clamp(target, pinnedCount, others.Count);
-        drag.Target = target;
-
-        TabBar.Children.Remove(drag.Gap);
-        var position = target < others.Count ? TabBar.Children.IndexOf(others[target]) : TabBar.Children.Count;
-        TabBar.Children.Insert(position, drag.Gap);
     }
 
     /// <summary>A picture of the element as it is drawn now, or null when it has no size yet.</summary>
@@ -2415,6 +2434,8 @@ public partial class MainWindow : Window
         if (drag is null)
             return;
         _tabDrag = null;
+        if (commit && !drag.Detached && _tabs.Contains(drag.Tab))
+            drag.Target = DropTarget(drag, drag.LastBar, out _);
         RootLayout.PreviewMouseMove -= drag.Move;
         RootLayout.PreviewMouseLeftButtonUp -= drag.Up;
         if (drag.Overlay is not null)
