@@ -44,7 +44,16 @@ internal static class ThemeCatalog
         new("neon", "Neon Night", C("#151B24"), C("#1B2430"), C("#222D3B"), C("#2A3A4B"), C("#F0F7FF"), C("#A9BDCF"), C("#61E7D7")),
         new("dots", "Dot Grid", C("#F4F5F7"), C("#E6E8EC"), C("#F7F8FA"), C("#EDEFF3"), C("#2A2F38"), C("#6B7280"), C("#4F7CFF"), Wallpapers.Dots),
         new("stripes", "Pinstripe Night", C("#1F2326"), C("#262B2F"), C("#2A3035"), C("#343B41"), C("#E6EAEE"), C("#9AA4AE"), C("#5FB3B3"), Wallpapers.Stripes),
-        new("graph", "Graph Paper", C("#FBFAF5"), C("#EEEDE6"), C("#F7F6EF"), C("#F0EFE8"), C("#2F3437"), C("#7A7F84"), C("#D9822B"), Wallpapers.Grid)
+        new("graph", "Graph Paper", C("#FBFAF5"), C("#EEEDE6"), C("#F7F6EF"), C("#F0EFE8"), C("#2F3437"), C("#7A7F84"), C("#D9822B"), Wallpapers.Grid),
+        // Animated: the pattern glides; the switch in settings turns it off.
+        new("checker", "Checkerboard Night", C("#1E2127"), C("#1A1D23"), C("#22262D"), C("#2B3038"), C("#E5E9F0"), C("#8D96A3"), C("#F7B267"), Wallpapers.Checker, false, true),
+        new("chevron", "Zigzag Sunset", C("#FFF4EC"), C("#F6E6DA"), C("#FBEEE4"), C("#FFFAF6"), C("#3D2B2B"), C("#8A6F6A"), C("#E4572E"), Wallpapers.Chevron, false, true),
+        new("plus", "Mint Crosses", C("#EAF6F1"), C("#DDEFE7"), C("#E6F4EC"), C("#F5FBF8"), C("#1F3B33"), C("#6A8A80"), C("#2BB673"), Wallpapers.Plus, false, true),
+        // Still: the design is static, so there is no animation switch.
+        new("ledger", "Ledger Paper", C("#F7F3EA"), C("#EFE9DC"), C("#F4EFE3"), C("#FBF8F1"), C("#2F2A24"), C("#7D7365"), C("#3E7CB1"), Wallpapers.Grid, false, false),
+        new("drafting", "Drafting Table", C("#16283A"), C("#132233"), C("#1A3044"), C("#20394F"), C("#E3EEF8"), C("#8FA8BF"), C("#F2C15B"), Wallpapers.Grid, false, false),
+        new("stitch", "Quiet Chevron", C("#20242A"), C("#1B1F24"), C("#262B32"), C("#2C323A"), C("#E4E8EE"), C("#98A2AF"), C("#7FC8A9"), Wallpapers.Chevron, false, false),
+        new("sand", "Sand Dots", C("#F3EBDD"), C("#E9DFCD"), C("#F6EFE2"), C("#FBF7EF"), C("#3A3026"), C("#8A7A66"), C("#C0683E"), Wallpapers.Dots, false, false)
     ];
 
     public static IReadOnlyList<BrowserTheme> GetAll(IEnumerable<ImportedBrowserTheme>? imported) =>

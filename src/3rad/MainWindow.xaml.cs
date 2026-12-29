@@ -115,8 +115,31 @@ public partial class MainWindow : Window
 
     private BrowserTheme Theme => ThemeCatalog.Get(_settings.ThemeId, _settings.ImportedThemes);
 
+    /// <summary>
+    /// The start page draws a pattern itself (its CSS cannot use the WPF brush): the tile as a picture,
+    /// its size, and the motion of one cycle. Null for the noise texture, which the page already shows.
+    /// </summary>
+    private object? PageWallpaperMessage()
+    {
+        var theme = Theme;
+        var palette = new PagePalette(theme);
+        var image = Wallpapers.TileDataUrl(palette.Page, palette.Text, theme.Wallpaper);
+        if (image is null)
+            return null;
+        var (dx, dy, seconds) = Wallpapers.MotionOf(theme.Wallpaper);
+        return new
+        {
+            image,
+            tile = 48,
+            dx,
+            dy,
+            seconds = WallpaperAnimated ? seconds : 0
+        };
+    }
+
     /// <summary>Animated wallpaper: off unless the user turned it on or the theme asks for it, and never with UI animations off.</summary>
-    private bool WallpaperAnimated => _settings.AnimationsEnabled && (_settings.AnimateWallpaper ?? Theme.AnimatedByDefault);
+    private bool WallpaperAnimated => _settings.AnimationsEnabled && Theme.Animatable &&
+                                      (_settings.AnimateWallpaper ?? Theme.AnimatedByDefault);
 
     public MainWindow() : this(privateBrowsing: false, privateStartUrl: null) { }
 
@@ -4943,11 +4966,13 @@ public partial class MainWindow : Window
             return;
 
         var palette = new PagePalette(Theme);
+        var pageWallpaper = PageWallpaperMessage();
         core.PostWebMessageAsJson(JsonSerializer.Serialize(new
         {
             type = "theme",
             colorScheme = palette.ColorScheme,
             variables = palette.CssVariables,
+            wallpaper = pageWallpaper,
             searchUrl = SearchTemplate
         }));
         _ = SendTopSitesAsync(core);
@@ -5016,7 +5041,8 @@ public partial class MainWindow : Window
             address = ThemeColors.Css(theme.Address),
             text = ThemeColors.Css(theme.Text),
             accent = ThemeColors.Css(theme.Accent),
-            animated = theme.AnimatedByDefault
+            animated = theme.AnimatedByDefault,
+            animatable = theme.Animatable
         }),
         aiServices = AiServices.All.Select(service => new
         {
@@ -5044,6 +5070,7 @@ public partial class MainWindow : Window
             themeId = Theme.Id,
             animationsEnabled = _settings.AnimationsEnabled,
             animateWallpaper = _settings.AnimateWallpaper ?? Theme.AnimatedByDefault,
+            animatable = Theme.Animatable,
             uiScale = _settings.UiScale,
             showBookmarksBar = _settings.ShowBookmarksBar,
             aiEnabled = _settings.AiEnabled,

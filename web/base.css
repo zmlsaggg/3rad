@@ -60,6 +60,19 @@ body::before, .matte::before {
   background-image: url("noise.png");
 }
 
+/* The start page's own wallpaper: a pattern tile set by the browser (see the theme message), or the noise. */
+body::before {
+  opacity: var(--wallpaper-opacity, var(--grain));
+  background-image: var(--wallpaper-image, url("noise.png"));
+  background-size: var(--wallpaper-size, auto);
+  background-position: 0 0;
+  animation: var(--wallpaper-animation, none);
+}
+@keyframes wallpaper-drift {
+  from { background-position: 0 0; }
+  to { background-position: var(--wallpaper-shift, 0 0); }
+}
+
 .matte { position: relative; isolation: isolate; }
 .matte::before { position: absolute; border-radius: inherit; }
 
@@ -72,6 +85,7 @@ button { cursor: pointer; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  body::before { animation: none !important; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 

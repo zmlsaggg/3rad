@@ -20,7 +20,9 @@ internal sealed record BrowserTheme(
     /// <summary>Chrome wallpaper: "noise" (default texture) or a pattern from <see cref="Wallpapers"/>.</summary>
     string Wallpaper = Wallpapers.Noise,
     /// <summary>Third-party themes may ask for animation by default; built-in themes never do.</summary>
-    bool AnimatedByDefault = false)
+    bool AnimatedByDefault = false,
+    /// <summary>False for themes that are meant to stay still: they have no animation switch at all.</summary>
+    bool Animatable = true)
 {
     public bool IsDark => ThemeColors.Luminance(Page) < 0.2;
 }

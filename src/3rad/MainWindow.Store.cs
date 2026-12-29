@@ -50,6 +50,7 @@ public partial class MainWindow
         type = "state",
         themeId = Theme.Id,
         animateWallpaper = WallpaperAnimated,
+        animatable = Theme.Animatable,
         themes = ThemeCatalog.GetAll(_settings.ImportedThemes).Select(theme => new
         {
             id = theme.Id,
@@ -60,7 +61,8 @@ public partial class MainWindow
             address = ThemeColors.Css(theme.Address),
             text = ThemeColors.Css(theme.Text),
             wallpaper = theme.Wallpaper,
-            animated = theme.AnimatedByDefault
+            animated = theme.AnimatedByDefault,
+            animatable = theme.Animatable
         })
     }, System.Text.Json.JsonSerializerOptions.Web);
 
