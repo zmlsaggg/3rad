@@ -693,6 +693,18 @@ public partial class MainWindow : Window
         }
     }
 
+    private static void ActivateStep(string name, Action step)
+    {
+        try
+        {
+            step();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write($"ActivateTab step '{name}' failed", ex);
+        }
+    }
+
     private async Task ActivateTabCoreAsync(BrowserTab tab)
     {
         if (_environment is null || !_tabs.Contains(tab))
@@ -738,13 +750,15 @@ public partial class MainWindow : Window
         if (tab.View is not null)
             Panel.SetZIndex(tab.View, 2);
 
-        UpdateSelectedTabHeaders();
-        tab.Header.BringIntoView();
-        AddressBox.Text = tab.AddressOverride ?? InternalPages.GetAddress(tab.Url);
+        // Chrome updates must not stop the page from appearing: a failure in one of them used to leave
+        // the tab without its view (blank tab). Each step is logged on its own.
+        ActivateStep("headers", () => UpdateSelectedTabHeaders());
+        ActivateStep("scroll", () => tab.Header.BringIntoView());
+        ActivateStep("address", () => AddressBox.Text = tab.AddressOverride ?? InternalPages.GetAddress(tab.Url));
         CredentialAutofillButton.Visibility = Visibility.Collapsed;
-        UpdateCurrentBookmarkButton();
-        UpdateSiteInfoButton();
-        UpdateWindowTitle();
+        ActivateStep("bookmark", () => UpdateCurrentBookmarkButton());
+        ActivateStep("siteInfo", () => UpdateSiteInfoButton());
+        ActivateStep("title", () => UpdateWindowTitle());
 
         if (tab.View is null)
         {
