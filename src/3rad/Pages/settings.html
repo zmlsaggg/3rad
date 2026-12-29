@@ -65,6 +65,7 @@
       padding: 12px 0;
     }
     .row + .row { border-top: 1px solid var(--stroke); }
+    #animate-row[hidden] { display: none; }
     .row b { display: block; font-size: 15px; font-weight: 600; }
     .row span { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.45; }
 
@@ -269,7 +270,7 @@
         </div>
         <div class="card matte">
           <label class="row"><div><b>Анимации интерфейса</b></div><div class="switch"><input type="checkbox" role="switch" data-key="animationsEnabled"><i></i></div></label>
-          <label class="row"><div><b>Анимация фона темы</b><span>Фон шуршит или плавно движется. Включайте, если компьютер справляется. Касается только панели браузера, страницы не меняются.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="animateWallpaper"><i></i></div></label>
+          <label class="row" id="animate-row"><div><b>Анимация фона темы</b><span>Фон шуршит или плавно движется. Включайте, если компьютер справляется. Касается только панели браузера, страницы не меняются.</span></div><div class="switch"><input type="checkbox" role="switch" data-key="animateWallpaper"><i></i></div></label>
           <div class="row"><div><b>Импорт оформления из других браузеров</b><span>Импорт цветовых палитр Chrome/Edge (.crx) и Firefox (.xpi). Скрипты и расширения из пакета не запускаются.</span></div><button class="button" id="import-theme" type="button">Импортировать тему</button></div>
         </div>
       </section>
@@ -599,6 +600,7 @@
       ], settings.noScriptMode, 'noScriptMode');
       renderChoices($('idle'), 'idle', intervals, settings.memorySaverIdleSeconds, 'memorySaverIdleSeconds', !settings.memorySaverEnabled);
       renderThemes(state.themes, settings.themeId);
+      $('animate-row').hidden = settings.animatable === false;
       renderAi(settings.aiEnabled ? state.aiServices : []);
       document.querySelectorAll('[data-key]').forEach(input => { input.checked = settings[input.dataset.key]; });
       $('ui-scale').value = String(settings.uiScale ?? 1);

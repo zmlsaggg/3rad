@@ -1403,6 +1403,7 @@
         if (rule && typeof value === 'string' && rule.test(value))
           root.style.setProperty(name, value);
       });
+      applyPageWallpaper(data.wallpaper);
       if (typeof data.searchUrl === 'string') {
         try {
           const candidate = new URL(data.searchUrl.replace('%s', '3rad-check'));
@@ -1411,6 +1412,24 @@
         } catch { }
       }
     });
+    // A pattern from the browser's theme. Only a PNG data address and plain numbers are accepted.
+    function applyPageWallpaper(wallpaper) {
+      const root = document.documentElement;
+      const names = ['--wallpaper-image', '--wallpaper-size', '--wallpaper-shift', '--wallpaper-animation', '--wallpaper-opacity'];
+      if (!wallpaper || typeof wallpaper.image !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/=]{1,200000}$/.test(wallpaper.image)) {
+        names.forEach(name => root.style.removeProperty(name));
+        return;
+      }
+      const tile = Math.min(Math.max(Number(wallpaper.tile) || 48, 8), 256);
+      const dx = Math.min(Math.max(Number(wallpaper.dx) || 0, -4), 4) * tile;
+      const dy = Math.min(Math.max(Number(wallpaper.dy) || 0, -4), 4) * tile;
+      const seconds = Math.min(Math.max(Number(wallpaper.seconds) || 0, 0), 120);
+      root.style.setProperty('--wallpaper-image', `url("${wallpaper.image}")`);
+      root.style.setProperty('--wallpaper-size', `${tile}px ${tile}px`);
+      root.style.setProperty('--wallpaper-shift', `${dx}px ${dy}px`);
+      root.style.setProperty('--wallpaper-animation', seconds > 0 ? `wallpaper-drift ${seconds}s linear infinite` : 'none');
+      root.style.setProperty('--wallpaper-opacity', '1');
+    }
     const initialMode = new URLSearchParams(location.search).get('mode');
     if (initialMode === 'images' || initialMode === 'ai') setMode(initialMode);
   </script>

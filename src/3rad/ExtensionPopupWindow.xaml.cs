@@ -23,6 +23,13 @@ public partial class ExtensionPopupWindow : Window
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsChild(IntPtr parent, IntPtr child);
+
     private bool _closing;
     private double _anchorRight;
 
@@ -33,7 +40,17 @@ public partial class ExtensionPopupWindow : Window
     {
         InitializeComponent();
         SourceInitialized += (_, _) => ApplyRoundCorners();
-        Deactivated += (_, _) => SafeClose();
+        // Deactivation is checked a moment later: focus moving into the popup's own browser child window
+        // must not count as leaving it. Only the foreground window decides.
+        Deactivated += (_, _) => Dispatcher.BeginInvoke(new Action(CloseIfFocusLeft), System.Windows.Threading.DispatcherPriority.Background);
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Escape)
+            {
+                CloseFor("Escape");
+                e.Handled = true;
+            }
+        };
         Closed += (_, _) => ReleaseView();
     }
 
@@ -157,6 +174,26 @@ public partial class ExtensionPopupWindow : Window
         var handle = new WindowInteropHelper(this).Handle;
         int preference = DwmwcpRound;
         _ = DwmSetWindowAttribute(handle, DwmwaWindowCornerPreference, ref preference, sizeof(int));
+    }
+
+    private void CloseIfFocusLeft()
+    {
+        if (_closing || !IsVisible)
+            return;
+        var self = new WindowInteropHelper(this).Handle;
+        var foreground = GetForegroundWindow();
+        // Focus inside this window (including its browser child windows) is not a reason to close.
+        if (foreground == self || (foreground != IntPtr.Zero && IsChild(self, foreground)))
+            return;
+        CloseFor("focus moved elsewhere");
+    }
+
+    private void CloseFor(string reason)
+    {
+        if (_closing)
+            return;
+        CrashLog.Info("Extension popup closed: " + reason);
+        Close();
     }
 
     private void SafeClose()

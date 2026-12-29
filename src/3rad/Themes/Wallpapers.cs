@@ -1,14 +1,17 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace ThreeRad.Themes;
 
 /// <summary>
-/// Chrome wallpapers: the built-in noise texture and simple tiled patterns. Static wallpapers are frozen
-/// brushes. Animated ones are image brushes that one timer moves about 11 times a second: the noise crawls
-/// (a light, grainy shimmer) and the patterns drift. Only browser chrome uses them; web pages are not touched.
+/// Browser-chrome wallpapers: the built-in noise texture and tiled patterns.
+/// Static wallpapers are frozen brushes. Animated ones move smoothly: the noise crawls (a timer nudges it),
+/// and each pattern glides by exactly one tile per cycle, driven by WPF's own animation system, so the
+/// movement is continuous and does not depend on a timer. Web pages are not touched by the animation.
 /// </summary>
 internal static class Wallpapers
 {
@@ -16,18 +19,21 @@ internal static class Wallpapers
     public const string Dots = "dots";
     public const string Stripes = "stripes";
     public const string Grid = "grid";
+    public const string Checker = "checker";
+    public const string Chevron = "chevron";
+    public const string Plus = "plus";
 
     private const int PatternTile = 48;
     private const double PatternStrength = 0.09;
-    private static readonly TimeSpan Frame = TimeSpan.FromMilliseconds(90);
-    private static readonly List<AnimatedWallpaper> Animated = [];
+    private static readonly TimeSpan NoiseFrame = TimeSpan.FromMilliseconds(90);
+    private static readonly List<AnimatedNoise> Crawling = [];
+    private static readonly List<ImageBrush> Moving = [];
     private static readonly Random Jitter = new();
     private static DispatcherTimer? _timer;
 
-    private sealed class AnimatedWallpaper(ImageBrush brush, bool drift, double period)
+    private sealed class AnimatedNoise(ImageBrush brush, double period)
     {
         public ImageBrush Brush { get; } = brush;
-        public bool Drift { get; } = drift;
         public double Period { get; } = period;
         public double X { get; set; }
         public double Y { get; set; }
@@ -35,25 +41,21 @@ internal static class Wallpapers
 
     /// <summary>Known wallpaper id, or the noise texture for anything unknown (imported themes can name any value).</summary>
     public static string Known(string? id) =>
-        id is Dots or Stripes or Grid ? id : Noise;
+        id is Dots or Stripes or Grid or Checker or Chevron or Plus ? id : Noise;
 
-    /// <summary>Forgets the animated wallpapers of the previous theme.</summary>
+    /// <summary>Forgets the animated wallpapers of the previous theme and stops their motion.</summary>
     public static void ClearAnimated()
     {
-        Animated.Clear();
+        foreach (var brush in Moving)
+            brush.BeginAnimation(TileBrush.ViewportProperty, null);
+        Moving.Clear();
+        Crawling.Clear();
         _timer?.Stop();
     }
 
     public static Brush Create(Color page, Color ink, double grain, string wallpaper, bool animate)
     {
-        var (pixels, size) = wallpaper switch
-        {
-            Dots => MakePattern(page, ink, (x, y) => DotMask(x, y)),
-            Stripes => MakePattern(page, ink, (x, y) => (x + y) % 16 < 4 ? 1 : 0),
-            Grid => MakePattern(page, ink, (x, y) => x % 24 == 0 || y % 24 == 0 ? 1 : 0),
-            _ => MatteBrush.NoiseTile(page, grain)
-        };
-
+        var (pixels, size) = Tile(page, ink, grain, wallpaper);
         var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgr32, null, pixels, size * 4);
         bitmap.Freeze();
         var period = size / MatteBrush.DpiScale;
@@ -70,9 +72,79 @@ internal static class Wallpapers
             return brush;
         }
 
-        Animated.Add(new AnimatedWallpaper(brush, drift: wallpaper != Noise, period));
-        Start();
+        if (wallpaper == Noise)
+        {
+            Crawling.Add(new AnimatedNoise(brush, period));
+            StartNoise();
+        }
+        else
+        {
+            StartPatternMotion(brush, wallpaper, period);
+        }
         return brush;
+    }
+
+    /// <summary>
+    /// The tile as a PNG for the built-in start page, which draws its background itself. Null for the
+    /// noise texture, which the page already has.
+    /// </summary>
+    public static string? TileDataUrl(Color page, Color ink, string wallpaper)
+    {
+        if (wallpaper == Noise)
+            return null;
+        var (pixels, size) = Tile(page, ink, 0, wallpaper);
+        var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgr32, null, pixels, size * 4);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return "data:image/png;base64," + Convert.ToBase64String(stream.ToArray());
+    }
+
+    /// <summary>Motion of a pattern for the start page: the shift of one full tile and its duration.</summary>
+    public static (double Dx, double Dy, double Seconds) MotionOf(string wallpaper) => wallpaper switch
+    {
+        Dots => (1d, 1d, 14d),
+        Stripes => (1d, 0d, 4d),
+        Grid => (0d, 1d, 9d),
+        Checker => (1d, 0d, 6d),
+        Chevron => (1d, 0d, 3d),
+        Plus => (1d, 1d, 10d),
+        _ => (0d, 0d, 0d)
+    };
+
+    private static (byte[] Pixels, int Size) Tile(Color page, Color ink, double grain, string wallpaper) => wallpaper switch
+    {
+        Dots => MakePattern(page, ink, DotMask),
+        Stripes => MakePattern(page, ink, (x, y) => (x + y) % 16 < 4 ? 1 : 0),
+        Grid => MakePattern(page, ink, (x, y) => x % 24 == 0 || y % 24 == 0 ? 1 : 0),
+        Checker => MakePattern(page, ink, (x, y) => (x / 12 + y / 12) % 2 == 0 ? 1 : 0),
+        // Zigzag: each row is shifted by a triangle wave, so the lines form chevrons. Period 24 divides the tile.
+        Chevron => MakePattern(page, ink, (x, y) => (x + Math.Abs(y % 24 - 12)) % 24 < 3 ? 1 : 0),
+        Plus => MakePattern(page, ink, (x, y) =>
+        {
+            var px = x % 24;
+            var py = y % 24;
+            var horizontal = (py is 11 or 12) && px is >= 6 and <= 17;
+            var vertical = (px is 11 or 12) && py is >= 6 and <= 17;
+            return horizontal || vertical ? 1 : 0;
+        }),
+        _ => MatteBrush.NoiseTile(page, grain)
+    };
+
+    private static void StartPatternMotion(ImageBrush brush, string wallpaper, double period)
+    {
+        var (dx, dy, seconds) = MotionOf(wallpaper);
+        // One cycle moves the tile by exactly one period, so the loop has no visible seam.
+        var animation = new RectAnimation(
+            new Rect(0, 0, period, period),
+            new Rect(dx * period, dy * period, period, period),
+            TimeSpan.FromSeconds(seconds))
+        {
+            RepeatBehavior = RepeatBehavior.Forever
+        };
+        brush.BeginAnimation(TileBrush.ViewportProperty, animation);
+        Moving.Add(brush);
     }
 
     private static (byte[] Pixels, int Size) MakePattern(Color page, Color ink, Func<int, int, double> mask)
@@ -101,36 +173,28 @@ internal static class Wallpapers
         return Math.Clamp(2.6 - distance + 0.5, 0, 1);
     }
 
-    private static void Start()
+    private static void StartNoise()
     {
         if (_timer is null)
         {
-            _timer = new DispatcherTimer { Interval = Frame };
-            _timer.Tick += (_, _) => Step();
+            _timer = new DispatcherTimer { Interval = NoiseFrame };
+            _timer.Tick += (_, _) => StepNoise();
         }
         if (!_timer.IsEnabled)
             _timer.Start();
     }
 
-    private static void Step()
+    private static void StepNoise()
     {
         // A minimized window draws nothing: skip the work until it is back.
         if (Application.Current?.MainWindow?.WindowState == WindowState.Minimized)
             return;
 
-        foreach (var item in Animated)
+        foreach (var item in Crawling)
         {
-            if (item.Drift)
-            {
-                item.X = Wrap(item.X + 0.6, item.Period);
-                item.Y = Wrap(item.Y + 0.3, item.Period);
-            }
-            else
-            {
-                // Noise: small random steps, so the grain keeps moving instead of sliding in one direction.
-                item.X = Wrap(item.X + Jitter.Next(-2, 3), item.Period);
-                item.Y = Wrap(item.Y + Jitter.Next(-2, 3), item.Period);
-            }
+            // Small random steps, so the grain keeps moving instead of sliding in one direction.
+            item.X = Wrap(item.X + Jitter.Next(-2, 3), item.Period);
+            item.Y = Wrap(item.Y + Jitter.Next(-2, 3), item.Period);
             item.Brush.Viewport = new Rect(item.X, item.Y, item.Period, item.Period);
         }
     }

@@ -38,6 +38,9 @@ h2{margin:28px 0 7px;font-size:21px;letter-spacing:-.02em}
 .theme-preview[data-wallpaper=dots]{background-color:var(--theme-page);background-image:radial-gradient(circle,color-mix(in srgb,var(--theme-text) 14%,transparent) 1.6px,transparent 2.2px);background-size:12px 12px}
 .theme-preview[data-wallpaper=stripes]{background-color:var(--theme-page);background-image:repeating-linear-gradient(45deg,color-mix(in srgb,var(--theme-text) 9%,transparent) 0 3px,transparent 3px 8px)}
 .theme-preview[data-wallpaper=grid]{background-color:var(--theme-page);background-image:linear-gradient(color-mix(in srgb,var(--theme-text) 9%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--theme-text) 9%,transparent) 1px,transparent 1px);background-size:24px 24px}
+.theme-preview[data-wallpaper=checker]{background-color:var(--theme-page);background-image:conic-gradient(color-mix(in srgb,var(--theme-text) 9%,transparent) 25%,transparent 0 50%,color-mix(in srgb,var(--theme-text) 9%,transparent) 0 75%,transparent 0);background-size:22px 22px}
+.theme-preview[data-wallpaper=chevron]{background-color:var(--theme-page);background-image:repeating-linear-gradient(135deg,color-mix(in srgb,var(--theme-text) 12%,transparent) 0 3px,transparent 3px 12px)}
+.theme-preview[data-wallpaper=plus]{background-color:var(--theme-page);background-image:linear-gradient(90deg,transparent 42%,color-mix(in srgb,var(--theme-text) 12%,transparent) 42% 58%,transparent 58%),linear-gradient(transparent 42%,color-mix(in srgb,var(--theme-text) 12%,transparent) 42% 58%,transparent 58%);background-size:24px 24px}
 .theme-badge{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:10px;font-size:10px;font-weight:700;color:var(--on-action,#fff);background:var(--action,#4F7CFF);vertical-align:middle}
 .theme-preview span:nth-child(2){background:var(--theme-strip)}
 .theme-preview span:nth-child(3){background:var(--theme-address)}
@@ -150,7 +153,7 @@ function renderThemes(){
   apply.disabled=theme.id===storeState.themeId;
   apply.addEventListener('click',()=>host?.postMessage({type:'applyTheme',id:theme.id}));
   actions.append(apply);
-  if(theme.id===storeState.themeId){
+  if(theme.id===storeState.themeId && theme.animatable!==false){
     const motion=document.createElement('button');motion.className='button';motion.type='button';
     motion.textContent=storeState.animateWallpaper?'Выключить анимацию':'Включить анимацию';
     motion.title='Анимация фона только этой темы: шум шуршит, узоры плавно двигаются';
