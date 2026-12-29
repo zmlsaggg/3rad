@@ -701,7 +701,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            CrashLog.Write($"ActivateTab step '{name}' failed: {ex.GetType().Name}: {ex.Message}");
+            CrashLog.Write($"ActivateTab step '{name}' failed", ex);
         }
     }
 
