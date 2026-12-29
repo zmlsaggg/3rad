@@ -12,6 +12,8 @@ internal sealed class BrowserSettings
     public bool AnimationsEnabled { get; set; } = true;
     /// <summary>Wallpaper animation. Null follows the theme (third-party themes may start animated).</summary>
     public bool? AnimateWallpaper { get; set; }
+    /// <summary>Page zoom remembered per site (host to factor). Only changed zoom is stored.</summary>
+    public Dictionary<string, double> SiteZoom { get; set; } = new();
     public double UiScale { get; set; } = 1.0;
     public bool ShowBookmarksBar { get; set; } = true;
     public List<string> TopSitesOrder { get; set; } = [];

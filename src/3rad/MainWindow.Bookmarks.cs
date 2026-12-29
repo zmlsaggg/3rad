@@ -37,6 +37,38 @@ public partial class MainWindow
             chrome.CaptionHeight = 44 * scale;
     }
 
+    private const int MaxRememberedZooms = 200;
+
+    /// <summary>Zoom is kept per site like Firefox does. Private windows keep nothing on disk.</summary>
+    private void RememberSiteZoom(double factor)
+    {
+        if (_isPrivateBrowsing || _activeTab?.View?.CoreWebView2 is not { } core ||
+            !BrowserHistoryStore.IsWebUrl(core.Source) || !Uri.TryCreate(core.Source, UriKind.Absolute, out var uri))
+            return;
+
+        var host = uri.Host;
+        _settings.SiteZoom.Remove(host);
+        if (Math.Abs(factor - 1.0) > 0.001)
+        {
+            _settings.SiteZoom[host] = factor;
+            while (_settings.SiteZoom.Count > MaxRememberedZooms)
+                _settings.SiteZoom.Remove(_settings.SiteZoom.Keys.First());
+        }
+        _settings.Save(SettingsPath);
+    }
+
+    /// <summary>On each finished page of a web address: the zoom remembered for that site, or 100%.</summary>
+    private void ApplySiteZoom(BrowserTab tab, CoreWebView2 core)
+    {
+        if (tab.View is null || !BrowserHistoryStore.IsWebUrl(core.Source) ||
+            !Uri.TryCreate(core.Source, UriKind.Absolute, out var uri))
+            return;
+
+        var factor = !_isPrivateBrowsing && _settings.SiteZoom.TryGetValue(uri.Host, out var saved) ? saved : 1.0;
+        if (Math.Abs(tab.View.ZoomFactor - factor) > 0.001)
+            tab.View.ZoomFactor = factor;
+    }
+
     private void ChangePageZoom(int direction)
     {
         if (_activeTab?.View is not { } view)
@@ -50,6 +82,7 @@ public partial class MainWindow
             target = BrowserZoomLevels.LastOrDefault(value => value < current - 0.001, BrowserZoomLevels[0]);
 
         view.ZoomFactor = target;
+        RememberSiteZoom(target);
         ZoomToastText.Text = target.ToString("0.##", CultureInfo.InvariantCulture) + "x";
         ZoomToastPopup.IsOpen = true;
         _zoomToastTimer.Stop();
