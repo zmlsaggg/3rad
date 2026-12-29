@@ -28,11 +28,17 @@ public partial class MainWindow
         if (InternalPages.IsInternal(failedUrl) || !BrowserHistoryStore.IsWebUrl(failedUrl))
             return false;
 
-        // A short network glitch often clears by itself. One quiet retry, after a moment, before the error page.
-        if (TransientStatuses.Contains(name) && _quietRetried.Add(core))
+        // A short connection drop is retried silently, with no error page, as long as the drop repeats.
+        // The error page appears only after the retries are used up.
+        if (TransientStatuses.Contains(name))
         {
-            RetryQuietlyAsync(core, failedUrl);
-            return true;
+            _quietRetries.TryGetValue(core, out var done);
+            if (done < QuietRetryDelays.Length)
+            {
+                _quietRetries[core] = done + 1;
+                RetryQuietlyAsync(core, failedUrl, QuietRetryDelays[done]);
+                return true;
+            }
         }
 
         _failedPages[core] = new FailedPage(failedUrl, name);
@@ -45,14 +51,16 @@ public partial class MainWindow
         "ConnectionAborted", "ConnectionReset", "Disconnected", "CannotConnect"
     };
 
-    /// <summary>Pages that already had their quiet retry; cleared when a navigation succeeds.</summary>
-    private readonly HashSet<CoreWebView2> _quietRetried = new();
+    private static readonly TimeSpan[] QuietRetryDelays = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3)];
 
-    private async void RetryQuietlyAsync(CoreWebView2 core, string url)
+    /// <summary>Silent retries used by each page since its last successful navigation.</summary>
+    private readonly Dictionary<CoreWebView2, int> _quietRetries = new();
+
+    private async void RetryQuietlyAsync(CoreWebView2 core, string url, TimeSpan delay)
     {
         try
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(1200));
+            await Task.Delay(delay);
             await Dispatcher.InvokeAsync(() => core.Navigate(url));
         }
         catch (Exception ex)

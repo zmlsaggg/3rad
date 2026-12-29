@@ -1290,7 +1290,7 @@ public partial class MainWindow : Window
             DiagLog.End("navigation completed " + (InternalPages.IsInternal(tab.Url) ? tab.Url : "web page"));
             SetTabLoading(tab, false);
             if (args.IsSuccess)
-                _quietRetried.Remove(core);
+                _quietRetries.Remove(core);
             if (!args.IsSuccess && ShowOwnErrorPage(core, args.WebErrorStatus, tab.Url))
                 return;
             UpdateTitle(tab, core);
