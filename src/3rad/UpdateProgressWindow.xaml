@@ -5,8 +5,15 @@
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner" AllowsTransparency="True" Background="Transparent"
         FontFamily="Segoe UI" Foreground="#F3F6FB">
-    <Border CornerRadius="22" Background="#171B23" BorderBrush="#343D4B" BorderThickness="1" Padding="26,24">
-        <Border.Effect><DropShadowEffect BlurRadius="34" ShadowDepth="8" Opacity="0.42" Color="#000000"/></Border.Effect>
+    <!-- Glass: a clear, slightly see-through panel with a crisp edge. The blur was removed on purpose: an effect on the
+         panel softened its edge and the text on it. -->
+    <Border CornerRadius="22" BorderBrush="#5CFFFFFF" BorderThickness="1" Padding="26,24" ClipToBounds="True">
+        <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#EE1C2230" Offset="0"/>
+                <GradientStop Color="#E6121720" Offset="1"/>
+            </LinearGradientBrush>
+        </Border.Background>
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
