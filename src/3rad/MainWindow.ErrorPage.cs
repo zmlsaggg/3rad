@@ -69,6 +69,18 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// A page on this computer (for example a local router the website pairs with) that does not answer.
+    /// Saying which address failed is more useful than a generic network message.
+    /// </summary>
+    internal static string? LoopbackReason(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            !uri.Host.Equals("127.0.0.1", StringComparison.Ordinal) && !uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return $"На этом компьютере ничего не отвечает по адресу {uri.Host}:{uri.Port}. Запущена ли локальная программа?";
+    }
+
     /// <summary>The error code as Chromium-based browsers name it, shown under the reason so the cause is visible.</summary>
     private static string ErrorCode(string status) => status switch
     {
@@ -127,7 +139,7 @@ public partial class MainWindow
                     {
                         type = "state",
                         url = failed!.Url,
-                        reason = ReasonText(failed.Status),
+                        reason = LoopbackReason(failed.Url) ?? ReasonText(failed.Status),
                         code = ErrorCode(failed.Status)
                     }, JsonSerializerOptions.Web));
                 else
