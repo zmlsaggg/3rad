@@ -1296,7 +1296,10 @@ public partial class MainWindow : Window
             DiagLog.End("navigation completed " + (InternalPages.IsInternal(tab.Url) ? tab.Url : "web page"));
             SetTabLoading(tab, false);
             if (args.IsSuccess)
+            {
                 _quietRetries.Remove(core);
+                ApplySiteZoom(tab, core);
+            }
             if (!args.IsSuccess && ShowOwnErrorPage(core, args.WebErrorStatus, tab.Url))
                 return;
             UpdateTitle(tab, core);
@@ -1447,11 +1450,29 @@ public partial class MainWindow : Window
         core.DownloadStarting += (_, args) => TrackDownload(args);
     }
 
+    // Addresses of recently closed tabs (Ctrl+Shift+T). Kept in memory only, never saved, never in private windows.
+    private readonly List<string> _closedTabUrls = [];
+
+    private void ReopenClosedTab()
+    {
+        if (_closedTabUrls.Count == 0)
+            return;
+        var url = _closedTabUrls[^1];
+        _closedTabUrls.RemoveAt(_closedTabUrls.Count - 1);
+        _ = CreateTabAsync(url);
+    }
+
     private async Task CloseTabAsync(BrowserTab tab)
     {
         var index = _tabs.IndexOf(tab);
         if (index < 0)
             return;
+        if (!_isPrivateBrowsing && BrowserHistoryStore.IsWebUrl(tab.Url))
+        {
+            _closedTabUrls.Add(tab.Url);
+            if (_closedTabUrls.Count > 20)
+                _closedTabUrls.RemoveAt(0);
+        }
 
         _tabs.RemoveAt(index);
         TabBar.Children.Remove(tab.Header);
@@ -3049,6 +3070,12 @@ public partial class MainWindow : Window
             foreach (var other in _tabs.Where(item => item != tab).ToArray())
                 _ = CloseTabAsync(other);
         }, MenuIconCloseOthers, _tabs.Count > 1);
+        var rightOfTab = _tabs.Skip(_tabs.IndexOf(tab) + 1).Where(item => !item.IsPinned).ToArray();
+        Add("Закрыть вкладки справа", () =>
+        {
+            foreach (var other in rightOfTab)
+                _ = CloseTabAsync(other);
+        }, MenuIconClose, rightOfTab.Length > 0);
         return menu;
     }
 
@@ -5894,6 +5921,10 @@ public partial class MainWindow : Window
             case (ModifierKeys.Control, Key.P):
                 e.Handled = true;
                 PrintPage(focused);
+                break;
+            case (ModifierKeys.Control | ModifierKeys.Shift, Key.T):
+                e.Handled = true;
+                ReopenClosedTab();
                 break;
             case (ModifierKeys.Control | ModifierKeys.Shift, Key.A):
                 e.Handled = true;
