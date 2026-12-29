@@ -86,6 +86,32 @@ internal sealed class BrowserHistoryStore
             }
 
             TrimEntries();
+            SchedulePersistUnsafe();
+        }
+    }
+
+    // Every page load used to rewrite and re-encrypt the whole history file on a thread-pool thread.
+    // Changes are now written once, a few seconds after the last change (and on shutdown).
+    private System.Threading.Timer? _persistTimer;
+    private bool _persistPending;
+
+    private void SchedulePersistUnsafe()
+    {
+        _persistTimer ??= new System.Threading.Timer(_ => Flush(), null, Timeout.Infinite, Timeout.Infinite);
+        if (_persistPending)
+            return;
+        _persistPending = true;
+        _persistTimer.Change(TimeSpan.FromSeconds(3), Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>Writes pending history changes now. Called by the timer and when the browser closes.</summary>
+    public void Flush()
+    {
+        lock (_gate)
+        {
+            if (!_persistPending)
+                return;
+            _persistPending = false;
             SaveUnsafe();
         }
     }

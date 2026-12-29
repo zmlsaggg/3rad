@@ -1289,6 +1289,8 @@ public partial class MainWindow : Window
         {
             DiagLog.End("navigation completed " + (InternalPages.IsInternal(tab.Url) ? tab.Url : "web page"));
             SetTabLoading(tab, false);
+            if (args.IsSuccess)
+                _quietRetried.Remove(core);
             if (!args.IsSuccess && ShowOwnErrorPage(core, args.WebErrorStatus, tab.Url))
                 return;
             UpdateTitle(tab, core);
@@ -1875,6 +1877,11 @@ public partial class MainWindow : Window
         {
             await Task.Run(() => _historyStore.RecordVisit(url, title));
             if (Dispatcher.HasShutdownStarted)
+                return;
+            // Rebuilding the 500-item history state on every page load was the main background load.
+            // It is only needed when a history or new-tab page is open.
+            if (!_tabs.Any(tab => tab.View?.CoreWebView2 is { } open &&
+                                  (InternalPages.IsHistory(open.Source) || InternalPages.IsStart(open.Source))))
                 return;
 
             var states = await Task.Run(() => (
@@ -5749,6 +5756,7 @@ public partial class MainWindow : Window
     // names the page comes right after, so the window waits for it before it closes.
     private async void OnClosing(object? sender, CancelEventArgs e)
     {
+        _historyStore.Flush();
         if (!_restartForUpdate && !_closeConfirmed && _settings.ConfirmCloseMultipleTabs && _tabs.Count > 1)
         {
             var confirmed = DialogWindow.Show(this, "Закрытие 3rad",
