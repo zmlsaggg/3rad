@@ -15,17 +15,20 @@ public partial class MainWindow
     /// Replaces a failed page with 3rad's error page. Certificate problems keep WebView2's own warning,
     /// because it is a security decision and must not be softened.
     /// </summary>
-    private bool ShowOwnErrorPage(CoreWebView2 core, CoreWebView2WebErrorStatus status)
+    private bool ShowOwnErrorPage(CoreWebView2 core, CoreWebView2WebErrorStatus status, string? tabUrl = null)
     {
         var name = status.ToString();
         if (name.StartsWith("Certificate", StringComparison.Ordinal) ||
             name == "ClientCertificateContainsErrors" || name == "OperationCanceled")
             return false;
+        // After a connection error WebView2 can report a service address as the source. The address the tab
+        // was going to is then the failed page, so the own error page still replaces Edge's page.
+        var failedUrl = BrowserHistoryStore.IsWebUrl(core.Source) ? core.Source : tabUrl ?? string.Empty;
         // An error on the error page itself must not start a loop.
-        if (InternalPages.IsInternal(core.Source) || !BrowserHistoryStore.IsWebUrl(core.Source))
+        if (InternalPages.IsInternal(failedUrl) || !BrowserHistoryStore.IsWebUrl(failedUrl))
             return false;
 
-        _failedPages[core] = new FailedPage(core.Source, name);
+        _failedPages[core] = new FailedPage(failedUrl, name);
         core.Navigate(InternalPages.ErrorUrl);
         return true;
     }
