@@ -4674,6 +4674,11 @@ public partial class MainWindow : Window
             return;
 
         var type = typeElement.GetString();
+        if (type == "openAssistant")
+        {
+            await OpenAssistantAsync(root.TryGetProperty("query", out var assistantQuery) ? assistantQuery.GetString() : null);
+            return;
+        }
         if (type is "removeTopSite" or "reorderTopSites")
         {
             await UpdateTopSitesAsync(core, root, type);

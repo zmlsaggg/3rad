@@ -9,14 +9,33 @@ namespace ThreeRad;
 
 public partial class MainWindow
 {
-    private Task OpenAssistantAsync() => CreateTabAsync(InternalPages.AssistantUrl);
+    // A question typed in the start page search box, handed to the AI mode page once it has loaded.
+    private string? _pendingAssistantQuery;
 
-    // Messages from the AI mode page: {type:"ask", query}. The answer goes back as {type:"answer", ...}.
+    private Task OpenAssistantAsync(string? query = null)
+    {
+        var trimmed = query?.Trim();
+        _pendingAssistantQuery = string.IsNullOrEmpty(trimmed) || trimmed.Length > 500 ? null : trimmed;
+        return CreateTabAsync(InternalPages.AssistantUrl);
+    }
+
+    // Messages from the AI mode page: {type:"ready"} when loaded, {type:"ask", query}. Answers go back as {type:"answer", ...}.
     private async Task HandleAssistantMessageAsync(CoreWebView2 core, string json)
     {
         using var message = JsonDocument.Parse(json);
         var root = message.RootElement;
-        if (!root.TryGetProperty("type", out var typeElement) || typeElement.GetString() != "ask")
+        if (!root.TryGetProperty("type", out var typeElement))
+            return;
+        if (typeElement.GetString() == "ready")
+        {
+            if (_pendingAssistantQuery is { } pending)
+            {
+                _pendingAssistantQuery = null;
+                core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "prefill", query = pending }));
+            }
+            return;
+        }
+        if (typeElement.GetString() != "ask")
             return;
 
         var query = root.TryGetProperty("query", out var queryElement) ? (queryElement.GetString() ?? string.Empty).Trim() : string.Empty;
