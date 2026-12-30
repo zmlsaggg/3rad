@@ -1,5 +1,7 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -25,10 +27,36 @@ public partial class UpdateProgressWindow : Window
     private DateTime _lastReportUtc = DateTime.UtcNow;
     private bool _applying;
 
+    // Windows 11 22H2 (build 22621) and newer can draw the system acrylic behind a window.
+    private const int AcrylicBuild = 22621;
+    private const int DwmSystemBackdropType = 38;
+    private const int DwmBackdropAcrylic = 3;
+    private const int DwmWindowCornerPreference = 33;
+    private const int DwmRound = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Margins { public int Left, Right, Top, Bottom; }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref Margins margins);
+
     public UpdateProgressWindow(string version)
     {
         InitializeComponent();
         _version = version;
+        // On Windows 10 and older the panel stays a clear glass with no system backdrop: nothing is changed there.
+        if (Environment.OSVersion.Version.Build >= AcrylicBuild)
+        {
+            // A transparent window cannot show the system backdrop, so the window is opaque and the backdrop
+            // is drawn behind the transparent client area. Must be set before the window is shown.
+            AllowsTransparency = false;
+            Background = Brushes.Transparent;
+            Panel.Background = new SolidColorBrush(Color.FromArgb(0x40, 0x14, 0x18, 0x22));
+            SourceInitialized += (_, _) => ApplyAcrylic();
+        }
         TitleText.Text = $"Обновление 3rad {version}";
         ProgressTrack.SizeChanged += (_, _) =>
         {
@@ -47,6 +75,20 @@ public partial class UpdateProgressWindow : Window
         };
         _ticker.Tick += (_, _) => Tick();
         _ticker.Start();
+    }
+
+    private void ApplyAcrylic()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero)
+            return;
+        // Extending the frame over the whole window lets the backdrop show through the transparent area.
+        var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+        _ = DwmExtendFrameIntoClientArea(handle, ref margins);
+        int backdrop = DwmBackdropAcrylic;
+        _ = DwmSetWindowAttribute(handle, DwmSystemBackdropType, ref backdrop, sizeof(int));
+        int round = DwmRound;
+        _ = DwmSetWindowAttribute(handle, DwmWindowCornerPreference, ref round, sizeof(int));
     }
 
     protected override void OnClosed(EventArgs e)

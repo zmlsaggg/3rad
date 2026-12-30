@@ -31,6 +31,9 @@ public partial class ExtensionPopupWindow : Window
     private static extern bool IsChild(IntPtr parent, IntPtr child);
 
     private bool _closing;
+    // Automatic closing starts only after the window has been active once. A window that never got focus
+    // (the system refused the activation) must not close the moment it appears.
+    private bool _wasActivated;
     private double _anchorRight;
 
     /// <summary>Raised when the window has closed, for any reason.</summary>
@@ -42,7 +45,12 @@ public partial class ExtensionPopupWindow : Window
         SourceInitialized += (_, _) => ApplyRoundCorners();
         // Deactivation is checked a moment later: focus moving into the popup's own browser child window
         // must not count as leaving it. Only the foreground window decides.
-        Deactivated += (_, _) => Dispatcher.BeginInvoke(new Action(CloseIfFocusLeft), System.Windows.Threading.DispatcherPriority.Background);
+        Activated += (_, _) => _wasActivated = true;
+        Deactivated += (_, _) =>
+        {
+            if (_wasActivated)
+                Dispatcher.BeginInvoke(new Action(CloseIfFocusLeft), System.Windows.Threading.DispatcherPriority.Background);
+        };
         KeyDown += (_, e) =>
         {
             if (e.Key == System.Windows.Input.Key.Escape)
@@ -98,8 +106,16 @@ public partial class ExtensionPopupWindow : Window
         }
         catch (Exception ex)
         {
+            // Show the reason inside the window instead of closing it silently.
             CrashLog.Write("Extension popup failed to start", ex);
-            BeginInvokeClose();
+            PopupView.Visibility = Visibility.Collapsed;
+            Frame.Child = new System.Windows.Controls.TextBlock
+            {
+                Text = "Не удалось открыть окно расширения. Подробности в crash.log.",
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(16),
+                Foreground = (Brush)(Owner ?? Application.Current.MainWindow).FindResource("AppForeground")
+            };
         }
     }
 
