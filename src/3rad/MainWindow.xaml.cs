@@ -1232,6 +1232,8 @@ public partial class MainWindow : Window
                 await HandleStoreMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsFlags(args.Source))
                 await HandleFlagsMessageAsync(core, args.WebMessageAsJson);
+            else if (InternalPages.IsAssistant(args.Source))
+                await HandleAssistantMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsBookmarks(args.Source))
                 await HandleBookmarksMessageAsync(core, args.WebMessageAsJson);
             else if (InternalPages.IsError(args.Source))
@@ -5842,6 +5844,7 @@ public partial class MainWindow : Window
         AddItem(MenuAi, () => _ = _settings.AiEnabled ? OpenAiAsync(_settings.LastAiService) : OpenSettingsAsync("#ai"));
         AddItem(MenuExtensions, () => _ = OpenExtensionsAsync());
         AddItem(MenuStore, () => _ = OpenStoreAsync());
+        AddItem(MenuAssistant, () => _ = OpenAssistantAsync());
         AddItem(MenuThemes, () => _ = OpenSettingsAsync("#look"));
         AddItem(MenuSettings, () => _ = OpenSettingsAsync());
 

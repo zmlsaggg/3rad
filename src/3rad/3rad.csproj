@@ -34,6 +34,7 @@
     <Resource Include="Pages\history.html" />
     <Resource Include="Pages\store.html" />
     <Resource Include="Pages\flags.html" />
+    <Resource Include="Pages\assistant.html" />
     <Resource Include="Pages\error.html" />
     <Resource Include="Pages\bookmarks.html" />
     <Resource Include="Pages\controls.css" />

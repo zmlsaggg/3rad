@@ -77,5 +77,6 @@
   "ui.adultNotice": "This site is on the 18+ list.",
   "ui.openIncognito": "Open in incognito",
   "ui.continueHere": "Continue here",
-  "ui.checkUpdates": "Check for updates again"
+  "ui.checkUpdates": "Check for updates again",
+  "ui.assistant": "AI mode"
 }
