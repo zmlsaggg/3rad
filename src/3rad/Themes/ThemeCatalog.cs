@@ -53,7 +53,12 @@ internal static class ThemeCatalog
         new("ledger", "Ledger Paper", C("#F7F3EA"), C("#EFE9DC"), C("#F4EFE3"), C("#FBF8F1"), C("#2F2A24"), C("#7D7365"), C("#3E7CB1"), Wallpapers.Grid, false, false),
         new("drafting", "Drafting Table", C("#16283A"), C("#132233"), C("#1A3044"), C("#20394F"), C("#E3EEF8"), C("#8FA8BF"), C("#F2C15B"), Wallpapers.Grid, false, false),
         new("stitch", "Quiet Chevron", C("#20242A"), C("#1B1F24"), C("#262B32"), C("#2C323A"), C("#E4E8EE"), C("#98A2AF"), C("#7FC8A9"), Wallpapers.Chevron, false, false),
-        new("sand", "Sand Dots", C("#F3EBDD"), C("#E9DFCD"), C("#F6EFE2"), C("#FBF7EF"), C("#3A3026"), C("#8A7A66"), C("#C0683E"), Wallpapers.Dots, false, false)
+        new("sand", "Sand Dots", C("#F3EBDD"), C("#E9DFCD"), C("#F6EFE2"), C("#FBF7EF"), C("#3A3026"), C("#8A7A66"), C("#C0683E"), Wallpapers.Dots, false, false),
+        // Animated patterns, still by default: the switch in settings starts them. Each has its own motion.
+        new("waves", "Tidewater", C("#1B2A2E"), C("#213439"), C("#263D42"), C("#2F4A50"), C("#E4F1F1"), C("#93B0B2"), C("#4FD1C5"), Wallpapers.Waves, false, true),
+        new("bricks", "Terracotta Wall", C("#F6EEE6"), C("#EEE3D7"), C("#F3EADF"), C("#FAF5EE"), C("#3B2A22"), C("#8C7364"), C("#C8553D"), Wallpapers.Bricks, false, true),
+        new("rings", "Orbit Violet", C("#1E1A2E"), C("#251F3A"), C("#2B2445"), C("#352C55"), C("#EDE9FF"), C("#A49CC8"), C("#B794F4"), Wallpapers.Rings, false, true),
+        new("dashes", "Dash Line", C("#EEF2F7"), C("#E2E8F1"), C("#EBF0F6"), C("#F7F9FC"), C("#1F2A3A"), C("#6F7F95"), C("#3B82F6"), Wallpapers.Dashes, false, true)
     ];
 
     public static IReadOnlyList<BrowserTheme> GetAll(IEnumerable<ImportedBrowserTheme>? imported) =>

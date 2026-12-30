@@ -22,6 +22,10 @@ internal static class Wallpapers
     public const string Checker = "checker";
     public const string Chevron = "chevron";
     public const string Plus = "plus";
+    public const string Waves = "waves";
+    public const string Bricks = "bricks";
+    public const string Rings = "rings";
+    public const string Dashes = "dashes";
 
     private const int PatternTile = 48;
     private const double PatternStrength = 0.09;
@@ -41,7 +45,7 @@ internal static class Wallpapers
 
     /// <summary>Known wallpaper id, or the noise texture for anything unknown (imported themes can name any value).</summary>
     public static string Known(string? id) =>
-        id is Dots or Stripes or Grid or Checker or Chevron or Plus ? id : Noise;
+        id is Dots or Stripes or Grid or Checker or Chevron or Plus or Waves or Bricks or Rings or Dashes ? id : Noise;
 
     /// <summary>Forgets the animated wallpapers of the previous theme and stops their motion.</summary>
     public static void ClearAnimated()
@@ -132,6 +136,12 @@ internal static class Wallpapers
         Checker => (1d, 0d, 6d),
         Chevron => (1d, 0d, 3d),
         Plus => (1d, 1d, 10d),
+        // Each pattern moves by whole tiles, so the loop has no seam. Waves slide sideways like a swell,
+        // bricks climb, rings drift diagonally, dashes run quickly along their rows.
+        Waves => (1d, 0d, 7d),
+        Bricks => (0d, 1d, 12d),
+        Rings => (1d, 1d, 9d),
+        Dashes => (1d, 0d, 3d),
         _ => (0d, 0d, 0d)
     };
 
@@ -143,6 +153,19 @@ internal static class Wallpapers
         Checker => MakePattern(page, ink, (x, y) => (x / 12 + y / 12) % 2 == 0 ? 1 : 0),
         // Zigzag: each row is shifted by a triangle wave, so the lines form chevrons. Period 24 divides the tile.
         Chevron => MakePattern(page, ink, (x, y) => (x + Math.Abs(y % 24 - 12)) % 24 < 3 ? 1 : 0),
+        // Sine-shaped lines: each row is pushed sideways by a sine that repeats every tile, so the lines wave.
+        Waves => MakePattern(page, ink, (x, y) => Mod(x - 7 * Math.Sin(2 * Math.PI * y / PatternTile), 24) < 3 ? 1 : 0),
+        // Running bond: horizontal joints every 12 px, and the vertical joints of each course are offset by half a brick.
+        Bricks => MakePattern(page, ink, (x, y) => y % 12 < 2 ? 1 : (x + (y / 12 % 2) * 12) % 24 < 2 ? 1 : 0),
+        // Concentric rings around the tile corners. The distance wraps with the tile, so the rings meet at the seams.
+        Rings => MakePattern(page, ink, (x, y) =>
+        {
+            var dx = Mod(x + 24, PatternTile) - 24;
+            var dy = Mod(y + 24, PatternTile) - 24;
+            return Mod(Math.Sqrt(dx * dx + dy * dy), 12) < 1.6 ? 1 : 0;
+        }),
+        // Dashes on rows, every other row shifted by half a dash.
+        Dashes => MakePattern(page, ink, (x, y) => y % 12 < 3 && Mod(x + (y / 12 % 2) * 6, 24) < 12 ? 1 : 0),
         Plus => MakePattern(page, ink, (x, y) =>
         {
             var px = x % 24;
@@ -192,6 +215,8 @@ internal static class Wallpapers
     }
 
     // A dot in the middle of each tile, softened at the edge.
+    private static double Mod(double value, double modulus) => ((value % modulus) + modulus) % modulus;
+
     private static double DotMask(int x, int y)
     {
         var distance = Math.Sqrt((x - 24.0) * (x - 24.0) + (y - 24.0) * (y - 24.0));

@@ -350,7 +350,7 @@ internal static class AssistantService
             context.Append('\n');
         }
 
-        var system = "You are the answer engine of the 3rad browser. Today is 2026-12-25. " +
+        var system = $"You are the answer engine of the 3rad browser. Today is {DateTime.UtcNow:yyyy-MM-dd}. " +
                      "Answer the question in the same language as the question. Use only the numbered sources. " +
                      "Start with the direct answer in one or two sentences, then add the key details as short bullet points when they help. " +
                      "Give concrete figures, dates and names when the sources contain them, with units and the date they refer to. " +

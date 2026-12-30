@@ -6,6 +6,7 @@
   <title>3rad · AI mode</title>
   <link rel="icon" type="image/png" href="logo.png">
   <link rel="stylesheet" href="base.css">
+  <!--3rad:host-->
   <style>
     * { box-sizing: border-box; }
     html, body { height: 100%; margin: 0; }
@@ -81,8 +82,8 @@
     function addInline(parent, text, sources) {
       let last = 0;
       for (const match of text.matchAll(CITE_OR_URL)) {
+        const index = match.index;
         let token = match[0];
-        let index = match.index;
         if (match[1]) {
           if (index > last) parent.append(text.slice(last, index));
           const source = sources[Number(match[1]) - 1];
