@@ -334,7 +334,7 @@
         </Popup>
 
     <Popup x:Name="TabPreviewPopup" AllowsTransparency="True" Placement="Bottom" StaysOpen="True"
-           IsHitTestVisible="False" PopupAnimation="Fade" HorizontalOffset="-40" VerticalOffset="4">
+           IsHitTestVisible="False" PopupAnimation="None" HorizontalOffset="-40" VerticalOffset="4">
         <Border Margin="12" Padding="10" Width="260" CornerRadius="14" Background="{DynamicResource PopupBackground}"
                 BorderBrush="{DynamicResource StrokeBrush}" BorderThickness="1">
             <Border.Effect>
