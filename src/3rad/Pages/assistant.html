@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3rad · AI mode</title>
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="stylesheet" href="base.css">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body { color: var(--text); background: var(--page); font: 15px/1.55 "Segoe UI", system-ui, sans-serif; display: flex; justify-content: center; }
+    main { width: min(760px, 100%); padding: 56px 24px 40px; }
+    h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+    .sub { color: var(--muted, #8b93a7); font-size: 13px; margin-bottom: 28px; }
+    form { display: flex; gap: 10px; }
+    input { flex: 1; min-width: 0; height: 48px; padding: 0 16px; border-radius: 14px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: inherit; font: inherit; outline: none; }
+    input:focus { border-color: rgba(120,160,255,.6); }
+    button { height: 48px; padding: 0 22px; border: 0; border-radius: 14px; background: #5b7cfa; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    .card { margin-top: 26px; padding: 20px 22px; border-radius: 16px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.035); }
+    .answer { white-space: pre-wrap; }
+    .notice { color: #e8b86b; font-size: 13px; margin-top: 10px; }
+    .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #8b93a7); margin: 0 0 10px; }
+    ol { padding-left: 20px; margin: 0; }
+    li { margin: 6px 0; }
+    a { color: #8fb0ff; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>AI mode</h1>
+    <div class="sub" id="engine">Answers from search results</div>
+    <form id="ask">
+      <input id="query" maxlength="500" autocomplete="off" placeholder="Ask anything" aria-label="Question">
+      <button id="send" type="submit">Ask</button>
+    </form>
+    <section class="card hidden" id="result">
+      <p class="label">Answer</p>
+      <div class="answer" id="answer"></div>
+      <div class="notice hidden" id="notice"></div>
+      <p class="label" style="margin-top:20px">Sources</p>
+      <ol id="sources"></ol>
+    </section>
+  </main>
+  <script>
+    const host = window.chrome?.webview;
+    const $ = id => document.getElementById(id);
+    const send = $('send');
+
+    $('ask').addEventListener('submit', e => {
+      e.preventDefault();
+      const query = $('query').value.trim();
+      if (!query || !host) return;
+      host.postMessage({ type: 'ask', query });
+    });
+
+    host?.addEventListener('message', e => {
+      const msg = e.data || {};
+      if (msg.type === 'busy') {
+        send.disabled = true;
+        send.textContent = '…';
+        $('result').classList.remove('hidden');
+        $('answer').textContent = 'Searching…';
+        $('notice').classList.add('hidden');
+        $('sources').replaceChildren();
+        return;
+      }
+      if (msg.type !== 'answer') return;
+      send.disabled = false;
+      send.textContent = 'Ask';
+      $('engine').textContent = msg.engine ? 'Search: ' + msg.engine : 'Answers from search results';
+      $('answer').textContent = msg.text || '';
+      const notice = $('notice');
+      notice.textContent = msg.notice || '';
+      notice.classList.toggle('hidden', !msg.notice);
+      const list = $('sources');
+      list.replaceChildren();
+      for (const s of msg.sources || []) {
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.href = s.url;
+        a.textContent = s.title;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        li.appendChild(a);
+        list.appendChild(li);
+      }
+    });
+  </script>
+</body>
+</html>

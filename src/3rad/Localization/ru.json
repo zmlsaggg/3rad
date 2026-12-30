@@ -77,5 +77,6 @@
   "ui.adultNotice": "Этот сайт в списке 18+.",
   "ui.openIncognito": "Открыть в инкогнито",
   "ui.continueHere": "Продолжить здесь",
-  "ui.checkUpdates": "Повторно проверить обновления"
+  "ui.checkUpdates": "Повторно проверить обновления",
+  "ui.assistant": "Режим ИИ"
 }

@@ -35,6 +35,7 @@ internal static class InternalPages
     public const string StoreUrl = Origin + "store";
     public const string BookmarksUrl = Origin + "bookmarks";
     public const string FlagsUrl = Origin + "flags";
+    public const string AssistantUrl = Origin + "assistant";
     // Shown instead of WebView2's own error page, which carries Microsoft Edge branding.
     public const string ErrorUrl = Origin + "error";
     private const string SettingsAddress = "3rad://settings";
@@ -44,6 +45,7 @@ internal static class InternalPages
     private const string StoreAddress = "3rad://store";
     private const string BookmarksAddress = "3rad://bookmarks";
     private const string FlagsAddress = "3rad://flags";
+    private const string AssistantAddress = "3rad://assistant";
     public static readonly string[] Filters = [StartUrl + "*", Origin + "*"];
 
     private static readonly Dictionary<string, string> Pages = new()
@@ -56,6 +58,7 @@ internal static class InternalPages
         [StoreUrl] = "Pages/store.html",
         [BookmarksUrl] = "Pages/bookmarks.html",
         [FlagsUrl] = "Pages/flags.html",
+        [AssistantUrl] = "Pages/assistant.html",
         [ErrorUrl] = "Pages/error.html"
     };
 
@@ -78,7 +81,7 @@ internal static class InternalPages
     public static bool IsInternal(string? url) =>
         IsStart(url) || IsStartAsset(url) ||
         IsSettings(url) || IsExtensions(url) || IsDownloads(url) ||
-        IsHistory(url) || IsStore(url) || IsBookmarks(url) || IsFlags(url) || IsError(url) || IsInternalAsset(url);
+        IsHistory(url) || IsStore(url) || IsBookmarks(url) || IsFlags(url) || IsAssistant(url) || IsError(url) || IsInternalAsset(url);
 
     private static bool IsStartAsset(string? value)
     {
@@ -100,6 +103,7 @@ internal static class InternalPages
     public static bool IsBookmarks(string? url) => IsExactInternalPage(url, "bookmarks");
     public static bool IsFlags(string? url) => IsExactInternalPage(url, "flags");
     public static bool IsError(string? url) => IsExactInternalPage(url, "error");
+    public static bool IsAssistant(string? url) => IsExactInternalPage(url, "assistant");
 
     private static bool IsExactInternalPage(string? value, string page) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
@@ -138,6 +142,7 @@ internal static class InternalPages
         : IsStore(url) ? StoreAddress
         : IsBookmarks(url) ? BookmarksAddress
         : IsFlags(url) ? FlagsAddress
+        : IsAssistant(url) ? AssistantAddress
         : IsInternal(url) ? string.Empty : url;
 
     /// <returns>The page that <see cref="GetAddress"/> shows as the given address, or null.</returns>
@@ -148,6 +153,7 @@ internal static class InternalPages
         : address.Equals(HistoryAddress, StringComparison.OrdinalIgnoreCase) ? HistoryUrl
         : address.Equals(StoreAddress, StringComparison.OrdinalIgnoreCase) ? StoreUrl
         : address.Equals(BookmarksAddress, StringComparison.OrdinalIgnoreCase) ? BookmarksUrl
+        : address.Equals(AssistantAddress, StringComparison.OrdinalIgnoreCase) ? AssistantUrl
         : address.Equals(FlagsAddress, StringComparison.OrdinalIgnoreCase) ||
           address.Equals("about:flags", StringComparison.OrdinalIgnoreCase) ? FlagsUrl
         : null;
