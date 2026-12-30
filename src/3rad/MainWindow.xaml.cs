@@ -141,6 +141,9 @@ public partial class MainWindow : Window
     private bool WallpaperAnimated => _settings.AnimationsEnabled && Theme.Animatable &&
                                       (_settings.AnimateWallpaper ?? Theme.AnimatedByDefault);
 
+    /// <summary>Takes links from later launches while this window is open.</summary>
+    private Action<string>? _receiveLink;
+
     public MainWindow() : this(privateBrowsing: false, privateStartUrl: null) { }
 
     public MainWindow(bool privateBrowsing, string? privateStartUrl = null)
@@ -150,7 +153,8 @@ public partial class MainWindow : Window
         if (!privateBrowsing)
         {
             // Links from later launches (default browser, other programs) open here, in a new tab.
-            LaunchArguments.Received += url => Dispatcher.BeginInvoke(() => _ = OpenExternalLinkAsync(url));
+            _receiveLink = url => Dispatcher.BeginInvoke(() => _ = OpenExternalLinkAsync(url));
+            LaunchArguments.Subscribe(_receiveLink);
         }
         _privateProfilePath = privateBrowsing
             ? Path.Combine(Path.GetTempPath(), "3rad-private-" + Guid.NewGuid().ToString("N"))
@@ -192,6 +196,8 @@ public partial class MainWindow : Window
         Closing += OnClosing;
         Closed += async (_, _) =>
         {
+            if (_receiveLink is { } receiveLink)
+                LaunchArguments.Unsubscribe(receiveLink);
             _memoryTimer.Stop();
             _updateCheckTimer.Stop();
             _zoomToastTimer.Stop();
@@ -684,13 +690,51 @@ public partial class MainWindow : Window
         Uri.TryCreate(uri, UriKind.Absolute, out var parsed) &&
         parsed.Scheme is "http" or "https" or "about" or "blob" or "data";
 
+    /// <summary>
+    /// Schemes that must never be handed to the system from a page: they run code or open local files.
+    /// </summary>
+    private static readonly HashSet<string> BlockedExternalSchemes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "file", "javascript", "vbscript", "data", "about", "blob", "res", "shell", "search", "search-ms",
+        "ms-msdt", "ms-officecmd", "hcp", "mhtml", "view-source"
+    };
+
+    /// <summary>True when Windows has a program registered for the scheme (for example tg:, mailto:, zoommtg:).</summary>
+    private static bool HasExternalHandler(string uri)
+    {
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed))
+            return false;
+        var scheme = parsed.Scheme;
+        if (BlockedExternalSchemes.Contains(scheme) || scheme is "http" or "https")
+            return false;
+        using var key = Registry.ClassesRoot.OpenSubKey(scheme);
+        return key?.GetValue("URL Protocol") is not null;
+    }
+
+    /// <summary>Opens a link in the program Windows has for it. Returns false when the program could not start.</summary>
+    private static bool OpenInOtherProgram(string uri)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+            return true;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            CrashLog.Write("open link in other program", ex);
+            return false;
+        }
+    }
+
     private void HandleExternalLink(BrowserTab tab, CoreWebView2 core, string uri, bool userInitiated)
     {
+        // Only a click on the page opens another program; a page cannot start one on its own.
+        var opened = userInitiated && HasExternalHandler(uri) && OpenInOtherProgram(uri);
         Dispatcher.BeginInvoke(() =>
         {
-            if (userInitiated)
-                DialogWindow.Show(this, "Ссылка открывается в другом приложении",
-                    "3rad не открывает программы по ссылкам со страниц. Скопируйте адрес и откройте его в нужном приложении.",
+            if (userInitiated && !opened)
+                DialogWindow.Show(this, "Нет программы для этой ссылки",
+                    "Windows не нашла приложение, которое открывает такие ссылки.",
                     accept: "Понятно");
             // A new tab that was only meant for this link shows the start page instead of an empty background.
             if (!tab.HasCompletedFirstNavigation && _tabs.Contains(tab) && tab.View?.CoreWebView2 is { } current)
@@ -2542,8 +2586,12 @@ public partial class MainWindow : Window
         if (drag is null)
             return;
         drag.LastScreen = RootLayout.PointToScreen(pointerRoot);
-        var outside = pointerRoot.X < 0 || pointerRoot.Y < 0 ||
-                      pointerRoot.X > RootLayout.ActualWidth || pointerRoot.Y > RootLayout.ActualHeight;
+        // A tab leaves the window only when the pointer is well outside it. Small excursions (the frame, the
+        // edge of the screen, a fast flick) must not detach it, otherwise the tab closes and jumps back.
+        const double detachMargin = 40;
+        var outside = pointerRoot.X < -detachMargin || pointerRoot.Y < -detachMargin ||
+                      pointerRoot.X > RootLayout.ActualWidth + detachMargin ||
+                      pointerRoot.Y > RootLayout.ActualHeight + detachMargin;
         if (outside)
         {
             if (!drag.Detached)
@@ -2635,6 +2683,8 @@ public partial class MainWindow : Window
             CompositionTarget.Rendering -= drag.Smooth;
         if (drag.Scrolled is not null)
             TabScroller.ScrollChanged -= drag.Scrolled;
+        if (commit && drag.Detached && ContainsScreenPoint(drag.LastScreen))
+            ReattachTabDrag(drag);
         if (commit && !drag.Detached && _tabs.Contains(drag.Tab))
         {
             drag.Target = DropTarget(drag, Mouse.GetPosition(TabBar));
@@ -2730,6 +2780,9 @@ public partial class MainWindow : Window
             return;
 
         var screen = drag.LastScreen;
+        // Released over this window: nothing to move, the tab stays where it is.
+        if (ContainsScreenPoint(screen))
+            return;
         // Other 3rad windows of the same kind (normal or private); a private tab never lands in a normal window.
         var target = Application.Current.Windows.OfType<MainWindow>()
             .FirstOrDefault(window => !ReferenceEquals(window, this) && window.IsVisible &&

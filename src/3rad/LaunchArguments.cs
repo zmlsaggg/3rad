@@ -3,10 +3,9 @@ namespace ThreeRad;
 /// <summary>A web link passed on the command line, for example when 3rad is the default browser.</summary>
 internal static class LaunchArguments
 {
+    private static readonly object Gate = new();
+    private static readonly List<Action<string>> Receivers = [];
     private static string? _url;
-
-    /// <summary>Raised when a later launch sends a link to this running instance (empty = just activate).</summary>
-    public static event Action<string>? Received;
 
     public static void Capture(string[] args)
     {
@@ -25,13 +24,46 @@ internal static class LaunchArguments
         return null;
     }
 
-    public static void Deliver(string url) => Received?.Invoke(url);
+    /// <summary>
+    /// A window that can take links from later launches. Each window subscribes when it opens and must unsubscribe
+    /// when it closes; a link goes to the newest subscriber only, so it never lands in a window that is gone.
+    /// </summary>
+    public static void Subscribe(Action<string> receiver)
+    {
+        lock (Gate)
+            Receivers.Add(receiver);
+    }
+
+    public static void Unsubscribe(Action<string> receiver)
+    {
+        lock (Gate)
+            Receivers.Remove(receiver);
+    }
+
+    /// <summary>Hands a link to the newest window. With no window open, the link waits for the next one.</summary>
+    public static void Deliver(string url)
+    {
+        Action<string>? receiver;
+        lock (Gate)
+        {
+            receiver = Receivers.Count > 0 ? Receivers[^1] : null;
+            if (receiver is null)
+            {
+                _url = url;
+                return;
+            }
+        }
+        receiver(url);
+    }
 
     /// <summary>Returns the link once. The first window that finishes starting takes it.</summary>
     public static string? TakeUrl()
     {
-        var url = _url;
-        _url = null;
-        return url;
+        lock (Gate)
+        {
+            var url = _url;
+            _url = null;
+            return url;
+        }
     }
 }
