@@ -11,9 +11,9 @@ public sealed record AssistantSource(string Title, string Url);
 public sealed record AssistantAnswer(string? Text, IReadOnlyList<AssistantSource> Sources, string? Notice);
 
 /// <summary>
-/// AI mode: searches with the browser's chosen search engine, then asks a free model that needs no key
-/// to write an answer from the results, with numbered sources. If the model is unavailable, the search
-/// results are returned on their own.
+/// AI mode: searches with the chosen search engine and asks keyless free models (no account, no key) to write
+/// a short answer with numbered sources. The providers race: the first answer wins. If no model answers, the
+/// search results are returned on their own.
 /// </summary>
 internal static class AssistantService
 {
@@ -26,41 +26,55 @@ internal static class AssistantService
         Timeout = TimeSpan.FromSeconds(30)
     };
 
-    // Keyless, anonymous endpoints from the free-model list. Only one is listed there today; more can be added
-    // here with a base URL and a model name, and are tried in order.
-    private static readonly (string Name, string BaseUrl, string Model)[] Providers =
+    // The only providers in the free-model catalog that take no key at all (anonymous guest access).
+    private static readonly (string Name, string BaseUrl, string[] Models)[] Providers =
     [
-        ("Vireonix", "https://vireonix.ai/v1", "auto")
+        ("Vireonix", "https://vireonix.ai/v1", ["auto"]),
+        ("Kilo Gateway", "https://ai-gateway.kilo.ai/api/v1", ["kilo-auto/free"])
     ];
 
-    private static readonly Regex Link = new(
-        "<a[^>]+href=\"(?<href>[^\"]+)\"[^>]*>(?<text>.*?)</a>",
-        RegexOptions.Singleline | RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex Tags = new("<[^>]+>", RegexOptions.Compiled);
+    // Used when the chosen engine returns too little or blocks the request.
+    private const string FallbackEngineTemplate = "https://html.duckduckgo.com/html/?q=%s";
+    private const int WantedResults = 6;
+
+    private static readonly Regex Tag = new("<(/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>|([^<]+)", RegexOptions.Compiled | RegexOptions.Singleline);
+    private static readonly Regex HrefAttr = new("\\shref\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex ClassAttr = new("\\sclass\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex Spaces = new("\\s+", RegexOptions.Compiled);
+    private static readonly string[] ResultClassHints =
+        ["result__a", "b_algo", "result-title", "result-header", "result-link", "OrganicTitle", "web-result", "snippet-title", "result__title"];
+    private static readonly string[] BlockMarkers = ["unusual traffic", "are you a robot", "captcha", "verify you are human"];
 
     public static async Task<AssistantAnswer> AnswerAsync(string query, string searchTemplate, CancellationToken ct)
     {
-        var searchUrl = searchTemplate.Replace("%s", Uri.EscapeDataString(query), StringComparison.Ordinal);
-        var sources = await SearchAsync(searchUrl, ct);
+        var sources = await SearchAsync(searchTemplate, query, ct);
+        if (sources.Count < 3)
+        {
+            // The chosen engine blocked or returned little: add results from the fallback engine.
+            foreach (var extra in await SearchAsync(FallbackEngineTemplate, query, ct))
+                if (sources.All(s => s.Url != extra.Url))
+                    sources.Add(extra);
+        }
         if (sources.Count == 0)
             return new AssistantAnswer(null, sources,
                 "The search engine returned no results. It may be asking for a check in the browser.");
 
-        var text = await AskModelAsync(query, sources, ct);
+        var text = await AskModelsAsync(query, sources, ct);
         return text is null
             ? new AssistantAnswer(null, sources, "No free model is answering right now. Showing the search results.")
             : new AssistantAnswer(text, sources, null);
     }
 
-    private static async Task<List<AssistantSource>> SearchAsync(string searchUrl, CancellationToken ct)
+    private static async Task<List<AssistantSource>> SearchAsync(string template, string query, CancellationToken ct)
     {
         var results = new List<AssistantSource>();
+        var searchUrl = template.Replace("%s", Uri.EscapeDataString(query), StringComparison.Ordinal);
         if (!Uri.TryCreate(searchUrl, UriKind.Absolute, out var searchUri) || searchUri.Scheme != Uri.UriSchemeHttps)
             return results;
 
         try
         {
-            // The request identifies itself as 3rad: no disguise as another browser.
+            // Identifies itself as 3rad: no disguise as another browser.
             using var request = new HttpRequestMessage(HttpMethod.Get, searchUri);
             request.Headers.TryAddWithoutValidation("User-Agent", "3rad-browser (AI mode)");
             request.Headers.TryAddWithoutValidation("Accept", "text/html");
@@ -69,36 +83,119 @@ internal static class AssistantService
                 return results;
 
             var html = await response.Content.ReadAsStringAsync(ct);
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (Match match in Link.Matches(html))
+            if (BlockMarkers.Any(marker => html.Contains(marker, StringComparison.OrdinalIgnoreCase)))
             {
-                var href = WebUtility.HtmlDecode(match.Groups["href"].Value);
-                // Some engines wrap results in a redirect: /url?q=<target>.
-                if (href.StartsWith("/url?", StringComparison.Ordinal))
-                    href = Uri.UnescapeDataString(System.Web.HttpUtility.ParseQueryString(href)["q"] ?? string.Empty);
-                if (!Uri.TryCreate(href, UriKind.Absolute, out var target) || target.Scheme != Uri.UriSchemeHttps)
+                CrashLog.Info($"AI mode: {searchUri.Host} asked for a check; results skipped");
+                return results;
+            }
+
+            foreach (var candidate in ExtractResults(html))
+            {
+                if (!Uri.TryCreate(candidate.Href, UriKind.Absolute, out var target) || target.Scheme != Uri.UriSchemeHttps)
                     continue;
-                if (target.Host.Equals(searchUri.Host, StringComparison.OrdinalIgnoreCase) || !seen.Add(target.Host + target.AbsolutePath))
+                if (target.Host.Equals(searchUri.Host, StringComparison.OrdinalIgnoreCase) ||
+                    results.Any(r => r.Url.Equals(target.AbsoluteUri, StringComparison.OrdinalIgnoreCase)))
                     continue;
 
-                var title = WebUtility.HtmlDecode(Tags.Replace(match.Groups["text"].Value, " ")).Trim();
-                title = Regex.Replace(title, "\\s+", " ");
-                if (title.Length < 12)
+                var title = Spaces.Replace(WebUtility.HtmlDecode(candidate.Title), " ").Trim();
+                if (title.Length < 8)
                     continue;
 
                 results.Add(new AssistantSource(title.Length > 140 ? title[..140] : title, target.AbsoluteUri));
-                if (results.Count == 8)
+                if (results.Count == WantedResults)
                     break;
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
-            CrashLog.Info($"AI mode search failed: {ex.GetType().Name}");
+            CrashLog.Info($"AI mode search failed ({searchUri.Host}): {ex.GetType().Name}");
         }
         return results;
     }
 
-    private static async Task<string?> AskModelAsync(string query, IReadOnlyList<AssistantSource> sources, CancellationToken ct)
+    private sealed record Candidate(string Href, string Title);
+
+    /// <summary>
+    /// Walks the HTML tags and keeps links that are headings, or carry a known result class. Works on the
+    /// structure of the page rather than on one long pattern, so small markup changes do not break it.
+    /// </summary>
+    private static List<Candidate> ExtractResults(string html)
+    {
+        var found = new List<Candidate>();
+        var headingDepth = 0;
+        var skipDepth = 0;
+        string? href = null;
+        var anchorIsResult = false;
+        var text = new StringBuilder();
+
+        foreach (Match token in Tag.Matches(html))
+        {
+            if (token.Groups[4].Success)
+            {
+                if (href is not null && skipDepth == 0)
+                    text.Append(token.Groups[4].Value);
+                continue;
+            }
+
+            var closing = token.Groups[1].Value.Length > 0;
+            var name = token.Groups[2].Value.ToLowerInvariant();
+            var attributes = token.Groups[3].Value;
+
+            if (name is "script" or "style")
+            {
+                skipDepth = closing ? Math.Max(0, skipDepth - 1) : skipDepth + 1;
+                continue;
+            }
+            if (name is "h1" or "h2" or "h3")
+            {
+                headingDepth = closing ? Math.Max(0, headingDepth - 1) : headingDepth + 1;
+                continue;
+            }
+            if (name != "a")
+                continue;
+
+            if (closing)
+            {
+                if (href is not null)
+                {
+                    var title = text.ToString();
+                    if (anchorIsResult || headingDepth > 0)
+                        found.Add(new Candidate(WebUtility.HtmlDecode(UnwrapRedirect(href)), title));
+                }
+                href = null;
+                text.Clear();
+                continue;
+            }
+
+            var hrefMatch = HrefAttr.Match(attributes);
+            if (!hrefMatch.Success)
+                continue;
+            href = hrefMatch.Groups[1].Success ? hrefMatch.Groups[1].Value : hrefMatch.Groups[2].Value;
+            var classMatch = ClassAttr.Match(attributes);
+            var cls = classMatch.Success ? (classMatch.Groups[1].Success ? classMatch.Groups[1].Value : classMatch.Groups[2].Value) : string.Empty;
+            anchorIsResult = ResultClassHints.Any(hint => cls.Contains(hint, StringComparison.OrdinalIgnoreCase));
+            text.Clear();
+        }
+        return found;
+    }
+
+    /// <summary>Some engines send results through a redirect that carries the real address in a parameter.</summary>
+    private static string UnwrapRedirect(string href)
+    {
+        var value = WebUtility.HtmlDecode(href);
+        if (value.StartsWith("//", StringComparison.Ordinal))
+            value = "https:" + value;
+        else if (value.StartsWith("/url?", StringComparison.Ordinal))
+            value = "https://www.google.com" + value;
+        var query = value.IndexOf('?', StringComparison.Ordinal);
+        if (query < 0)
+            return value;
+        var parts = System.Web.HttpUtility.ParseQueryString(value[(query + 1)..]);
+        var target = parts["uddg"] ?? parts["q"];
+        return !string.IsNullOrEmpty(target) && Uri.IsWellFormedUriString(target, UriKind.Absolute) ? target : value;
+    }
+
+    private static async Task<string?> AskModelsAsync(string query, IReadOnlyList<AssistantSource> sources, CancellationToken ct)
     {
         var context = new StringBuilder();
         for (var i = 0; i < sources.Count; i++)
@@ -108,7 +205,26 @@ internal static class AssistantService
                      "Cite sources as [1], [2]. If the results do not answer it, say so. Be brief.";
         var user = $"Question: {query}\n\nSearch results:\n{context}";
 
-        foreach (var (name, baseUrl, model) in Providers)
+        // Race the providers: the first usable answer wins, the rest are cancelled.
+        using var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var pending = Providers.Select(p => AskProviderAsync(p.Name, p.BaseUrl, p.Models, system, user, race.Token)).ToList();
+        while (pending.Count > 0)
+        {
+            var done = await Task.WhenAny(pending);
+            pending.Remove(done);
+            var text = await done;
+            if (text is not null)
+            {
+                race.Cancel();
+                return text;
+            }
+        }
+        return null;
+    }
+
+    private static async Task<string?> AskProviderAsync(string name, string baseUrl, string[] models, string system, string user, CancellationToken ct)
+    {
+        foreach (var model in models)
         {
             try
             {
@@ -131,7 +247,8 @@ internal static class AssistantService
                 if (!string.IsNullOrWhiteSpace(content))
                     return content.Trim();
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
+            catch (Exception ex) when (!ct.IsCancellationRequested &&
+                                       ex is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
             {
                 CrashLog.Info($"AI mode provider {name} failed: {ex.GetType().Name}");
             }

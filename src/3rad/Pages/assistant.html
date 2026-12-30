@@ -49,17 +49,27 @@
     const host = window.chrome?.webview;
     const $ = id => document.getElementById(id);
     const send = $('send');
+    let busy = false;
+
+    function ask(query) {
+      if (!query || !host || busy) return;
+      host.postMessage({ type: 'ask', query });
+    }
 
     $('ask').addEventListener('submit', e => {
       e.preventDefault();
-      const query = $('query').value.trim();
-      if (!query || !host) return;
-      host.postMessage({ type: 'ask', query });
+      ask($('query').value.trim());
     });
 
     host?.addEventListener('message', e => {
       const msg = e.data || {};
+      if (msg.type === 'prefill') {
+        $('query').value = msg.query || '';
+        ask($('query').value.trim());
+        return;
+      }
       if (msg.type === 'busy') {
+        busy = true;
         send.disabled = true;
         send.textContent = '…';
         $('result').classList.remove('hidden');
@@ -69,6 +79,7 @@
         return;
       }
       if (msg.type !== 'answer') return;
+      busy = false;
       send.disabled = false;
       send.textContent = 'Ask';
       $('engine').textContent = msg.engine ? 'Search: ' + msg.engine : 'Answers from search results';
@@ -90,5 +101,6 @@
       }
     });
   </script>
+  <script>window.chrome?.webview?.postMessage({ type: 'ready' });</script>
 </body>
 </html>

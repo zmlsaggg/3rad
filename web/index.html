@@ -210,6 +210,9 @@
     #search-form { display:flex; align-items:center; gap:16px; width:100%; height:84px; padding:0 10px 0 28px; border:1px solid var(--stroke); border-radius:38px; background:var(--surface); box-shadow:0 24px 60px -18px rgb(0 0 0 / .22),inset 0 1px rgb(255 255 255 / .1); transition:border-color .18s ease,box-shadow .18s ease; }
     #search-form:focus-within,#image-prompt:focus { border-color:var(--accent); box-shadow:0 24px 60px -18px rgb(0 0 0 / .28),0 0 0 5px var(--accent-soft); }
     #search-form>svg { flex:none; color:var(--muted); }
+    .ai-mode-button { flex:none; display:inline-flex; align-items:center; gap:6px; height:52px; padding:0 16px; border:1px solid var(--stroke); border-radius:26px; background:var(--accent-soft); color:var(--text); font:600 15px/1 "Segoe UI",system-ui,sans-serif; cursor:pointer; }
+    .ai-mode-button:hover { border-color:var(--accent); }
+    #ai-search-mode[hidden] { display:none; }
     input,textarea { color:var(--text); }
     #search-input { flex:1; min-width:0; height:100%; border:0; background:none; font-size:22px; }
     #search-input:focus-visible { outline:0; }
@@ -308,10 +311,14 @@
     <nav class="mode-switch" aria-label="Режим стартовой страницы">
       <button id="search-mode" type="button" aria-pressed="true">Поиск</button>
       <button id="image-mode" type="button" aria-pressed="false">Изображения</button>
-      <button id="ai-search-mode" type="button" aria-pressed="false">ИИ-поиск</button>
+      <button id="ai-search-mode" type="button" aria-pressed="false" hidden>ИИ-поиск</button>
     </nav>
       <div class="workspace-content">
     <form class="matte" id="search-form" role="search">
+      <button id="ai-mode-button" class="ai-mode-button" type="button" aria-label="Режим ИИ" title="Режим ИИ">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9z"/><path d="M19 15l.9 2.6L22.5 18.5l-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z"/></svg>
+        <span>ИИ</span>
+      </button>
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
       <input id="search-input" name="q" type="search" aria-label="Поиск" placeholder="Поиск" autocomplete="off" autofocus required>
       <button id="voice-search" class="voice-button" type="button" aria-label="Голосовой ввод" title="Голосовой ввод" aria-pressed="false" hidden>
@@ -449,6 +456,10 @@
     const promptInput = document.getElementById('image-prompt');
     const searchMode = document.getElementById('search-mode');
     const imageMode = document.getElementById('image-mode');
+    document.getElementById('ai-mode-button')?.addEventListener('click', () => {
+      const query = document.getElementById('search-input')?.value.trim() || '';
+      webview?.postMessage({ type: 'openAssistant', query });
+    });
     const aiSearchMode = document.getElementById('ai-search-mode');
     const aiSearchNote = document.getElementById('ai-search-note');
     const aiEngines = document.getElementById('ai-engines');
