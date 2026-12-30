@@ -26,11 +26,13 @@ internal static class AssistantService
         Timeout = TimeSpan.FromSeconds(30)
     };
 
-    // The only providers in the free-model catalog that take no key at all (anonymous guest access).
+    // Providers that take no key at all (anonymous guest access). Their limits and model lists change; checked 2026-12-30.
     private static readonly (string Name, string BaseUrl, string[] Models)[] Providers =
     [
         ("Vireonix", "https://vireonix.ai/v1", ["auto"]),
-        ("Kilo Gateway", "https://ai-gateway.kilo.ai/api/v1", ["kilo-auto/free"])
+        ("Kilo Gateway", "https://ai-gateway.kilo.ai/api/v1", ["kilo-auto/free"]),
+        // Anonymous tiers that take no key and no signup, each with a small per-IP limit; the race skips any that refuse.
+        ("OVHcloud AI Endpoints", "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", ["Meta-Llama-3_3-70B-Instruct", "gpt-oss-20b"])
     ];
 
     // Used when the chosen engine returns too little or blocks the request.

@@ -113,6 +113,17 @@ public partial class ExtensionPopupWindow : Window
             if (_shimScriptId is not null)
                 core.RemoveScriptToExecuteOnDocumentCreated(_shimScriptId);
             _shimScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildShimScript(activeUrl, activeTitle));
+            // If the extension page itself cannot load, the popup gives way to a browser tab: the page still opens, with no error window.
+            void OnFirstLoad(object? sender, CoreWebView2NavigationCompletedEventArgs args)
+            {
+                core.NavigationCompleted -= OnFirstLoad;
+                if (args.IsSuccess)
+                    return;
+                CrashLog.Info("Extension popup page did not load; it opens in a tab.");
+                CloseFor("page did not load");
+                _openTab(popupUrl);
+            }
+            core.NavigationCompleted += OnFirstLoad;
             core.Navigate(popupUrl);
             return true;
         }

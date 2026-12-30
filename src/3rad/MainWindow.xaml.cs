@@ -1894,10 +1894,23 @@ public partial class MainWindow : Window
         return SearchEngines.BuildUrl(_settings.SearchEngine, Theme, value);
     }
 
+    /// <summary>
+    /// This computer itself. A local program (for example a local router on port 4000) speaks plain HTTP and never
+    /// leaves the machine, so HTTPS-only does not upgrade these addresses. Browsers make the same exception.
+    /// </summary>
+    internal static bool IsLoopbackHost(string host)
+    {
+        var name = host.Trim('[', ']');
+        return name.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+               name.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase) ||
+               name == "::1" ||
+               System.Net.IPAddress.TryParse(name, out var address) && System.Net.IPAddress.IsLoopback(address);
+    }
+
     private static string? GetSecureUrl(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp ||
-            uri.Host.EndsWith(".onion", StringComparison.OrdinalIgnoreCase))
+            uri.Host.EndsWith(".onion", StringComparison.OrdinalIgnoreCase) || IsLoopbackHost(uri.Host))
             return null;
 
         var builder = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps };
