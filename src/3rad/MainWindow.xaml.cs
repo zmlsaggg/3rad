@@ -243,7 +243,7 @@ public partial class MainWindow : Window
             RefreshBookmarksBar();
         };
         BookmarkCurrentButton.Click += (_, _) => ToggleCurrentBookmark();
-        DownloadsButton.Click += async (_, _) => await OpenDownloadsAsync();
+        DownloadsButton.Click += (_, _) => ToggleDownloadsFlyout();
         StoreButton.Click += async (_, _) => await OpenStoreAsync();
         UpdateButton.Click += (_, _) => DismissUpdateNotice();
         MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
@@ -3056,9 +3056,10 @@ public partial class MainWindow : Window
             image.Freeze();
             tab.Preview = image;
         }
-        catch (ObjectDisposedException)
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
         {
-            // The tab was closed or its view was released while the capture was pending: nothing to show.
+            // The tab was closed, its view was released, or its browser process crashed while the capture was pending.
+            // Nothing to show; the page is recovered when the tab is selected.
         }
         catch (Exception ex)
         {
@@ -3699,6 +3700,8 @@ public partial class MainWindow : Window
 
     private void SendDownloadsState()
     {
+        if (_downloadsFlyout is { IsOpen: true })
+            RebuildDownloadsFlyout();
         var json = BuildDownloadsState();
         foreach (var tab in _tabs)
         {
@@ -3775,22 +3778,10 @@ public partial class MainWindow : Window
                 }
                 break;
             case "open" when item.CanOpen:
-                Process.Start(new ProcessStartInfo { FileName = item.FilePath, UseShellExecute = true });
+                OpenDownloadFile(item);
                 break;
             case "reveal":
-                if (File.Exists(item.FilePath))
-                {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "explorer.exe",
-                        Arguments = $"/select,\"{item.FilePath}\"",
-                        UseShellExecute = true
-                    });
-                }
-                else if (Path.GetDirectoryName(item.FilePath) is { } folder && Directory.Exists(folder))
-                {
-                    Process.Start(new ProcessStartInfo { FileName = folder, UseShellExecute = true });
-                }
+                RevealDownloadFile(item);
                 break;
             case "cancel":
                 item.Cancel();
@@ -5957,6 +5948,8 @@ public partial class MainWindow : Window
                 return;
         }
 
+        // The close goes ahead from here: the extension popup is released before the window closes.
+        _extensionPopup?.Shutdown();
         foreach (var request in _imageRequests.Values.ToArray())
             request.Source.Cancel();
         _addressSuggestionCancellation?.Cancel();

@@ -47,7 +47,11 @@ internal static class Wallpapers
     public static void ClearAnimated()
     {
         foreach (var brush in Moving)
-            brush.BeginAnimation(TileBrush.ViewportProperty, null);
+        {
+            // A frozen brush cannot take an animation clock any more; there is nothing to stop on it.
+            if (!brush.IsFrozen)
+                brush.BeginAnimation(TileBrush.ViewportProperty, null);
+        }
         Moving.Clear();
         Shimmering.Clear();
         _timer?.Stop();
@@ -161,6 +165,9 @@ internal static class Wallpapers
         {
             RepeatBehavior = RepeatBehavior.Forever
         };
+        // WPF may freeze a brush that is shared through resources; a frozen brush stays still instead of throwing.
+        if (brush.IsFrozen)
+            return;
         brush.BeginAnimation(TileBrush.ViewportProperty, animation);
         Moving.Add(brush);
     }
@@ -208,7 +215,17 @@ internal static class Wallpapers
         if (Application.Current?.MainWindow?.WindowState == WindowState.Minimized)
             return;
 
-        foreach (var item in Shimmering)
+        for (var i = Shimmering.Count - 1; i >= 0; i--)
+        {
+            var item = Shimmering[i];
+            // A frozen brush can no longer change: it stays on its current frame and is forgotten here,
+            // instead of raising the same exception on every tick.
+            if (item.Brush.IsFrozen)
+            {
+                Shimmering.RemoveAt(i);
+                continue;
+            }
             item.Brush.ImageSource = item.Frames[Jitter.Next(item.Frames.Length)];
+        }
     }
 }

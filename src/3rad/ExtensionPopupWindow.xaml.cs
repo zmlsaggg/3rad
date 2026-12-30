@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
@@ -30,14 +32,22 @@ public partial class ExtensionPopupWindow : Window
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsChild(IntPtr parent, IntPtr child);
 
-    private bool _closing;
     // Automatic closing starts only after the window has been active once. A window that never got focus
     // (the system refused the activation) must not close the moment it appears.
     private bool _wasActivated;
     private double _anchorRight;
 
-    /// <summary>Raised when the window has closed, for any reason.</summary>
+    /// <summary>Raised when the popup is hidden, for any reason.</summary>
     public event Action? Gone;
+
+    // One WebView2 serves every open of the popup. Creating a new controller for each click failed with
+    // 0x8007139F, so the window and its view are kept and only shown and hidden.
+    private static readonly SemaphoreSlim CreationGate = new(1, 1);
+    private static DateTime _lastCreationUtc = DateTime.MinValue;
+    private Task? _initialization;
+    private string? _shimScriptId;
+    private Action<string> _openTab = _ => { };
+    private bool _shutdown;
 
     public ExtensionPopupWindow()
     {
@@ -59,16 +69,32 @@ public partial class ExtensionPopupWindow : Window
                 e.Handled = true;
             }
         };
-        Closed += (_, _) => ReleaseView();
+        // The owner's shutdown really closes the window; any other close only hides it.
+        Closing += (_, e) =>
+        {
+            if (_shutdown)
+                return;
+            e.Cancel = true;
+            CloseFor("close requested");
+        };
     }
 
+    /// <summary>Whether the popup is on screen.</summary>
+    public bool IsOpen => IsVisible;
+
+    /// <summary>Hides the popup as if the user had clicked elsewhere.</summary>
+    public void Dismiss() => CloseFor("dismissed");
+
     /// <summary>
-    /// Opens the popup under <paramref name="anchor"/>, right-aligned to it.
+    /// Shows the popup under <paramref name="anchor"/>, right-aligned to it, and loads <paramref name="popupUrl"/>.
+    /// Returns false when the view cannot be started; the caller then opens the page in a tab.
     /// <paramref name="activeUrl"/> and <paramref name="activeTitle"/> describe the page the user is on.
     /// </summary>
-    public async Task OpenAsync(CoreWebView2Environment environment, string popupUrl, FrameworkElement anchor,
+    public async Task<bool> OpenAsync(CoreWebView2Environment environment, string popupUrl, FrameworkElement anchor,
         string activeUrl, string activeTitle, Action<string> openTab)
     {
+        _openTab = openTab;
+        _wasActivated = false;
         Frame.Background = (Brush)(Owner ?? Application.Current.MainWindow).FindResource("PopupBackground");
         Frame.BorderBrush = (Brush)(Owner ?? Application.Current.MainWindow).FindResource("StrokeBrush");
         PlaceUnder(anchor);
@@ -78,48 +104,99 @@ public partial class ExtensionPopupWindow : Window
         try
         {
             // Let the window finish its first layout and render before WebView2 is created.
-            // The popup failed to start (0x8007139F) right after it was shown.
             await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-            await PopupView.EnsureCoreWebView2Async(environment);
-            if (_closing)
-                return;
+            if (!await EnsureViewAsync(environment))
+                return false;
+
             var core = PopupView.CoreWebView2;
-            core.Settings.IsStatusBarEnabled = false;
-            core.Settings.IsZoomControlEnabled = false;
-            core.Settings.UserAgent = MainWindow.BrandUserAgent(core.Settings.UserAgent);
-
-            // The shim is registered before the first page loads, so the extension sees it from the start.
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildShimScript(activeUrl, activeTitle));
-
-            core.WebMessageReceived += (_, args) =>
-            {
-                // Only the extension's own page may talk to the browser, never a web page inside the popup.
-                if (!args.Source.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
-                    return;
-                HandleMessage(args.TryGetWebMessageAsString(), openTab);
-            };
-            core.NewWindowRequested += (_, args) =>
-            {
-                args.Handled = true;
-                if (IsWebAddress(args.Uri))
-                    openTab(args.Uri);
-            };
-            core.ProcessFailed += (_, _) => BeginInvokeClose();
+            // The shim describes the page the user is on now, so the script registered for the previous open goes away.
+            if (_shimScriptId is not null)
+                core.RemoveScriptToExecuteOnDocumentCreated(_shimScriptId);
+            _shimScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildShimScript(activeUrl, activeTitle));
             core.Navigate(popupUrl);
+            return true;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is InvalidOperationException or COMException or ObjectDisposedException)
         {
-            // Show the reason inside the window instead of closing it silently.
             CrashLog.Write("Extension popup failed to start", ex);
-            PopupView.Visibility = Visibility.Collapsed;
-            Frame.Child = new System.Windows.Controls.TextBlock
-            {
-                Text = "Не удалось открыть окно расширения. Подробности в crash.log.",
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(16),
-                Foreground = (Brush)(Owner ?? Application.Current.MainWindow).FindResource("AppForeground")
-            };
+            return false;
         }
+    }
+
+    /// <summary>Creates the view once. Creations are spaced out and retried, since WebView2 rejects a creation made too soon after another.</summary>
+    private async Task<bool> EnsureViewAsync(CoreWebView2Environment environment)
+    {
+        if (PopupView.CoreWebView2 is not null)
+            return true;
+        _initialization ??= InitializeViewAsync(environment);
+        try
+        {
+            await _initialization;
+            return PopupView.CoreWebView2 is not null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException or ObjectDisposedException or TimeoutException)
+        {
+            // The next open tries again.
+            _initialization = null;
+            CrashLog.Write("Extension popup view", ex);
+            return false;
+        }
+    }
+
+    private async Task InitializeViewAsync(CoreWebView2Environment environment)
+    {
+        Exception? last = null;
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            await CreationGate.WaitAsync();
+            try
+            {
+                var wait = _lastCreationUtc.AddMilliseconds(50) - DateTime.UtcNow;
+                if (wait > TimeSpan.Zero)
+                    await Task.Delay(wait);
+                _lastCreationUtc = DateTime.UtcNow;
+                await PopupView.EnsureCoreWebView2Async(environment);
+                ConfigureView(PopupView.CoreWebView2);
+                return;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or COMException or ObjectDisposedException)
+            {
+                last = ex;
+                CrashLog.Info($"Extension popup view: attempt {attempt} failed: {ex.Message}");
+            }
+            finally
+            {
+                CreationGate.Release();
+            }
+            await Task.Delay(300 * attempt);
+        }
+        throw last ?? new InvalidOperationException("The popup view could not be created.");
+    }
+
+    private void ConfigureView(CoreWebView2 core)
+    {
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+        core.Settings.UserAgent = MainWindow.BrandUserAgent(core.Settings.UserAgent);
+        core.WebMessageReceived += (_, args) =>
+        {
+            // Only the extension's own page may talk to the browser, never a web page inside the popup.
+            if (!args.Source.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
+                return;
+            HandleMessage(args.TryGetWebMessageAsString(), _openTab);
+        };
+        core.NewWindowRequested += (_, args) =>
+        {
+            args.Handled = true;
+            if (IsWebAddress(args.Uri))
+                _openTab(args.Uri);
+        };
+        // A renderer that dies leaves the popup empty; it is hidden, and the next open loads it again.
+        core.ProcessFailed += (_, args) =>
+        {
+            CrashLog.Write("Extension popup process failed: " + args.ProcessFailedKind, null);
+            Dispatcher.BeginInvoke(() => CloseFor("process failed"));
+        };
     }
 
     private void PlaceUnder(FrameworkElement anchor)
@@ -167,7 +244,7 @@ public partial class ExtensionPopupWindow : Window
                         Dispatcher.BeginInvoke(() =>
                         {
                             openTab(url);
-                            SafeClose();
+                            CloseFor("tab opened");
                         });
                     }
                     break;
@@ -197,7 +274,7 @@ public partial class ExtensionPopupWindow : Window
 
     private void CloseIfFocusLeft()
     {
-        if (_closing || !IsVisible)
+        if (!IsVisible)
             return;
         var self = new WindowInteropHelper(this).Handle;
         var foreground = GetForegroundWindow();
@@ -207,38 +284,38 @@ public partial class ExtensionPopupWindow : Window
         CloseFor("focus moved elsewhere");
     }
 
+    /// <summary>Hides the popup. The view stays alive for the next open.</summary>
     private void CloseFor(string reason)
     {
-        if (_closing)
+        if (!IsVisible)
             return;
         CrashLog.Info("Extension popup closed: " + reason);
-        Close();
-    }
-
-    private void SafeClose()
-    {
-        if (!_closing)
-            Close();
-    }
-
-    private void BeginInvokeClose() => Dispatcher.BeginInvoke(SafeClose);
-
-    protected override void OnClosed(EventArgs e)
-    {
-        _closing = true;
-        base.OnClosed(e);
+        Hide();
+        _wasActivated = false;
         Gone?.Invoke();
+    }
+
+    /// <summary>Called when the browser closes: the window and its view are released for good.</summary>
+    public void Shutdown()
+    {
+        _shutdown = true;
+        try
+        {
+            Close();
+        }
+        finally
+        {
+            ReleaseView();
+        }
     }
 
     private void ReleaseView()
     {
-        // The browser process of the popup ends with the window. Disposing here, not in the event
-        // that closed the window, avoids disposing a control while its own event is still running.
         try
         {
             PopupView.Dispose();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or COMException)
         {
             CrashLog.Write("Extension popup dispose", ex);
         }
