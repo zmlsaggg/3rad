@@ -6,7 +6,7 @@ internal static class ThemeCatalog
 {
     private static Color C(string value) => (Color)ColorConverter.ConvertFromString(value)!;
 
-    public static IReadOnlyList<BrowserTheme> All { get; } =
+    public static IReadOnlyList<BrowserTheme> All { get; } = Tune(
     [
         new("chrome", "Classic", C("#F1F3F5"), C("#E4E8EC"), C("#F0F2F4"), C("#E9ECF1"), C("#25303A"), C("#687580"), C("#8295A8")),
         new("aurora", "Aurora", C("#1E2832"), C("#1F2A34"), C("#24313B"), C("#2E3D47"), C("#F0F3F5"), C("#AAB5BD"), C("#9DB8B0")),
@@ -53,8 +53,25 @@ internal static class ThemeCatalog
         new("ledger", "Ledger Paper", C("#F7F3EA"), C("#EFE9DC"), C("#F4EFE3"), C("#FBF8F1"), C("#2F2A24"), C("#7D7365"), C("#3E7CB1"), Wallpapers.Grid, false, false),
         new("drafting", "Drafting Table", C("#16283A"), C("#132233"), C("#1A3044"), C("#20394F"), C("#E3EEF8"), C("#8FA8BF"), C("#F2C15B"), Wallpapers.Grid, false, false),
         new("stitch", "Quiet Chevron", C("#20242A"), C("#1B1F24"), C("#262B32"), C("#2C323A"), C("#E4E8EE"), C("#98A2AF"), C("#7FC8A9"), Wallpapers.Chevron, false, false),
-        new("sand", "Sand Dots", C("#F3EBDD"), C("#E9DFCD"), C("#F6EFE2"), C("#FBF7EF"), C("#3A3026"), C("#8A7A66"), C("#C0683E"), Wallpapers.Dots, false, false)
-    ];
+        new("sand", "Sand Dots", C("#F3EBDD"), C("#E9DFCD"), C("#F6EFE2"), C("#FBF7EF"), C("#3A3026"), C("#8A7A66"), C("#C0683E"), Wallpapers.Dots, false, false),
+        // Animated patterns, still by default: the switch in settings starts them. Each has its own motion.
+        new("waves", "Tidewater", C("#1B2A2E"), C("#213439"), C("#263D42"), C("#2F4A50"), C("#E4F1F1"), C("#93B0B2"), C("#4FD1C5"), Wallpapers.Waves, false, true),
+        new("bricks", "Terracotta Wall", C("#F6EEE6"), C("#EEE3D7"), C("#F3EADF"), C("#FAF5EE"), C("#3B2A22"), C("#8C7364"), C("#C8553D"), Wallpapers.Bricks, false, true),
+        new("rings", "Orbit Violet", C("#1E1A2E"), C("#251F3A"), C("#2B2445"), C("#352C55"), C("#EDE9FF"), C("#A49CC8"), C("#B794F4"), Wallpapers.Rings, false, true),
+        new("dashes", "Dash Line", C("#EEF2F7"), C("#E2E8F1"), C("#EBF0F6"), C("#F7F9FC"), C("#1F2A3A"), C("#6F7F95"), C("#3B82F6"), Wallpapers.Dashes, false, true)
+    ]);
+
+    /// <summary>
+    /// Animation rules for built-in themes. A theme whose pattern moves animates by default; a theme with a
+    /// still pattern gets no animation switch at all. Noise keeps its switch, because its shimmer is an animation.
+    /// </summary>
+    private static IReadOnlyList<BrowserTheme> Tune(IEnumerable<BrowserTheme> themes) => themes.Select(theme =>
+    {
+        var (dx, dy, _) = Wallpapers.MotionOf(theme.Wallpaper);
+        var moves = dx != 0 || dy != 0;
+        var noise = theme.Wallpaper == Wallpapers.Noise;
+        return theme with { AnimatedByDefault = moves, Animatable = moves || noise };
+    }).ToArray();
 
     public static IReadOnlyList<BrowserTheme> GetAll(IEnumerable<ImportedBrowserTheme>? imported) =>
         All.Concat((imported ?? []).Select(ToBrowserTheme)).ToArray();

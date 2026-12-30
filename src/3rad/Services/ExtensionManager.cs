@@ -292,6 +292,52 @@ internal sealed class ExtensionManager(
             DeleteFolder(fresh);
     }
 
+    /// <summary>Text of a file inside an installed extension, or null when it is missing or lies outside its folder.</summary>
+    public string? ReadPackageText(string id, string relativePath)
+    {
+        if (!Installed.Any(extension => extension.Id == id))
+            return null;
+        var folder = Path.GetFullPath(GetFolder(id)).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var path = Path.GetFullPath(Path.Combine(folder, relativePath.TrimStart('/', '\\')));
+        if (!path.StartsWith(folder, StringComparison.OrdinalIgnoreCase) || !File.Exists(path) || new FileInfo(path).Length > 2_000_000)
+            return null;
+        return File.ReadAllText(path);
+    }
+
+    /// <summary>
+    /// What the manifest asks for: permission names ("cookies", "scripting", "activeTab") and host patterns
+    /// ("https://*.example.com/*", "&lt;all_urls&gt;").
+    /// </summary>
+    public (HashSet<string> Names, List<string> Hosts) Permissions(string id)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var hosts = new List<string>();
+        try
+        {
+            var manifest = ReadManifest(GetFolder(id));
+            foreach (var source in new[] { "permissions", "host_permissions" })
+            {
+                if (manifest[source] is not JsonArray list)
+                    continue;
+                foreach (var node in list)
+                {
+                    var text = node?.GetValue<string>();
+                    if (string.IsNullOrWhiteSpace(text))
+                        continue;
+                    if (source == "host_permissions" || text.Contains("://", StringComparison.Ordinal) || text == "<all_urls>")
+                        hosts.Add(text);
+                    else
+                        names.Add(text);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or FormatException)
+        {
+            CrashLog.Write("extension permissions", ex);
+        }
+        return (names, hosts);
+    }
+
     private string GetFolder(string id) => Path.Combine(installRoot, BuiltInFolders.GetValueOrDefault(id, id));
 
     private static bool HasManifest(string folder) => File.Exists(Path.Combine(folder, "manifest.json"));

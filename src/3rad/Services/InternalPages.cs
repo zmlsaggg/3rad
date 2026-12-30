@@ -225,8 +225,42 @@ internal static class InternalPages
             nativeImageGeneration = true
         });
         return $"<style>:root {{ color-scheme: {palette.ColorScheme}; {variables} }}</style>" +
-               $"<script>window.threeRad = {host};</script>";
+               $"<script>window.threeRad = {host};</script>" +
+               WallpaperScript;
     }
+
+    /// <summary>
+    /// The theme's pattern for every built-in page, the same way the start page takes it: the browser sends the tile
+    /// as a PNG address and the page draws it behind its content (base.css). Runs before the page's own scripts.
+    /// </summary>
+    private const string WallpaperScript = """
+        <script>
+        (function () {
+          const names = ['--wallpaper-image', '--wallpaper-size', '--wallpaper-shift', '--wallpaper-animation', '--wallpaper-opacity'];
+          function applyWallpaper(wallpaper) {
+            const root = document.documentElement;
+            if (!wallpaper || typeof wallpaper.image !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/=]{1,200000}$/.test(wallpaper.image)) {
+              names.forEach(name => root.style.removeProperty(name));
+              return;
+            }
+            const tile = Math.min(Math.max(Number(wallpaper.tile) || 48, 8), 256);
+            const dx = Math.min(Math.max(Number(wallpaper.dx) || 0, -4), 4) * tile;
+            const dy = Math.min(Math.max(Number(wallpaper.dy) || 0, -4), 4) * tile;
+            const seconds = Math.min(Math.max(Number(wallpaper.seconds) || 0, 0), 120);
+            root.style.setProperty('--wallpaper-image', 'url("' + wallpaper.image + '")');
+            root.style.setProperty('--wallpaper-size', tile + 'px ' + tile + 'px');
+            root.style.setProperty('--wallpaper-shift', dx + 'px ' + dy + 'px');
+            root.style.setProperty('--wallpaper-animation', seconds > 0 ? 'wallpaper-drift ' + seconds + 's linear infinite' : 'none');
+            root.style.setProperty('--wallpaper-opacity', '1');
+          }
+          window.threeRadApplyWallpaper = applyWallpaper;
+          window.chrome?.webview?.addEventListener('message', event => {
+            const data = event.data || {};
+            if (data.type === 'theme') applyWallpaper(data.wallpaper);
+          });
+        })();
+        </script>
+        """;
 
     private static byte[] Read(string resource)
     {

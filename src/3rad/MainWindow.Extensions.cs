@@ -440,6 +440,7 @@ public partial class MainWindow
         var row = new Grid { Margin = new Thickness(6, 1, 6, 1) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var label = new StackPanel { Orientation = Orientation.Horizontal };
         if (_extensions.FindIcon(id) is { } iconPath)
@@ -506,8 +507,30 @@ public partial class MainWindow
         };
         Grid.SetColumn(pin, 1);
 
+        // Turning the extension on or off from the menu, also when it is off (its page cannot open then).
+        var toggle = new Button
+        {
+            Style = (Style)FindResource("SoftButton"),
+            Content = extension.Enabled ? "Выкл." : "Вкл.",
+            Height = 34,
+            Padding = new Thickness(10, 0, 10, 0),
+            Margin = new Thickness(4, 0, 0, 0),
+            ToolTip = extension.Enabled ? "Выключить расширение" : "Включить расширение",
+            IsEnabled = _activeTab?.View?.CoreWebView2 is not null
+        };
+        toggle.Click += (_, _) =>
+        {
+            var core = _activeTab?.View?.CoreWebView2;
+            if (core is null)
+                return;
+            _ = HandleExtensionsMessageAsync(core, JsonSerializer.Serialize(new { type = "enable", id, value = !extension.Enabled }));
+            ExtensionsMenu.IsOpen = false;
+        };
+        Grid.SetColumn(toggle, 2);
+
         row.Children.Add(open);
         row.Children.Add(pin);
+        row.Children.Add(toggle);
         return row;
     }
 

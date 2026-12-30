@@ -6,6 +6,7 @@
   <title>3rad · AI mode</title>
   <link rel="icon" type="image/png" href="logo.png">
   <link rel="stylesheet" href="base.css">
+  <!--3rad:host-->
   <style>
     * { box-sizing: border-box; }
     html, body { height: 100%; margin: 0; }
@@ -19,7 +20,10 @@
     button { height: 48px; padding: 0 22px; border: 0; border-radius: 14px; background: #5b7cfa; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
     button:disabled { opacity: .5; cursor: default; }
     .card { margin-top: 26px; padding: 20px 22px; border-radius: 16px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.035); }
-    .answer { white-space: pre-wrap; }
+    .answer p { margin: 0 0 10px; }
+    .answer ul, .answer ol { margin: 0 0 10px; padding-left: 22px; }
+    .answer li { margin: 4px 0; }
+    .answer .cite { font-size: 12px; vertical-align: super; line-height: 0; margin-left: 1px; }
     .notice { color: #e8b86b; font-size: 13px; margin-top: 10px; }
     .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #8b93a7); margin: 0 0 10px; }
     ol { padding-left: 20px; margin: 0; }
@@ -61,6 +65,66 @@
       ask($('query').value.trim());
     });
 
+    // The answer is shown as text with structure only: paragraphs, bullet and numbered lists, and clickable
+    // citations [n] and web addresses. Nothing from the model is inserted as HTML.
+    const CITE_OR_URL = /\[(\d{1,2})\]|https?:\/\/[^\s<>()\[\]]+/g;
+
+    function linkFor(href, label, className) {
+      const a = document.createElement('a');
+      a.href = href;
+      a.textContent = label;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      if (className) a.className = className;
+      return a;
+    }
+
+    function addInline(parent, text, sources) {
+      let last = 0;
+      for (const match of text.matchAll(CITE_OR_URL)) {
+        const index = match.index;
+        let token = match[0];
+        if (match[1]) {
+          if (index > last) parent.append(text.slice(last, index));
+          const source = sources[Number(match[1]) - 1];
+          parent.append(source ? linkFor(source.url, token, 'cite') : token);
+        } else {
+          // Punctuation right after a web address is not part of it.
+          token = token.replace(/[.,;:!?]+$/, '');
+          if (index > last) parent.append(text.slice(last, index));
+          parent.append(linkFor(token, token));
+        }
+        last = index + token.length;
+      }
+      if (last < text.length) parent.append(text.slice(last));
+    }
+
+    function renderAnswer(text, sources) {
+      const root = $('answer');
+      root.replaceChildren();
+      // A sources section written by the model is dropped: the list below the answer shows them.
+      const body = (text || '').split(/\n\s*(?:sources|источники|ссылки)\s*:?\s*\n/i)[0];
+      const blocks = body.split(/\n\s*\n/).map(b => b.trim()).filter(Boolean);
+      for (const block of blocks) {
+        const lines = block.split('\n').map(l => l.trim()).filter(Boolean);
+        const isBullet = l => /^[-•*]\s+/.test(l);
+        const isNumbered = l => /^\d+[.)]\s+/.test(l);
+        if (lines.every(isBullet) || lines.every(isNumbered)) {
+          const list = document.createElement(lines.every(isBullet) ? 'ul' : 'ol');
+          for (const line of lines) {
+            const li = document.createElement('li');
+            addInline(li, line.replace(/^([-•*]|\d+[.)])\s+/, ''), sources);
+            list.append(li);
+          }
+          root.append(list);
+        } else {
+          const p = document.createElement('p');
+          addInline(p, block.replace(/\n/g, ' '), sources);
+          root.append(p);
+        }
+      }
+    }
+
     host?.addEventListener('message', e => {
       const msg = e.data || {};
       if (msg.type === 'prefill') {
@@ -83,7 +147,7 @@
       send.disabled = false;
       send.textContent = 'Ask';
       $('engine').textContent = msg.engine ? 'Search: ' + msg.engine : 'Answers from search results';
-      $('answer').textContent = msg.text || '';
+      renderAnswer(msg.text, msg.sources || []);
       const notice = $('notice');
       notice.textContent = msg.notice || '';
       notice.classList.toggle('hidden', !msg.notice);

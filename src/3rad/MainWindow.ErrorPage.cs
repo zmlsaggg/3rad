@@ -78,7 +78,9 @@ public partial class MainWindow
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
             !uri.Host.Equals("127.0.0.1", StringComparison.Ordinal) && !uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
             return null;
-        return $"На этом компьютере ничего не отвечает по адресу {uri.Host}:{uri.Port}. Запущена ли локальная программа?";
+        // Connection refused on loopback: nothing listens on that port. The program is not running, or it listens elsewhere.
+        return $"На этом компьютере ничего не отвечает по адресу {uri.Host}:{uri.Port}. Локальная программа не запущена " +
+               "или работает на другом порту. Запустите её и нажмите «Повторить».";
     }
 
     /// <summary>The error code as Chromium-based browsers name it, shown under the reason so the cause is visible.</summary>

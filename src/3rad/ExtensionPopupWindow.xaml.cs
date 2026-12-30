@@ -20,7 +20,7 @@ public partial class ExtensionPopupWindow : Window
 {
     private const int DwmwaWindowCornerPreference = 33;
     private const int DwmwcpRound = 2;
-    private const double MinWidth = 200, MaxWidth = 800, MinHeight = 100, MaxHeight = 600;
+    private const double PopupMinWidth = 200, PopupMaxWidth = 800, PopupMinHeight = 100, PopupMaxHeight = 600;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
@@ -113,6 +113,17 @@ public partial class ExtensionPopupWindow : Window
             if (_shimScriptId is not null)
                 core.RemoveScriptToExecuteOnDocumentCreated(_shimScriptId);
             _shimScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildShimScript(activeUrl, activeTitle));
+            // If the extension page itself cannot load, the popup gives way to a browser tab: the page still opens, with no error window.
+            void OnFirstLoad(object? sender, CoreWebView2NavigationCompletedEventArgs args)
+            {
+                core.NavigationCompleted -= OnFirstLoad;
+                if (args.IsSuccess)
+                    return;
+                CrashLog.Info("Extension popup page did not load; it opens in a tab.");
+                CloseFor("page did not load");
+                _openTab(popupUrl);
+            }
+            core.NavigationCompleted += OnFirstLoad;
             core.Navigate(popupUrl);
             return true;
         }
@@ -233,7 +244,7 @@ public partial class ExtensionPopupWindow : Window
                 case "resize":
                     if (root.TryGetProperty("width", out var w) && root.TryGetProperty("height", out var h) &&
                         w.ValueKind == JsonValueKind.Number && h.ValueKind == JsonValueKind.Number)
-                        Resize(Math.Clamp(w.GetDouble(), MinWidth, MaxWidth), Math.Clamp(h.GetDouble(), MinHeight, MaxHeight));
+                        Resize(Math.Clamp(w.GetDouble(), PopupMinWidth, PopupMaxWidth), Math.Clamp(h.GetDouble(), PopupMinHeight, PopupMaxHeight));
                     break;
                 case "createTab":
                     if (root.TryGetProperty("url", out var u) && u.ValueKind == JsonValueKind.String &&

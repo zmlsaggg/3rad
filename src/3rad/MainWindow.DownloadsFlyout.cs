@@ -68,15 +68,9 @@ public partial class MainWindow
         foreach (var item in recent)
             panel.Children.Add(BuildDownloadsFlyoutRow(item));
 
-        var all = new Button
-        {
-            Content = "Все загрузки",
-            Style = (Style)FindResource("ToolbarButton"),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Padding = new Thickness(10, 6, 10, 6),
-            Margin = new Thickness(0, 8, 0, 0),
-            Foreground = (Brush)FindResource("AppForeground")
-        };
+        var all = FlyoutTextButton("Все загрузки");
+        all.HorizontalAlignment = HorizontalAlignment.Stretch;
+        all.Margin = new Thickness(0, 8, 0, 0);
         all.Click += async (_, _) =>
         {
             _downloadsFlyout!.IsOpen = false;
@@ -95,32 +89,35 @@ public partial class MainWindow
         };
     }
 
+    /// <summary>
+    /// A text button for the flyout. The toolbar style is an icon button (icon font, 36x36), so text buttons
+    /// take the UI font and an automatic size, otherwise Cyrillic shows as boxes and the labels are cut.
+    /// </summary>
+    private Button FlyoutTextButton(string text, bool enabled = true) => new()
+    {
+        Content = text,
+        Style = (Style)FindResource("ToolbarButton"),
+        FontFamily = new FontFamily("Segoe UI"),
+        FontSize = 12,
+        Width = double.NaN,
+        Height = double.NaN,
+        MinWidth = 0,
+        Padding = new Thickness(10, 4, 10, 4),
+        Margin = new Thickness(6, 0, 0, 0),
+        IsEnabled = enabled,
+        Foreground = (Brush)FindResource("AppForeground")
+    };
+
     private UIElement BuildDownloadsFlyoutRow(BrowserDownloadItem item)
     {
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        var open = new Button
-        {
-            Content = "Открыть",
-            Style = (Style)FindResource("ToolbarButton"),
-            Padding = new Thickness(8, 3, 8, 3),
-            Margin = new Thickness(6, 0, 0, 0),
-            IsEnabled = item.CanOpen,
-            Foreground = (Brush)FindResource("AppForeground")
-        };
+        var open = FlyoutTextButton("Открыть", item.CanOpen);
         open.Click += (_, _) =>
         {
             _downloadsFlyout!.IsOpen = false;
             OpenDownloadFile(item);
         };
-        var show = new Button
-        {
-            Content = "Показать",
-            Style = (Style)FindResource("ToolbarButton"),
-            Padding = new Thickness(8, 3, 8, 3),
-            Margin = new Thickness(6, 0, 0, 0),
-            IsEnabled = item.CanReveal,
-            Foreground = (Brush)FindResource("AppForeground")
-        };
+        var show = FlyoutTextButton("Показать", item.CanReveal);
         show.Click += (_, _) => RevealDownloadFile(item);
         actions.Children.Add(open);
         actions.Children.Add(show);
