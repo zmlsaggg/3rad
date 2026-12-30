@@ -25,18 +25,18 @@ internal static class Wallpapers
 
     private const int PatternTile = 48;
     private const double PatternStrength = 0.09;
-    private static readonly TimeSpan NoiseFrame = TimeSpan.FromMilliseconds(90);
-    private static readonly List<AnimatedNoise> Crawling = [];
+    // The animated noise swaps between a few prepared grain patterns: the picture changes at random, like grain shimmering.
+    private const int ShimmerFrames = 8;
+    private static readonly TimeSpan ShimmerInterval = TimeSpan.FromMilliseconds(120);
+    private static readonly List<ShimmerNoise> Shimmering = [];
     private static readonly List<ImageBrush> Moving = [];
     private static readonly Random Jitter = new();
     private static DispatcherTimer? _timer;
 
-    private sealed class AnimatedNoise(ImageBrush brush, double period)
+    private sealed class ShimmerNoise(ImageBrush brush, BitmapSource[] frames)
     {
         public ImageBrush Brush { get; } = brush;
-        public double Period { get; } = period;
-        public double X { get; set; }
-        public double Y { get; set; }
+        public BitmapSource[] Frames { get; } = frames;
     }
 
     /// <summary>Known wallpaper id, or the noise texture for anything unknown (imported themes can name any value).</summary>
@@ -49,12 +49,15 @@ internal static class Wallpapers
         foreach (var brush in Moving)
             brush.BeginAnimation(TileBrush.ViewportProperty, null);
         Moving.Clear();
-        Crawling.Clear();
+        Shimmering.Clear();
         _timer?.Stop();
     }
 
     public static Brush Create(Color page, Color ink, double grain, string wallpaper, bool animate)
     {
+        if (animate && wallpaper == Noise)
+            return CreateShimmer(page, grain);
+
         var (pixels, size) = Tile(page, ink, grain, wallpaper);
         var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgr32, null, pixels, size * 4);
         bitmap.Freeze();
@@ -72,16 +75,31 @@ internal static class Wallpapers
             return brush;
         }
 
-        if (wallpaper == Noise)
-        {
-            Crawling.Add(new AnimatedNoise(brush, period));
-            StartNoise();
-        }
-        else
-        {
-            StartPatternMotion(brush, wallpaper, period);
-        }
+        StartPatternMotion(brush, wallpaper, period);
         return brush;
+    }
+
+    private static Brush CreateShimmer(Color page, double grain)
+    {
+        var frames = Enumerable.Range(0, ShimmerFrames).Select(_ => NoiseBitmap(page, grain)).ToArray();
+        var period = frames[0].PixelWidth / MatteBrush.DpiScale;
+        var brush = new ImageBrush(frames[0])
+        {
+            TileMode = TileMode.Tile,
+            ViewportUnits = BrushMappingMode.Absolute,
+            Viewport = new Rect(0, 0, period, period)
+        };
+        Shimmering.Add(new ShimmerNoise(brush, frames));
+        StartShimmer();
+        return brush;
+    }
+
+    private static BitmapSource NoiseBitmap(Color page, double grain)
+    {
+        var (pixels, size) = MatteBrush.NoiseTile(page, grain);
+        var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgr32, null, pixels, size * 4);
+        bitmap.Freeze();
+        return bitmap;
     }
 
     /// <summary>
@@ -173,31 +191,24 @@ internal static class Wallpapers
         return Math.Clamp(2.6 - distance + 0.5, 0, 1);
     }
 
-    private static void StartNoise()
+    private static void StartShimmer()
     {
         if (_timer is null)
         {
-            _timer = new DispatcherTimer { Interval = NoiseFrame };
-            _timer.Tick += (_, _) => StepNoise();
+            _timer = new DispatcherTimer { Interval = ShimmerInterval };
+            _timer.Tick += (_, _) => StepShimmer();
         }
         if (!_timer.IsEnabled)
             _timer.Start();
     }
 
-    private static void StepNoise()
+    private static void StepShimmer()
     {
         // A minimized window draws nothing: skip the work until it is back.
         if (Application.Current?.MainWindow?.WindowState == WindowState.Minimized)
             return;
 
-        foreach (var item in Crawling)
-        {
-            // Small random steps, so the grain keeps moving instead of sliding in one direction.
-            item.X = Wrap(item.X + Jitter.Next(-2, 3), item.Period);
-            item.Y = Wrap(item.Y + Jitter.Next(-2, 3), item.Period);
-            item.Brush.Viewport = new Rect(item.X, item.Y, item.Period, item.Period);
-        }
+        foreach (var item in Shimmering)
+            item.Brush.ImageSource = item.Frames[Jitter.Next(item.Frames.Length)];
     }
-
-    private static double Wrap(double value, double period) => ((value % period) + period) % period;
 }

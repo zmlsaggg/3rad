@@ -7,7 +7,7 @@
         FontFamily="Segoe UI" Foreground="#F3F6FB">
     <!-- Glass: a clear, slightly see-through panel with a crisp edge. The blur was removed on purpose: an effect on the
          panel softened its edge and the text on it. -->
-    <Border CornerRadius="22" BorderBrush="#5CFFFFFF" BorderThickness="1" Padding="26,24" ClipToBounds="True">
+    <Border x:Name="Panel" CornerRadius="22" BorderBrush="#5CFFFFFF" BorderThickness="1" Padding="26,24" ClipToBounds="True">
         <Border.Background>
             <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                 <GradientStop Color="#EE1C2230" Offset="0"/>
