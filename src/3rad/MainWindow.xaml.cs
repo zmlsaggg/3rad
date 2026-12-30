@@ -2973,11 +2973,19 @@ public partial class MainWindow : Window
 
     private BrowserTab? _previewTab;
     private readonly DispatcherTimer _previewTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private readonly DispatcherTimer _previewCloseTimer = new() { Interval = TimeSpan.FromMilliseconds(120) };
 
     private void StartTabPreviewHover(BrowserTab tab, Button header)
     {
         if (!BrowserFlags.IsOn(_settings, "tab-hover-preview"))
             return;
+
+        // Moving across a small gap or child control must not flash the preview closed and open again.
+        _previewCloseTimer.Stop();
+        if (ReferenceEquals(_previewTab, tab) &&
+            (_previewTimer.IsEnabled || (TabPreviewPopup.IsOpen && ReferenceEquals(TabPreviewPopup.PlacementTarget, header))))
+            return;
+
         _previewTab = tab;
         _previewTimer.Stop();
         _previewTimer.Tick -= PreviewTimer_Tick;
@@ -2988,16 +2996,33 @@ public partial class MainWindow : Window
 
     private void StopTabPreviewHover(BrowserTab tab)
     {
-        if (_previewTab == tab)
-            _previewTab = null;
+        // A delayed MouseLeave from the previous tab must not close the next tab's preview.
+        if (!ReferenceEquals(_previewTab, tab))
+            return;
+
         _previewTimer.Stop();
+        _previewCloseTimer.Stop();
+        _previewCloseTimer.Tick -= PreviewCloseTimer_Tick;
+        _previewCloseTimer.Tick += PreviewCloseTimer_Tick;
+        _previewCloseTimer.Start();
+    }
+
+    private void PreviewCloseTimer_Tick(object? sender, EventArgs e)
+    {
+        _previewCloseTimer.Stop();
+        _previewCloseTimer.Tick -= PreviewCloseTimer_Tick;
+        if (_previewTab is { } tab && tab.Header.IsMouseOver)
+            return;
+
+        _previewTab = null;
         TabPreviewPopup.IsOpen = false;
     }
 
     private void PreviewTimer_Tick(object? sender, EventArgs e)
     {
         _previewTimer.Stop();
-        if (_previewTab is not { } tab || !_tabs.Contains(tab) || _previewTimer.Tag is not Button header)
+        if (_previewTab is not { } tab || !_tabs.Contains(tab) ||
+            _previewTimer.Tag is not Button header || !header.IsMouseOver)
             return;
 
         TabPreviewImage.Source = tab.Preview;
@@ -4698,6 +4723,13 @@ public partial class MainWindow : Window
             return;
 
         var type = typeElement.GetString();
+        if (type == "assistantSearch")
+        {
+            var query = root.TryGetProperty("query", out var assistantQuery) ? assistantQuery.GetString() ?? string.Empty : string.Empty;
+            var requestId = root.TryGetProperty("requestId", out var requestElement) ? requestElement.GetString() ?? string.Empty : string.Empty;
+            await HandleAssistantSearchMessageAsync(core, query, requestId);
+            return;
+        }
         if (type == "openAssistant")
         {
             await OpenAssistantAsync(root.TryGetProperty("query", out var assistantQuery) ? assistantQuery.GetString() : null);
