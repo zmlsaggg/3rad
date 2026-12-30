@@ -4726,8 +4726,8 @@ public partial class MainWindow : Window
         if (type == "assistantSearch")
         {
             var query = root.TryGetProperty("query", out var assistantQuery) ? assistantQuery.GetString() ?? string.Empty : string.Empty;
-            var requestId = root.TryGetProperty("requestId", out var requestElement) ? requestElement.GetString() ?? string.Empty : string.Empty;
-            await HandleAssistantSearchMessageAsync(core, query, requestId);
+            var assistantRequestId = root.TryGetProperty("requestId", out var requestElement) ? requestElement.GetString() ?? string.Empty : string.Empty;
+            await HandleAssistantSearchMessageAsync(core, query, assistantRequestId);
             return;
         }
         if (type == "openAssistant")
