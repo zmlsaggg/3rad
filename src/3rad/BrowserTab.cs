@@ -54,5 +54,8 @@ internal sealed class BrowserTab(string url, Button header, TextBlock headerText
     /// <summary>True after the page's renderer process exited, until it is reloaded.</summary>
     public bool Crashed { get; set; }
 
+    /// <summary>True when the browser process behind this tab's control died. The control is replaced when the tab is selected.</summary>
+    public bool ViewLost { get; set; }
+
     public DateTime LastActiveUtc { get; set; } = DateTime.UtcNow;
 }
