@@ -741,7 +741,7 @@ public partial class MainWindow : Window
 
         // Capture the page being left while it is still on screen: that frame is the freshest preview.
         var leaving = _activeTab;
-        if (leaving is not null && leaving != tab && leaving.View?.CoreWebView2 is { } leavingCore)
+        if (leaving is not null && leaving != tab && !leaving.ViewLost && leaving.View?.CoreWebView2 is { } leavingCore)
             _ = CaptureTabPreviewAsync(leaving, leavingCore, delayMs: 0);
 
         if (_activeTab is not null)
@@ -749,6 +749,28 @@ public partial class MainWindow : Window
         _activeTab = tab;
         if (BrowserHistoryStore.IsWebUrl(tab.Url) && !InternalPages.IsInternal(tab.Url))
             _lastExternalUrl = tab.Url;
+
+        // A tab whose browser process died has a control that can no longer be used. It is removed here and
+        // replaced by a new control below, which loads the page again.
+        if (tab.ViewLost && tab.View is { } lostView)
+        {
+            tab.ViewLost = false;
+            tab.View = null;
+            tab.Crashed = false;
+            tab.HasCompletedFirstNavigation = false;
+            BrowserHost.Children.Remove(lostView);
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                try
+                {
+                    lostView.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    CrashLog.Write("lost tab view dispose", ex);
+                }
+            });
+        }
 
         // A page whose renderer died while it was in the background reloads when it is selected again.
         // Reloads are limited: a page whose renderer keeps dying (for example under heavy GPU load from a game)
@@ -861,20 +883,24 @@ public partial class MainWindow : Window
         if (_activeTab != tab)
             return;
 
+        // The view is read once: it can be replaced while this method awaits.
+        if (tab.View is not { } shown)
+            return;
+
         if (tab.HasCompletedFirstNavigation)
         {
-            tab.View.Visibility = Visibility.Visible;
+            shown.Visibility = Visibility.Visible;
             StartupMessage.Visibility = Visibility.Collapsed;
-            tab.View.Focus();
+            shown.Focus();
             HideOtherViewsAfterPaint(tab);
         }
         UpdateNavigationButtons();
 
         // The user may have signed in to an AI service in another tab.
-        if (InternalPages.IsSettings(tab.Url))
-            await RefreshAiAccountsAsync(tab.View.CoreWebView2);
-        if (!_isPrivateBrowsing)
-            _ = tab.View.CoreWebView2.ExecuteScriptAsync("window.__3radScanPasswordForm?.();");
+        if (InternalPages.IsSettings(tab.Url) && shown.CoreWebView2 is { } settingsCore)
+            await RefreshAiAccountsAsync(settingsCore);
+        if (!_isPrivateBrowsing && shown.CoreWebView2 is { } activeCore)
+            _ = activeCore.ExecuteScriptAsync("window.__3radScanPasswordForm?.();");
     }
 
     private void InitializeNativeProfilePrivacy(CoreWebView2 core)
@@ -1388,13 +1414,11 @@ public partial class MainWindow : Window
                 }
                 break;
             case CoreWebView2ProcessFailedKind.BrowserProcessExited:
+                // Every control of this environment is affected. The control is replaced and the page loads again;
+                // if that fails, the tab shows the start-up message instead.
+                tab.ViewLost = true;
                 if (_activeTab == tab)
-                {
-                    if (tab.View is not null)
-                        tab.View.Visibility = Visibility.Collapsed;
-                    StartupMessage.Text = Loc.T("ui.browserProcessFailed");
-                    StartupMessage.Visibility = Visibility.Visible;
-                }
+                    _ = ActivateTabAsync(tab);
                 break;
             default:
                 break;

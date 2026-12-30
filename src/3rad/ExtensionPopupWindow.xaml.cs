@@ -77,6 +77,9 @@ public partial class ExtensionPopupWindow : Window
 
         try
         {
+            // Let the window finish its first layout and render before WebView2 is created.
+            // The popup failed to start (0x8007139F) right after it was shown.
+            await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             await PopupView.EnsureCoreWebView2Async(environment);
             if (_closing)
                 return;
