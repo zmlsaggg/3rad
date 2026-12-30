@@ -20,7 +20,7 @@ public partial class ExtensionPopupWindow : Window
 {
     private const int DwmwaWindowCornerPreference = 33;
     private const int DwmwcpRound = 2;
-    private const double MinWidth = 200, MaxWidth = 800, MinHeight = 100, MaxHeight = 600;
+    private const double PopupMinWidth = 200, PopupMaxWidth = 800, PopupMinHeight = 100, PopupMaxHeight = 600;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
@@ -244,7 +244,7 @@ public partial class ExtensionPopupWindow : Window
                 case "resize":
                     if (root.TryGetProperty("width", out var w) && root.TryGetProperty("height", out var h) &&
                         w.ValueKind == JsonValueKind.Number && h.ValueKind == JsonValueKind.Number)
-                        Resize(Math.Clamp(w.GetDouble(), MinWidth, MaxWidth), Math.Clamp(h.GetDouble(), MinHeight, MaxHeight));
+                        Resize(Math.Clamp(w.GetDouble(), PopupMinWidth, PopupMaxWidth), Math.Clamp(h.GetDouble(), PopupMinHeight, PopupMaxHeight));
                     break;
                 case "createTab":
                     if (root.TryGetProperty("url", out var u) && u.ValueKind == JsonValueKind.String &&

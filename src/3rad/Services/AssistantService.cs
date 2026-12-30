@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -26,13 +27,24 @@ internal static class AssistantService
         Timeout = TimeSpan.FromSeconds(30)
     };
 
+    private sealed record Provider(string Name, string BaseUrl, string[] Models, bool FullChatUrl = false, string? Bearer = null);
+
     // Providers that take no key at all (anonymous guest access). Their limits and model lists change; checked 2026-12-30.
-    private static readonly (string Name, string BaseUrl, string[] Models)[] Providers =
+    private static readonly Provider[] PrimaryProviders =
     [
-        ("Vireonix", "https://vireonix.ai/v1", ["auto"]),
-        ("Kilo Gateway", "https://ai-gateway.kilo.ai/api/v1", ["kilo-auto/free"]),
-        // Anonymous tiers that take no key and no signup, each with a small per-IP limit; the race skips any that refuse.
-        ("OVHcloud AI Endpoints", "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", ["Meta-Llama-3_3-70B-Instruct", "gpt-oss-20b"])
+        new("Vireonix", "https://vireonix.ai/v1", ["auto"]),
+        new("Kilo Gateway", "https://ai-gateway.kilo.ai/api/v1", ["kilo-auto/free"]),
+        // Anonymous tier: small per-IP limit.
+        new("OVHcloud AI Endpoints", "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", ["Meta-Llama-3_3-70B-Instruct", "gpt-oss-20b"])
+    ];
+
+    // Backups, asked only when every primary provider failed (for example answered 404). Pollinations takes the
+    // request at its base address. AI Horde is a volunteer network: it takes the public anonymous key and its
+    // model list is read from the service, since model names change.
+    private static readonly Provider[] FallbackProviders =
+    [
+        new("Pollinations", "https://text.pollinations.ai/openai", ["openai"], FullChatUrl: true),
+        new("AI Horde", "https://oai.aihorde.net/v1", [], Bearer: "0000000000")
     ];
 
     // Used when the chosen engine returns too little or blocks the request.
@@ -346,9 +358,14 @@ internal static class AssistantService
                      "Do not write a list of links, a sources section, headings or bold text.";
         var user = $"Question: {query}\n\nSources:\n{context}";
 
-        // Race the providers: the first usable answer wins, the rest are cancelled.
+        // Primary providers race: the first usable answer wins, the rest are cancelled. Backups are asked only if none answered.
+        return await RaceAsync(PrimaryProviders, system, user, ct) ?? await RaceAsync(FallbackProviders, system, user, ct);
+    }
+
+    private static async Task<string?> RaceAsync(Provider[] providers, string system, string user, CancellationToken ct)
+    {
         using var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var pending = Providers.Select(p => AskProviderAsync(p.Name, p.BaseUrl, p.Models, system, user, race.Token)).ToList();
+        var pending = providers.Select(p => AskProviderAsync(p, system, user, race.Token)).ToList();
         while (pending.Count > 0)
         {
             var done = await Task.WhenAny(pending);
@@ -363,11 +380,12 @@ internal static class AssistantService
         return null;
     }
 
-    private static async Task<string?> AskProviderAsync(string name, string baseUrl, string[] models, string system, string user, CancellationToken ct)
+    private static async Task<string?> AskProviderAsync(Provider provider, string system, string user, CancellationToken ct)
     {
-        foreach (var model in models)
+        try
         {
-            try
+            var models = provider.Models.Length > 0 ? provider.Models : await DiscoverModelsAsync(provider, ct);
+            foreach (var model in models)
             {
                 var body = JsonSerializer.Serialize(new
                 {
@@ -375,10 +393,13 @@ internal static class AssistantService
                     max_tokens = 900,
                     messages = new[] { new { role = "system", content = system }, new { role = "user", content = user } }
                 });
-                using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl.TrimEnd('/') + "/chat/completions")
+                var url = provider.FullChatUrl ? provider.BaseUrl : provider.BaseUrl.TrimEnd('/') + "/chat/completions";
+                using var request = new HttpRequestMessage(HttpMethod.Post, url)
                 {
                     Content = new StringContent(body, Encoding.UTF8, "application/json")
                 };
+                if (provider.Bearer is not null)
+                    request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + provider.Bearer);
                 using var response = await Http.SendAsync(request, ct);
                 if (!response.IsSuccessStatusCode)
                     continue;
@@ -388,12 +409,30 @@ internal static class AssistantService
                 if (!string.IsNullOrWhiteSpace(content))
                     return MarkdownNoise.Replace(content, string.Empty).Trim();
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested &&
-                                       ex is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
-            {
-                CrashLog.Info($"AI mode provider {name} failed: {ex.GetType().Name}");
-            }
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested &&
+                                   ex is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
+        {
+            CrashLog.Info($"AI mode provider {provider.Name} failed: {ex.GetType().Name}");
         }
         return null;
+    }
+
+    /// <summary>Two text models from a provider's own list, for providers whose model names change.</summary>
+    private static async Task<string[]> DiscoverModelsAsync(Provider provider, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, provider.BaseUrl.TrimEnd('/') + "/models");
+        if (provider.Bearer is not null)
+            request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + provider.Bearer);
+        using var response = await Http.SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode)
+            return [];
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        return doc.RootElement.GetProperty("data").EnumerateArray()
+            .Select(item => item.TryGetProperty("id", out var id) ? id.GetString() : null)
+            .OfType<string>()
+            .Where(id => id.Length > 0)
+            .Take(2)
+            .ToArray();
     }
 }
