@@ -212,7 +212,22 @@
     #search-form>svg { flex:none; color:var(--muted); }
     .ai-mode-button { flex:none; display:inline-flex; align-items:center; gap:6px; height:52px; padding:0 16px; border:1px solid var(--stroke); border-radius:26px; background:var(--accent-soft); color:var(--text); font:600 15px/1 "Segoe UI",system-ui,sans-serif; cursor:pointer; }
     .ai-mode-button:hover { border-color:var(--accent); }
+    .ai-mode-button[aria-pressed=true] { color:var(--on-action); border-color:var(--action); background:var(--action); box-shadow:0 0 0 4px var(--accent-soft); }
+    .ai-mode-button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
     #ai-search-mode[hidden] { display:none; }
+    .assistant-results { position:absolute; z-index:32; top:96px; left:12px; right:12px; max-height:min(66vh,640px); overflow:auto; padding:20px 22px; border:1px solid var(--stroke); border-radius:20px; color:var(--text); background:var(--surface-strong); box-shadow:0 22px 58px -22px rgb(0 0 0 / .42); animation:assistant-panel-in .16s ease both; }
+    .assistant-results[hidden] { display:none; }
+    @keyframes assistant-panel-in { from { opacity:0; transform:translateY(-5px); } to { opacity:1; transform:translateY(0); } }
+    .assistant-results-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 12px; }
+    .assistant-results-title { margin:0; font-size:14px; font-weight:700; letter-spacing:.01em; }
+    .assistant-results-status { color:var(--muted); font-size:12px; }
+    .assistant-answer { font-size:14px; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .assistant-notice { margin:12px 0 0; color:var(--muted); font-size:12px; line-height:1.5; }
+    .assistant-sources { display:grid; gap:7px; margin:14px 0 0; padding:0 0 0 22px; }
+    .assistant-sources li { padding-left:3px; }
+    .assistant-sources a { color:var(--accent); text-decoration:none; overflow-wrap:anywhere; }
+    .assistant-sources a:hover { text-decoration:underline; }
+    #search-form button:disabled { opacity:.55; cursor:progress; }
     input,textarea { color:var(--text); }
     #search-input { flex:1; min-width:0; height:100%; border:0; background:none; font-size:22px; }
     #search-input:focus-visible { outline:0; }
@@ -328,6 +343,15 @@
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
       </button>
     </form>
+        <section id="assistant-results" class="assistant-results" aria-live="polite" hidden>
+          <div class="assistant-results-head">
+            <h2 class="assistant-results-title">Ответ 3rad AI</h2>
+            <span class="assistant-results-status" id="assistant-status">Поиск по источникам</span>
+          </div>
+          <div class="assistant-answer" id="assistant-answer"></div>
+          <p class="assistant-notice" id="assistant-notice" hidden></p>
+          <ol class="assistant-sources" id="assistant-sources"></ol>
+        </section>
         <section id="search-suggestions" class="search-suggestions" role="listbox" aria-label="Подсказки поиска" hidden></section>
     <section id="image-studio" hidden aria-label="Генерация изображений">
       <div class="studio-heading"><h2>Создать изображение</h2><p>Опишите идею</p></div>
@@ -456,9 +480,18 @@
     const promptInput = document.getElementById('image-prompt');
     const searchMode = document.getElementById('search-mode');
     const imageMode = document.getElementById('image-mode');
-    document.getElementById('ai-mode-button')?.addEventListener('click', () => {
-      const query = document.getElementById('search-input')?.value.trim() || '';
-      webview?.postMessage({ type: 'openAssistant', query });
+    const aiModeButton = document.getElementById('ai-mode-button');
+    const assistantResults = document.getElementById('assistant-results');
+    const assistantStatus = document.getElementById('assistant-status');
+    const assistantAnswer = document.getElementById('assistant-answer');
+    const assistantNotice = document.getElementById('assistant-notice');
+    const assistantSources = document.getElementById('assistant-sources');
+    const searchSubmitButton = searchForm.querySelector('button[type="submit"]');
+    let assistantBusy = false;
+    let assistantRequestId = null;
+    let assistantRequestTimer = 0;
+    aiModeButton?.addEventListener('click', () => {
+      setMode(activeMode === 'ai' ? 'search' : 'ai');
     });
     const aiSearchMode = document.getElementById('ai-search-mode');
     const aiSearchNote = document.getElementById('ai-search-note');
@@ -568,10 +601,14 @@
       searchMode.setAttribute('aria-pressed', String(mode === 'search'));
       imageMode.setAttribute('aria-pressed', String(images));
       aiSearchMode.setAttribute('aria-pressed', String(ai));
+      aiModeButton?.setAttribute('aria-pressed', String(ai));
+      if (aiModeButton) aiModeButton.title = ai ? 'Выключить ИИ-поиск' : 'Включить ИИ-поиск';
       searchForm.hidden = images;
       imageStudio.hidden = !images;
-      aiSearchNote.hidden = !ai;
-      aiEngines.hidden = !ai;
+      // The old third-party engine picker is retired; AI mode now answers directly from search results.
+      aiSearchNote.hidden = true;
+      aiEngines.hidden = true;
+      assistantResults.hidden = !ai || assistantResults.dataset.hasResult !== 'true';
       input.placeholder = ai ? 'Спросить ИИ…' : 'Поиск';
       input.setAttribute('aria-label', ai ? 'Запрос для ИИ-поиска' : 'Поиск');
       if (images) promptInput.focus({ preventScroll: true });
@@ -681,13 +718,46 @@
       if (!searchSuggestions.matches(':hover')) closeSearchSuggestions();
     }, 140));
 
+    function requestAssistantAnswer(query) {
+      if (assistantBusy) return;
+      // The public showcase page has no native host. Keep a useful no-key fallback there.
+      if (!webview) {
+        const fallback = new URL('https://www.perplexity.ai/search');
+        fallback.searchParams.set('q', query);
+        location.assign(fallback.href);
+        return;
+      }
+
+      const requestId = crypto.randomUUID();
+      assistantRequestId = requestId;
+      assistantBusy = true;
+      searchSubmitButton.disabled = true;
+      assistantResults.dataset.hasResult = 'true';
+      assistantResults.hidden = false;
+      assistantStatus.textContent = 'Ищу источники…';
+      assistantAnswer.textContent = 'Ищу подходящие страницы и готовлю ответ…';
+      assistantNotice.hidden = true;
+      assistantNotice.textContent = '';
+      assistantSources.replaceChildren();
+      clearTimeout(assistantRequestTimer);
+      assistantRequestTimer = setTimeout(() => {
+        if (assistantRequestId !== requestId) return;
+        assistantRequestId = null;
+        assistantBusy = false;
+        searchSubmitButton.disabled = false;
+        assistantStatus.textContent = 'Время ожидания истекло';
+        assistantAnswer.textContent = 'Не удалось получить ответ вовремя. Попробуй отправить запрос ещё раз.';
+      }, 70000);
+      webview.postMessage({ type: 'assistantSearch', query, requestId });
+    }
+
     searchForm.addEventListener('submit', event => {
       closeSearchSuggestions();
       event.preventDefault();
       const query = input.value.trim();
       if (!query) return;
       if (activeMode === 'ai') {
-        location.assign(AI_ENGINES[selectedAiEngine](query));
+        requestAssistantAnswer(query);
       } else {
         navigateToSearch(query);
       }
@@ -720,6 +790,44 @@
     }
 
     webview?.addEventListener('message', ({ data }) => {
+      if (data?.type === 'assistantResult' || data?.type === 'assistantError') {
+        if (data.requestId !== assistantRequestId) return;
+        clearTimeout(assistantRequestTimer);
+        assistantRequestTimer = 0;
+        assistantBusy = false;
+        searchSubmitButton.disabled = false;
+        assistantStatus.textContent = data.engine ? 'Поиск: ' + data.engine : 'Результаты поиска';
+        if (data.type === 'assistantError') {
+          assistantAnswer.textContent = data.message || 'Не удалось выполнить ИИ-поиск.';
+          assistantNotice.hidden = true;
+          assistantSources.replaceChildren();
+        } else {
+          assistantAnswer.textContent = data.text || (data.sources?.length
+            ? 'Не получилось получить готовый ответ от модели. Ниже — найденные страницы.'
+            : 'По этому запросу не удалось найти подходящие страницы.');
+          assistantNotice.textContent = data.notice || '';
+          assistantNotice.hidden = !data.notice;
+          assistantSources.replaceChildren();
+          for (const source of data.sources || []) {
+            try {
+              const url = new URL(source.url);
+              if (url.protocol !== 'https:') continue;
+              const item = document.createElement('li');
+              const link = document.createElement('a');
+              link.href = url.href;
+              link.target = '_blank';
+              link.rel = 'noopener noreferrer';
+              link.textContent = source.title || url.hostname;
+              item.append(link);
+              assistantSources.append(item);
+            } catch {
+              // Skip malformed source URLs.
+            }
+          }
+        }
+        assistantResults.hidden = activeMode !== 'ai';
+        return;
+      }
       if (data?.type === 'imageProgress') {
         if (nativeRequests.has(data.requestId)) imageStatus.textContent = data.message || 'Генерируем…';
         return;

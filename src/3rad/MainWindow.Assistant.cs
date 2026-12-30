@@ -19,6 +19,41 @@ public partial class MainWindow
         return CreateTabAsync(InternalPages.AssistantUrl);
     }
 
+    // Runs AI search inside the start page and returns the answer/source list to its floating result card.
+    private async Task HandleAssistantSearchMessageAsync(CoreWebView2 core, string query, string requestId)
+    {
+        query = query.Trim();
+        if (query.Length is 0 or > 500 || requestId.Length is 0 or > 64)
+            return;
+
+        core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "assistantProgress", requestId }));
+        var engine = SharedSearchEngineCatalog.All.FirstOrDefault(e => e.Id == _settings.SearchEngine && !e.RequiresTor)
+                     ?? SharedSearchEngineCatalog.All.First(e => e.Id == "duckduckgo");
+        try
+        {
+            var answer = await AssistantService.AnswerAsync(query, engine.UrlTemplate, CancellationToken.None);
+            core.PostWebMessageAsJson(JsonSerializer.Serialize(new
+            {
+                type = "assistantResult",
+                requestId,
+                text = answer.Text,
+                notice = answer.Notice,
+                engine = engine.Name,
+                sources = answer.Sources.Select(s => new { title = s.Title, url = s.Url })
+            }));
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("assistant search", ex);
+            core.PostWebMessageAsJson(JsonSerializer.Serialize(new
+            {
+                type = "assistantError",
+                requestId,
+                message = "Не удалось выполнить ИИ-поиск. Попробуй ещё раз."
+            }));
+        }
+    }
+
     // Messages from the AI mode page: {type:"ready"} when loaded, {type:"ask", query}. Answers go back as {type:"answer", ...}.
     private async Task HandleAssistantMessageAsync(CoreWebView2 core, string json)
     {
