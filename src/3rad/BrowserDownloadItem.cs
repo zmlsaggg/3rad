@@ -39,7 +39,11 @@ internal sealed class BrowserDownloadItem : INotifyPropertyChanged
     public string DetailText { get; private set; } = "";
     public double Progress { get; private set; }
     public bool IsIndeterminate { get; private set; }
-    public bool CanOpen => !_fileDeleted && _state == nameof(CoreWebView2DownloadState.Completed) && File.Exists(FilePath);
+    /// <summary>Every byte is on disk. Windows may still check the file (scan, SmartScreen) before WebView2 reports it complete.</summary>
+    public bool AllBytesReceived => _totalBytesToReceive is > 0UL && (ulong)_bytesReceived >= _totalBytesToReceive.Value;
+    public bool CanOpen => !_fileDeleted && File.Exists(FilePath) &&
+        (_state == nameof(CoreWebView2DownloadState.Completed) ||
+         (_state == nameof(CoreWebView2DownloadState.InProgress) && AllBytesReceived));
     public bool CanReveal => Directory.Exists(Path.GetDirectoryName(FilePath));
     public bool CanCancel => _operation is not null && _state == nameof(CoreWebView2DownloadState.InProgress);
     public bool CanResume => _operation is not null && _canResume && _state == nameof(CoreWebView2DownloadState.Interrupted);
@@ -106,6 +110,7 @@ internal sealed class BrowserDownloadItem : INotifyPropertyChanged
         StatusText = _fileDeleted ? "Файл удалён" : _state switch
         {
             nameof(CoreWebView2DownloadState.Completed) => "Завершено",
+            nameof(CoreWebView2DownloadState.InProgress) when AllBytesReceived => "Проверка…",
             nameof(CoreWebView2DownloadState.InProgress) => "Загрузка",
             nameof(CoreWebView2DownloadState.Interrupted) => "Прервано",
             _ => _state

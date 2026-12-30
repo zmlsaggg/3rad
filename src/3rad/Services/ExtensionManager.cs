@@ -215,6 +215,20 @@ internal sealed class ExtensionManager(
         }).ToArray();
     }
 
+    /// <summary>
+    /// True when the address is a page of an installed, enabled extension (chrome-extension://{profile id}/...).
+    /// Only such pages may open in a tab; other chrome-extension addresses stay blocked.
+    /// </summary>
+    public bool OwnsEnabledPage(string uri)
+    {
+        if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed) ||
+            !parsed.Scheme.Equals("chrome-extension", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return Installed.Any(extension => extension.Enabled &&
+            profileIds.TryGetValue(extension.Id, out var profileId) &&
+            profileId.Equals(parsed.Host, StringComparison.OrdinalIgnoreCase));
+    }
+
     private async Task<CoreWebView2BrowserExtension?> FindAsync(CoreWebView2Profile profile, string id) =>
         (await profile.GetBrowserExtensionsAsync())
         .FirstOrDefault(extension => extension.Id == profileIds.GetValueOrDefault(id));

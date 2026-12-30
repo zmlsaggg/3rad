@@ -313,15 +313,15 @@ public partial class MainWindow
     private DateTime _extensionPopupClosedAt = DateTime.MinValue;
 
     /// <summary>
-    /// Shows an extension's popup under its toolbar button, in a small window that closes on a click elsewhere.
-    /// A click on the same button closes the popup first (the window deactivates on mouse down); that click must
-    /// not reopen it, so a reopen within half a second of closing is ignored.
+    /// Shows an extension's popup under its toolbar button. One popup window with one view serves every open;
+    /// a click on the same button hides it (the window deactivates on mouse down first, so a reopen within
+    /// half a second of hiding is ignored). If the view cannot start, the page opens in a tab instead.
     /// </summary>
     private void OpenExtensionPopup(string extensionId, string popupUrl, FrameworkElement anchor)
     {
-        if (_extensionPopup is not null)
+        if (_extensionPopup is { IsOpen: true } open)
         {
-            _extensionPopup.Close();
+            open.Dismiss();
             return;
         }
         if (DateTime.UtcNow - _extensionPopupClosedAt < TimeSpan.FromMilliseconds(500))
@@ -332,19 +332,28 @@ public partial class MainWindow
             return;
         }
 
+        if (_extensionPopup is null)
+        {
+            _extensionPopup = new ExtensionPopupWindow { Owner = this };
+            _extensionPopup.Gone += () => _extensionPopupClosedAt = DateTime.UtcNow;
+        }
         var core = _activeTab?.View?.CoreWebView2;
         var activeUrl = core?.Source is { Length: > 0 } source ? source : (_activeTab?.Url ?? string.Empty);
         var activeTitle = core?.DocumentTitle ?? string.Empty;
-        var popup = new ExtensionPopupWindow { Owner = this };
-        _extensionPopup = popup;
-        popup.Gone += () =>
-        {
-            if (ReferenceEquals(_extensionPopup, popup))
-                _extensionPopup = null;
-            _extensionPopupClosedAt = DateTime.UtcNow;
-        };
-        _ = popup.OpenAsync(_environment, popupUrl, anchor, activeUrl, activeTitle, url => _ = CreateTabAsync(url));
+        _ = OpenExtensionPopupAsync(_extensionPopup, popupUrl, anchor, activeUrl, activeTitle);
         DiagLog.Event("extension popup: " + extensionId);
+    }
+
+    private async Task OpenExtensionPopupAsync(ExtensionPopupWindow popup, string popupUrl, FrameworkElement anchor,
+        string activeUrl, string activeTitle)
+    {
+        var shown = await popup.OpenAsync(_environment!, popupUrl, anchor, activeUrl, activeTitle,
+            url => _ = CreateTabAsync(url));
+        if (shown)
+            return;
+        popup.Dismiss();
+        CrashLog.Info("Extension popup unavailable; the page opens in a tab.");
+        await CreateTabAsync(popupUrl);
     }
 
     private void RefreshPinnedExtensions()

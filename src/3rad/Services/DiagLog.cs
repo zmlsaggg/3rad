@@ -67,7 +67,10 @@ internal static class DiagLog
         var now = DateTime.UtcNow;
         var late = (now - _lastBeat).TotalMilliseconds - 500;
         _lastBeat = now;
-        if (late > 250)
+        // A gap of a minute or more is the machine sleeping or hibernating, not a stalled UI.
+        if (late > 60_000)
+            Event($"resumed after a pause of {late / 1000:0} s (sleep or hibernation)");
+        else if (late > 250)
             Event($"UI stall {late:0} ms; {Snapshot()}");
         if ((now - _lastSnapshot).TotalMinutes >= 5)
         {

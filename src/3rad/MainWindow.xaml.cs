@@ -243,7 +243,7 @@ public partial class MainWindow : Window
             RefreshBookmarksBar();
         };
         BookmarkCurrentButton.Click += (_, _) => ToggleCurrentBookmark();
-        DownloadsButton.Click += async (_, _) => await OpenDownloadsAsync();
+        DownloadsButton.Click += (_, _) => ToggleDownloadsFlyout();
         StoreButton.Click += async (_, _) => await OpenStoreAsync();
         UpdateButton.Click += (_, _) => DismissUpdateNotice();
         MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
@@ -656,7 +656,13 @@ public partial class MainWindow : Window
             BeginTabDrag(tab, header, now);
         };
         audioButton.Click += (_, _) => ToggleTabMute(tab);
-        header.Click += async (_, _) => await ActivateTabAsync(tab);
+        header.Click += async (_, _) =>
+        {
+            // Releasing a drag over the header raises Click; activating then scrolled the strip back to the tab.
+            if (DateTime.UtcNow < _suppressTabClickUntilUtc)
+                return;
+            await ActivateTabAsync(tab);
+        };
         closeButton.Click += async (_, _) => await CloseTabAsync(tab);
         header.ContextMenu = BuildTabMenu(tab);
         header.MouseEnter += (_, _) => StartTabPreviewHover(tab, header);
@@ -1192,7 +1198,8 @@ public partial class MainWindow : Window
             }
 
             // Links to other apps (tg://, mailto:, custom protocols) are not followed: the tab would wait forever.
-            if (!IsPageScheme(args.Uri))
+            // Pages of installed extensions (options, popup) open in the tab like any other page.
+            if (!IsPageScheme(args.Uri) && !_extensions.OwnsEnabledPage(args.Uri))
             {
                 args.Cancel = true;
                 HandleExternalLink(tab, core, args.Uri, args.IsUserInitiated);
@@ -2405,11 +2412,14 @@ public partial class MainWindow : Window
         /// <summary>Ends the drag as soon as the mouse button is seen released, even if no release event arrives.</summary>
         public DispatcherTimer? Poll { get; set; }
         public bool Detached { get; set; }
+        /// <summary>Re-computes the gap when the tab strip scrolls, since no mouse move arrives for a wheel scroll.</summary>
+        public ScrollChangedEventHandler? Scrolled { get; set; }
         public Point LastScreen { get; set; }
         public Popup? Preview { get; set; }
     }
 
     private TabDrag? _tabDrag;
+    private DateTime _suppressTabClickUntilUtc = DateTime.MinValue;
 
     private void BeginTabDrag(BrowserTab tab, Button header, Point pointer)
     {
@@ -2493,6 +2503,8 @@ public partial class MainWindow : Window
                 EndTabDrag(commit: true);
         };
         drag.Poll.Start();
+        drag.Scrolled = (_, _) => RefreshTabDragFromMouse();
+        TabScroller.ScrollChanged += drag.Scrolled;
         RootLayout.Children.Add(overlay);
         // The gap takes the header's place in the bar; the header itself is hidden while it is carried.
         TabBar.Children.Insert(TabBar.Children.IndexOf(header), gap);
@@ -2503,6 +2515,13 @@ public partial class MainWindow : Window
     }
 
     private void UpdateTabDrag(MouseEventArgs e) => UpdateTabDrag(e.GetPosition(RootLayout), e.GetPosition(TabBar));
+
+    private void RefreshTabDragFromMouse()
+    {
+        if (_tabDrag is null)
+            return;
+        UpdateTabDrag(Mouse.GetPosition(RootLayout), Mouse.GetPosition(TabBar));
+    }
 
     private void UpdateTabDrag(Point pointerRoot, Point pointerBar)
     {
@@ -2601,8 +2620,14 @@ public partial class MainWindow : Window
         drag.Poll?.Stop();
         if (drag.Smooth is not null)
             CompositionTarget.Rendering -= drag.Smooth;
+        if (drag.Scrolled is not null)
+            TabScroller.ScrollChanged -= drag.Scrolled;
         if (commit && !drag.Detached && _tabs.Contains(drag.Tab))
-            drag.Target = DropTarget(drag, drag.LastBar);
+        {
+            drag.Target = DropTarget(drag, Mouse.GetPosition(TabBar));
+            DiagLog.Event($"tab drag drop: target={drag.Target}");
+        }
+        _suppressTabClickUntilUtc = DateTime.UtcNow.AddMilliseconds(300);
         RootLayout.PreviewMouseMove -= drag.Move;
         RootLayout.PreviewMouseLeftButtonUp -= drag.Up;
         if (drag.Overlay is not null)
@@ -3031,9 +3056,10 @@ public partial class MainWindow : Window
             image.Freeze();
             tab.Preview = image;
         }
-        catch (ObjectDisposedException)
+        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
         {
-            // The tab was closed or its view was released while the capture was pending: nothing to show.
+            // The tab was closed, its view was released, or its browser process crashed while the capture was pending.
+            // Nothing to show; the page is recovered when the tab is selected.
         }
         catch (Exception ex)
         {
@@ -3674,6 +3700,8 @@ public partial class MainWindow : Window
 
     private void SendDownloadsState()
     {
+        if (_downloadsFlyout is { IsOpen: true })
+            RebuildDownloadsFlyout();
         var json = BuildDownloadsState();
         foreach (var tab in _tabs)
         {
@@ -3750,22 +3778,10 @@ public partial class MainWindow : Window
                 }
                 break;
             case "open" when item.CanOpen:
-                Process.Start(new ProcessStartInfo { FileName = item.FilePath, UseShellExecute = true });
+                OpenDownloadFile(item);
                 break;
             case "reveal":
-                if (File.Exists(item.FilePath))
-                {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "explorer.exe",
-                        Arguments = $"/select,\"{item.FilePath}\"",
-                        UseShellExecute = true
-                    });
-                }
-                else if (Path.GetDirectoryName(item.FilePath) is { } folder && Directory.Exists(folder))
-                {
-                    Process.Start(new ProcessStartInfo { FileName = folder, UseShellExecute = true });
-                }
+                RevealDownloadFile(item);
                 break;
             case "cancel":
                 item.Cancel();
@@ -5219,7 +5235,7 @@ public partial class MainWindow : Window
 
     private bool IsScriptEnabledFor(string? url)
     {
-        if (InternalPages.IsInternal(url) || !_settings.NoScriptEnabled ||
+        if (InternalPages.IsInternal(url) || _extensions.OwnsEnabledPage(url ?? "") || !_settings.NoScriptEnabled ||
             !string.Equals(_settings.NoScriptMode, "strict", StringComparison.OrdinalIgnoreCase))
             return true;
         return Uri.TryCreate(url, UriKind.Absolute, out var uri) && IsTrustedScriptSite(uri.Host);
@@ -5932,6 +5948,8 @@ public partial class MainWindow : Window
                 return;
         }
 
+        // The close goes ahead from here: the extension popup is released before the window closes.
+        _extensionPopup?.Shutdown();
         foreach (var request in _imageRequests.Values.ToArray())
             request.Source.Cancel();
         _addressSuggestionCancellation?.Cancel();
