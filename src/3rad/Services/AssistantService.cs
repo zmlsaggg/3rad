@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace ThreeRad.Services;
 
-public sealed record AssistantSource(string Title, string Url);
+public sealed record AssistantSource(string Title, string Url, string Snippet = "", string Excerpt = "");
 
 public sealed record AssistantAnswer(string? Text, IReadOnlyList<AssistantSource> Sources, string? Notice);
 
@@ -45,6 +45,16 @@ internal static class AssistantService
         ["result__a", "b_algo", "result-title", "result-header", "result-link", "OrganicTitle", "web-result", "snippet-title", "result__title"];
     private static readonly string[] BlockMarkers = ["unusual traffic", "are you a robot", "captcha", "verify you are human"];
 
+    // Pages read for their text: the first few results, so answers come from content and not from titles alone.
+    private const int PagesToRead = 3;
+    private const int MaxPageBytes = 400_000;
+    private const int MaxExcerptChars = 2000;
+    private static readonly TimeSpan PageTimeout = TimeSpan.FromSeconds(8);
+    private static readonly Regex HiddenBlocks = new("<(script|style|noscript|svg|head|nav|footer|header|form|iframe|template)\\b[^>]*>.*?</\\1\\s*>", RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.IgnoreCase);
+    private static readonly Regex BlockTags = new("</?(p|div|br|li|h[1-6]|tr|td|th|section|article|table|dd|dt|blockquote)\\b[^>]*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex AnyTag = new("<[^>]+>", RegexOptions.Compiled);
+    private static readonly Regex MarkdownNoise = new("\\*\\*|__|^#+\\s*", RegexOptions.Compiled | RegexOptions.Multiline);
+
     public static async Task<AssistantAnswer> AnswerAsync(string query, string searchTemplate, CancellationToken ct)
     {
         var sources = await SearchAsync(searchTemplate, query, ct);
@@ -59,10 +69,104 @@ internal static class AssistantService
             return new AssistantAnswer(null, sources,
                 "The search engine returned no results. It may be asking for a check in the browser.");
 
+        sources = await ReadPagesAsync(sources, ct);
+
         var text = await AskModelsAsync(query, sources, ct);
         return text is null
-            ? new AssistantAnswer(null, sources, "No free model is answering right now. Showing the search results.")
+            ? new AssistantAnswer(SummarizeWithoutModel(sources), sources, "Модель сейчас не ответила. Ниже — что нашлось в источниках.")
             : new AssistantAnswer(text, sources, null);
+    }
+
+    /// <summary>Reads the first results in parallel and attaches a text excerpt to each. Unreadable pages keep their snippet.</summary>
+    private static async Task<List<AssistantSource>> ReadPagesAsync(List<AssistantSource> sources, CancellationToken ct)
+    {
+        var reads = sources.Take(PagesToRead).Select(async source =>
+        {
+            var excerpt = await FetchExcerptAsync(source.Url, ct);
+            return source with { Excerpt = excerpt };
+        }).ToList();
+        var read = await Task.WhenAll(reads);
+        var result = new List<AssistantSource>(read);
+        result.AddRange(sources.Skip(PagesToRead));
+        return result;
+    }
+
+    private static async Task<string> FetchExcerptAsync(string url, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(PageTimeout);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.TryAddWithoutValidation("User-Agent", "3rad-browser (AI mode)");
+            request.Headers.TryAddWithoutValidation("Accept", "text/html");
+            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType is { } type && !type.Contains("html", StringComparison.OrdinalIgnoreCase))
+                return string.Empty;
+
+            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
+            var buffer = new byte[MaxPageBytes];
+            var total = 0;
+            while (total < buffer.Length)
+            {
+                var read = await stream.ReadAsync(buffer.AsMemory(total), timeout.Token);
+                if (read == 0)
+                    break;
+                total += read;
+            }
+            var html = Encoding.UTF8.GetString(buffer, 0, total);
+            if (BlockMarkers.Any(marker => html.Contains(marker, StringComparison.OrdinalIgnoreCase)))
+                return string.Empty;
+            return HtmlToText(html);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or InvalidOperationException or IOException)
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>Plain text of a page: scripts, navigation and forms removed, one line per block, short lines dropped.</summary>
+    internal static string HtmlToText(string html)
+    {
+        var text = HiddenBlocks.Replace(html, " ");
+        text = BlockTags.Replace(text, "\n");
+        text = WebUtility.HtmlDecode(AnyTag.Replace(text, " "));
+        var lines = new List<string>();
+        var length = 0;
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = Spaces.Replace(raw, " ").Trim();
+            if (line.Length < 25 && !line.Any(char.IsDigit))
+                continue;
+            if (lines.Contains(line))
+                continue;
+            lines.Add(line);
+            length += line.Length + 1;
+            if (length >= MaxExcerptChars)
+                break;
+        }
+        var joined = string.Join('\n', lines);
+        return joined.Length > MaxExcerptChars ? joined[..MaxExcerptChars] : joined;
+    }
+
+    /// <summary>Used when no model answers: the snippets and excerpts that were found, with their source numbers.</summary>
+    private static string? SummarizeWithoutModel(IReadOnlyList<AssistantSource> sources)
+    {
+        var lines = new List<string>();
+        for (var i = 0; i < sources.Count && lines.Count < 4; i++)
+        {
+            var source = sources[i];
+            var fact = string.IsNullOrWhiteSpace(source.Snippet) ? FirstSentence(source.Excerpt) : source.Snippet;
+            if (!string.IsNullOrWhiteSpace(fact))
+                lines.Add($"- {fact.Trim()} [{i + 1}]");
+        }
+        return lines.Count == 0 ? null : "Вот что нашлось в источниках:\n" + string.Join('\n', lines);
+    }
+
+    private static string FirstSentence(string text)
+    {
+        var line = text.Split('\n').FirstOrDefault(l => l.Length >= 40) ?? string.Empty;
+        return line.Length > 280 ? line[..280] : line;
     }
 
     private static async Task<List<AssistantSource>> SearchAsync(string template, string query, CancellationToken ct)
@@ -101,7 +205,8 @@ internal static class AssistantService
                 if (title.Length < 8)
                     continue;
 
-                results.Add(new AssistantSource(title.Length > 140 ? title[..140] : title, target.AbsoluteUri));
+                var snippet = candidate.Snippet.Length > 300 ? candidate.Snippet[..300] : candidate.Snippet;
+                results.Add(new AssistantSource(title.Length > 140 ? title[..140] : title, target.AbsoluteUri, snippet));
                 if (results.Count == WantedResults)
                     break;
             }
@@ -113,7 +218,7 @@ internal static class AssistantService
         return results;
     }
 
-    private sealed record Candidate(string Href, string Title);
+    private sealed record Candidate(string Href, string Title, string Snippet = "");
 
     /// <summary>
     /// Walks the HTML tags and keeps links that are headings, or carry a known result class. Works on the
@@ -127,6 +232,19 @@ internal static class AssistantService
         string? href = null;
         var anchorIsResult = false;
         var text = new StringBuilder();
+        // Text that follows a result link, before the next result, is its snippet.
+        var snippet = new StringBuilder();
+        var collecting = false;
+        void FinishSnippet()
+        {
+            if (collecting && found.Count > 0)
+            {
+                var last = found[^1];
+                found[^1] = last with { Snippet = Spaces.Replace(WebUtility.HtmlDecode(snippet.ToString()), " ").Trim() };
+            }
+            collecting = false;
+            snippet.Clear();
+        }
 
         foreach (Match token in Tag.Matches(html))
         {
@@ -134,6 +252,8 @@ internal static class AssistantService
             {
                 if (href is not null && skipDepth == 0)
                     text.Append(token.Groups[4].Value);
+                else if (collecting && skipDepth == 0 && snippet.Length < 320)
+                    snippet.Append(token.Groups[4].Value);
                 continue;
             }
 
@@ -160,7 +280,11 @@ internal static class AssistantService
                 {
                     var title = text.ToString();
                     if (anchorIsResult || headingDepth > 0)
+                    {
+                        FinishSnippet();
                         found.Add(new Candidate(WebUtility.HtmlDecode(UnwrapRedirect(href)), title));
+                        collecting = true;
+                    }
                 }
                 href = null;
                 text.Clear();
@@ -170,12 +294,15 @@ internal static class AssistantService
             var hrefMatch = HrefAttr.Match(attributes);
             if (!hrefMatch.Success)
                 continue;
+            if (collecting)
+                FinishSnippet();
             href = hrefMatch.Groups[1].Success ? hrefMatch.Groups[1].Value : hrefMatch.Groups[2].Value;
             var classMatch = ClassAttr.Match(attributes);
             var cls = classMatch.Success ? (classMatch.Groups[1].Success ? classMatch.Groups[1].Value : classMatch.Groups[2].Value) : string.Empty;
             anchorIsResult = ResultClassHints.Any(hint => cls.Contains(hint, StringComparison.OrdinalIgnoreCase));
             text.Clear();
         }
+        FinishSnippet();
         return found;
     }
 
@@ -199,11 +326,23 @@ internal static class AssistantService
     {
         var context = new StringBuilder();
         for (var i = 0; i < sources.Count; i++)
-            context.Append('[').Append(i + 1).Append("] ").Append(sources[i].Title).Append('\n').Append(sources[i].Url).Append("\n\n");
+        {
+            var source = sources[i];
+            context.Append('[').Append(i + 1).Append("] ").Append(source.Title).Append('\n').Append(source.Url).Append('\n');
+            if (!string.IsNullOrWhiteSpace(source.Snippet))
+                context.Append("Snippet: ").Append(source.Snippet).Append('\n');
+            if (!string.IsNullOrWhiteSpace(source.Excerpt))
+                context.Append("Page text:\n").Append(source.Excerpt).Append('\n');
+            context.Append('\n');
+        }
 
-        var system = "Answer the user's question using only the numbered search results. " +
-                     "Cite sources as [1], [2]. If the results do not answer it, say so. Be brief.";
-        var user = $"Question: {query}\n\nSearch results:\n{context}";
+        var system = "You are the answer engine of the 3rad browser. Today is 2026-12-25. " +
+                     "Answer the question in the same language as the question. Use only the numbered sources. " +
+                     "Start with the direct answer in one or two sentences, then add the key details as short bullet points when they help. " +
+                     "Give concrete figures, dates and names when the sources contain them, with units and the date they refer to. " +
+                     "Cite sources inline as [1], [2]. If the sources do not contain the answer, say what is missing and which source to open. " +
+                     "Do not write a list of links, a sources section, headings or bold text.";
+        var user = $"Question: {query}\n\nSources:\n{context}";
 
         // Race the providers: the first usable answer wins, the rest are cancelled.
         using var race = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -231,7 +370,7 @@ internal static class AssistantService
                 var body = JsonSerializer.Serialize(new
                 {
                     model,
-                    max_tokens = 600,
+                    max_tokens = 900,
                     messages = new[] { new { role = "system", content = system }, new { role = "user", content = user } }
                 });
                 using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl.TrimEnd('/') + "/chat/completions")
@@ -245,7 +384,7 @@ internal static class AssistantService
                 using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
                 var content = doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
                 if (!string.IsNullOrWhiteSpace(content))
-                    return content.Trim();
+                    return MarkdownNoise.Replace(content, string.Empty).Trim();
             }
             catch (Exception ex) when (!ct.IsCancellationRequested &&
                                        ex is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
