@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
@@ -334,7 +335,7 @@ public partial class MainWindow
 
         if (_extensionPopup is null)
         {
-            _extensionPopup = new ExtensionPopupWindow { Owner = this };
+            _extensionPopup = new ExtensionPopupWindow { Owner = this, OptionsPageFor = OptionsPageFor };
             _extensionPopup.Gone += () => _extensionPopupClosedAt = DateTime.UtcNow;
         }
         var core = _activeTab?.View?.CoreWebView2;
@@ -354,6 +355,37 @@ public partial class MainWindow
         // The popup stays where it is and says what went wrong; a tab opens only if the user asks for it.
         CrashLog.Info("Extension popup unavailable.");
         popup.ShowError("Не удалось запустить окно расширения. Попробуйте ещё раз или откройте его во вкладке.", popupUrl);
+    }
+
+    /// <summary>Reads the options page of an installed extension from its manifest (options_ui, or options_page for MV2).</summary>
+    private (string Url, bool InTab)? OptionsPageFor(string extensionId)
+    {
+        try
+        {
+            var text = _extensions.ReadPackageText(extensionId, "manifest.json");
+            if (text is null || System.Text.Json.Nodes.JsonNode.Parse(text) is not System.Text.Json.Nodes.JsonObject manifest)
+                return null;
+            string? page;
+            bool inTab;
+            if (manifest["options_ui"] is System.Text.Json.Nodes.JsonObject ui)
+            {
+                page = ui["page"]?.GetValue<string>();
+                inTab = ui["open_in_tab"]?.GetValue<bool>() == true;
+            }
+            else
+            {
+                page = manifest["options_page"]?.GetValue<string>();
+                inTab = true;
+            }
+            if (string.IsNullOrWhiteSpace(page) || page.Contains("..", StringComparison.Ordinal))
+                return null;
+            return ($"chrome-extension://{extensionId}/{page.TrimStart('/')}", inTab);
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or FormatException or IOException)
+        {
+            CrashLog.Write("extension options page", ex);
+            return null;
+        }
     }
 
     private void RefreshPinnedExtensions()

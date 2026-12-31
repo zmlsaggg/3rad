@@ -47,6 +47,13 @@ public partial class ExtensionPopupWindow : Window
     private Task? _initialization;
     private string? _shimScriptId;
     private Action<string> _openTab = _ => { };
+    private string _popupUrl = string.Empty;
+
+    /// <summary>
+    /// Where an extension's options page lives: its address, and whether the manifest asks for a tab
+    /// (open_in_tab). Without that, the options page opens in this popup, as Chrome shows it in a small window.
+    /// </summary>
+    public Func<string, (string Url, bool InTab)?>? OptionsPageFor { get; set; }
     private bool _shutdown;
 
     public ExtensionPopupWindow()
@@ -94,6 +101,7 @@ public partial class ExtensionPopupWindow : Window
         string activeUrl, string activeTitle, Action<string> openTab)
     {
         _openTab = openTab;
+        _popupUrl = popupUrl;
         _wasActivated = false;
         Frame.Background = (Brush)(Owner ?? Application.Current.MainWindow).FindResource("PopupBackground");
         Frame.BorderBrush = (Brush)(Owner ?? Application.Current.MainWindow).FindResource("StrokeBrush");
@@ -267,6 +275,16 @@ public partial class ExtensionPopupWindow : Window
                         w.ValueKind == JsonValueKind.Number && h.ValueKind == JsonValueKind.Number)
                         Resize(Math.Clamp(w.GetDouble(), PopupMinWidth, PopupMaxWidth), Math.Clamp(h.GetDouble(), PopupMinHeight, PopupMaxHeight));
                     break;
+                case "openOptionsPage":
+                    OpenOptionsPage(openTab);
+                    break;
+                case "openWindow":
+                    if (root.TryGetProperty("url", out var wu) && wu.ValueKind == JsonValueKind.String)
+                        OpenWindowRequest(wu.GetString() ?? string.Empty, openTab);
+                    break;
+                case "closeWindow":
+                    Dispatcher.BeginInvoke(() => CloseFor("closed by its page"));
+                    break;
                 case "createTab":
                     if (root.TryGetProperty("url", out var u) && u.ValueKind == JsonValueKind.String &&
                         IsWebAddress(u.GetString() ?? string.Empty))
@@ -286,6 +304,56 @@ public partial class ExtensionPopupWindow : Window
         {
             // A malformed message from an extension is ignored.
         }
+    }
+
+    /// <summary>chrome.runtime.openOptionsPage: the options page opens in this popup, or in a tab when the manifest asks for one.</summary>
+    private void OpenOptionsPage(Action<string> openTab)
+    {
+        var id = ExtensionIdOfPopup();
+        if (string.IsNullOrEmpty(id) || OptionsPageFor?.Invoke(id) is not { } options)
+            return;
+        OpenExtensionPage(id, options.Url, options.InTab, openTab, "options opened in tab");
+    }
+
+    private string ExtensionIdOfPopup() =>
+        Uri.TryCreate(_popupUrl, UriKind.Absolute, out var popup) ? popup.Host : string.Empty;
+
+    /// <summary>
+    /// Shows another page of the same extension: in this popup, or in a tab when asked. Pages of other
+    /// extensions and other schemes are refused here; web addresses open in a tab.
+    /// </summary>
+    private void OpenExtensionPage(string extensionId, string url, bool inTab, Action<string> openTab, string reason)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (url.StartsWith("chrome-extension://" + extensionId + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                if (inTab)
+                {
+                    openTab(url);
+                    CloseFor(reason);
+                    return;
+                }
+                _popupUrl = url;
+                _wasActivated = false;
+                PopupView.CoreWebView2?.Navigate(url);
+                return;
+            }
+            if (IsWebAddress(url))
+            {
+                openTab(url);
+                CloseFor(reason);
+            }
+        });
+    }
+
+    /// <summary>chrome.windows.create from the popup page: the page opens in this popup (or a tab for web addresses).</summary>
+    private void OpenWindowRequest(string url, Action<string> openTab)
+    {
+        var id = ExtensionIdOfPopup();
+        if (string.IsNullOrEmpty(id) || string.IsNullOrWhiteSpace(url))
+            return;
+        OpenExtensionPage(id, url, inTab: false, openTab, "window opened in tab");
     }
 
     private void Resize(double width, double height)
@@ -397,6 +465,50 @@ public partial class ExtensionPopupWindow : Window
             return true;
           };
           // The extension APIs may appear after the first script runs, so the shim tries again as the page loads.
+          // chrome.runtime.openOptionsPage asks the host, which knows the options page from the manifest.
+          const installOptions = () => {
+            const runtime = window.chrome && window.chrome.runtime;
+            if (!runtime || runtime.__3radOptions) return !!runtime;
+            runtime.__3radOptions = true;
+            runtime.openOptionsPage = function (callback) {
+              post({ type: 'openOptionsPage' });
+              if (typeof callback === 'function') callback();
+              return Promise.resolve();
+            };
+            return true;
+          };
+          installOptions();
+          document.addEventListener('DOMContentLoaded', installOptions);
+
+          // chrome.windows: the popup is the only window the page has, so new windows open in it, and closing one closes the popup.
+          const installWindows = () => {
+            const wins = window.chrome && window.chrome.windows;
+            if (!wins || wins.__3radShim) return !!wins;
+            wins.__3radShim = true;
+            const stub = (url) => ({ id: 2, focused: true, type: 'popup', state: 'normal', incognito: false,
+              top: 0, left: 0, tabs: url ? [{ id: 2, url: url, active: true }] : [] });
+            const absolute = (value) => {
+              try { return typeof value === 'string' && value ? new URL(value, location.href).href : ''; } catch (error) { return ''; }
+            };
+            const respond = (result, callback) => {
+              if (typeof callback === 'function') callback(result);
+              return Promise.resolve(result);
+            };
+            wins.create = function (props, callback) {
+              const url = absolute(props && (Array.isArray(props.url) ? props.url[0] : props.url));
+              if (url) post({ type: 'openWindow', url: url });
+              return respond(stub(url), callback);
+            };
+            wins.getCurrent = function (info, callback) { return respond(stub(''), callback); };
+            wins.getLastFocused = function (info, callback) { return respond(stub(''), callback); };
+            wins.update = function (id, info, callback) { return respond(stub(''), callback); };
+            wins.remove = function (id, callback) { post({ type: 'closeWindow' }); return respond(undefined, callback); };
+            return true;
+          };
+          installWindows();
+          document.addEventListener('DOMContentLoaded', installWindows);
+          // A page that closes itself closes the popup, as a Chrome popup does.
+          try { window.close = () => post({ type: 'closeWindow' }); } catch (error) { }
           installTabs();
           document.addEventListener('DOMContentLoaded', installTabs);
           window.addEventListener('load', installTabs);
