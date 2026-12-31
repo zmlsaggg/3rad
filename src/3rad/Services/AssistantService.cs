@@ -85,7 +85,7 @@ internal static class AssistantService
 
         sources = await ReadPagesAsync(sources, ct);
 
-        var text = await AskModelsAsync(query, sources, ct);
+        var text = await AskModelsAsync(query, sources, ct, history);
         return text is null
             ? new AssistantAnswer(SummarizeWithoutModel(sources), sources, "Модель сейчас не ответила. Ниже — что нашлось в источниках.")
             : new AssistantAnswer(text, sources, null);
@@ -336,7 +336,7 @@ internal static class AssistantService
         return !string.IsNullOrEmpty(target) && Uri.IsWellFormedUriString(target, UriKind.Absolute) ? target : value;
     }
 
-    private static async Task<string?> AskModelsAsync(string query, IReadOnlyList<AssistantSource> sources, CancellationToken ct)
+    private static async Task<string?> AskModelsAsync(string query, IReadOnlyList<AssistantSource> sources, CancellationToken ct, string history = "")
     {
         var context = new StringBuilder();
         for (var i = 0; i < sources.Count; i++)
