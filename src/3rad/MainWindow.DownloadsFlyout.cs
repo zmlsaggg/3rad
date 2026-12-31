@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Documents;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -78,7 +79,7 @@ public partial class MainWindow
         };
         panel.Children.Add(all);
 
-        _downloadsFlyout.Child = new Border
+        var flyoutRoot = new Border
         {
             Padding = new Thickness(12),
             CornerRadius = new CornerRadius(10),
@@ -87,6 +88,10 @@ public partial class MainWindow
             BorderThickness = new Thickness(1),
             Child = panel
         };
+        // The popup takes its font from its placement target, the Downloads button, whose toolbar style sets the
+        // icon font. Text in this panel would then show boxes for Cyrillic, so the UI font is set on the panel itself.
+        TextElement.SetFontFamily(flyoutRoot, new FontFamily("Segoe UI"));
+        _downloadsFlyout.Child = flyoutRoot;
     }
 
     /// <summary>

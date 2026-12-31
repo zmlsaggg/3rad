@@ -195,7 +195,7 @@ internal sealed class GoogleOAuthDesktop
             : refreshTokenFallback;
         if (string.IsNullOrWhiteSpace(refresh))
             throw new InvalidDataException("Google не вернул refresh_token. Повторите авторизацию с prompt=consent.");
-        var expiresIn = root.TryGetProperty("expires_in", out var expiresElement) ? expiresElement.GetInt32() : 3600;
+        var expiresIn = root.TryGetProperty("expires_in", out var expiresElement) && expiresElement.ValueKind == JsonValueKind.Number && expiresElement.TryGetInt32(out var seconds) ? seconds : 3600;
         return new GoogleTokenResponse(access, refresh, DateTime.UtcNow.AddSeconds(Math.Max(60, expiresIn)));
     }
 
