@@ -119,9 +119,8 @@ public partial class ExtensionPopupWindow : Window
                 core.NavigationCompleted -= OnFirstLoad;
                 if (args.IsSuccess)
                     return;
-                CrashLog.Info("Extension popup page did not load; it opens in a tab.");
-                CloseFor("page did not load");
-                _openTab(popupUrl);
+                CrashLog.Info("Extension popup page did not load.");
+                ShowError("Не удалось открыть окно расширения.", popupUrl);
             }
             core.NavigationCompleted += OnFirstLoad;
             core.Navigate(popupUrl);
@@ -132,6 +131,28 @@ public partial class ExtensionPopupWindow : Window
             CrashLog.Write("Extension popup failed to start", ex);
             return false;
         }
+    }
+
+    private string? _failedUrl;
+
+    /// <summary>Replaces the page with a message. The page opens in a tab only when the user asks for it.</summary>
+    public void ShowError(string message, string url)
+    {
+        _failedUrl = url;
+        ErrorText.Text = message;
+        PopupView.Visibility = Visibility.Collapsed;
+        ErrorPanel.Visibility = Visibility.Visible;
+        if (!IsVisible)
+            Show();
+    }
+
+    private void OpenInTabButton_Click(object sender, System.Windows.RoutedEventArgs e)
+    {
+        if (_failedUrl is null)
+            return;
+        var url = _failedUrl;
+        CloseFor("opened in tab");
+        _openTab(url);
     }
 
     /// <summary>Creates the view once. Creations are spaced out and retried, since WebView2 rejects a creation made too soon after another.</summary>

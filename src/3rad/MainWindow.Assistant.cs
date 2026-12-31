@@ -83,7 +83,14 @@ public partial class MainWindow
         var engine = SharedSearchEngineCatalog.All.FirstOrDefault(e => e.Id == _settings.SearchEngine && !e.RequiresTor)
                      ?? SharedSearchEngineCatalog.All.First(e => e.Id == "duckduckgo");
 
-        var answer = await AssistantService.AnswerAsync(query, engine.UrlTemplate, CancellationToken.None);
+        // Earlier exchanges of this chat are context for the model only; the search uses the new question.
+        var history = root.TryGetProperty("history", out var historyElement) && historyElement.ValueKind == JsonValueKind.String
+            ? historyElement.GetString() ?? string.Empty
+            : string.Empty;
+        if (history.Length > 1500)
+            history = history[^1500..];
+
+        var answer = await AssistantService.AnswerAsync(query, engine.UrlTemplate, CancellationToken.None, history);
         core.PostWebMessageAsJson(JsonSerializer.Serialize(new
         {
             type = "answer",

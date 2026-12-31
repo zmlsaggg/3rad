@@ -9,6 +9,15 @@
     <!-- A plain window, not a transparent one: Windows 11 rounds its corners natively (see the code). -->
     <Border x:Name="Frame" BorderThickness="1" Background="{DynamicResource PopupBackground}"
             BorderBrush="{DynamicResource StrokeBrush}">
-        <wv2:WebView2 x:Name="PopupView"/>
+        <Grid>
+            <wv2:WebView2 x:Name="PopupView"/>
+            <!-- Shown when the extension page cannot load. The user chooses whether to open it in a tab. -->
+            <StackPanel x:Name="ErrorPanel" Visibility="Collapsed" VerticalAlignment="Center" Margin="24">
+                <TextBlock x:Name="ErrorText" TextWrapping="Wrap" FontSize="14" Margin="0,0,0,16"
+                           Foreground="{DynamicResource AppForeground}"/>
+                <Button x:Name="OpenInTabButton" Content="Открыть во вкладке" Padding="14,6"
+                        HorizontalAlignment="Left" Click="OpenInTabButton_Click"/>
+            </StackPanel>
+        </Grid>
     </Border>
 </Window>
