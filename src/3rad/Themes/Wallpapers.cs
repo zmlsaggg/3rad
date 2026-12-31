@@ -130,17 +130,17 @@ internal static class Wallpapers
     /// <summary>Motion of a pattern for the start page: the shift of one full tile and its duration.</summary>
     public static (double Dx, double Dy, double Seconds) MotionOf(string wallpaper) => wallpaper switch
     {
-        Dots => (1d, 1d, 14d),
+        // Each pattern has its own direction, and together they cover all four sides and both diagonals.
+        // Stripes keep their conveyor direction (right). A tile shift of 1 is one full tile, so the loop has no seam.
+        Dots => (-1d, -1d, 14d),
         Stripes => (1d, 0d, 4d),
-        Grid => (0d, 1d, 9d),
-        Checker => (1d, 0d, 6d),
-        Chevron => (1d, 0d, 3d),
-        Plus => (1d, 1d, 10d),
-        // Each pattern moves by whole tiles, so the loop has no seam. Waves slide sideways like a swell,
-        // bricks climb, rings drift diagonally, dashes run quickly along their rows.
-        Waves => (1d, 0d, 7d),
-        Bricks => (0d, 1d, 12d),
-        Rings => (1d, 1d, 9d),
+        Grid => (0d, -1d, 9d),
+        Checker => (-1d, 0d, 6d),
+        Chevron => (0d, 1d, 3d),
+        Plus => (-1d, 1d, 10d),
+        Waves => (-1d, 0d, 7d),
+        Bricks => (0d, -1d, 12d),
+        Rings => (1d, -1d, 9d),
         Dashes => (1d, 0d, 3d),
         _ => (0d, 0d, 0d)
     };

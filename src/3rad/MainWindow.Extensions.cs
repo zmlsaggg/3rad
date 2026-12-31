@@ -351,9 +351,9 @@ public partial class MainWindow
             url => _ = CreateTabAsync(url));
         if (shown)
             return;
-        popup.Dismiss();
-        CrashLog.Info("Extension popup unavailable; the page opens in a tab.");
-        await CreateTabAsync(popupUrl);
+        // The popup stays where it is and says what went wrong; a tab opens only if the user asks for it.
+        CrashLog.Info("Extension popup unavailable.");
+        popup.ShowError("Не удалось запустить окно расширения. Попробуйте ещё раз или откройте его во вкладке.", popupUrl);
     }
 
     private void RefreshPinnedExtensions()

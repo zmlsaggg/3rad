@@ -69,7 +69,7 @@ internal static class AssistantService
     private static readonly Regex AnyTag = new("<[^>]+>", RegexOptions.Compiled);
     private static readonly Regex MarkdownNoise = new("\\*\\*|__|^#+\\s*", RegexOptions.Compiled | RegexOptions.Multiline);
 
-    public static async Task<AssistantAnswer> AnswerAsync(string query, string searchTemplate, CancellationToken ct)
+    public static async Task<AssistantAnswer> AnswerAsync(string query, string searchTemplate, CancellationToken ct, string history = "")
     {
         var sources = await SearchAsync(searchTemplate, query, ct);
         if (sources.Count < 3)
@@ -356,7 +356,10 @@ internal static class AssistantService
                      "Give concrete figures, dates and names when the sources contain them, with units and the date they refer to. " +
                      "Cite sources inline as [1], [2]. If the sources do not contain the answer, say what is missing and which source to open. " +
                      "Do not write a list of links, a sources section, headings or bold text.";
-        var user = $"Question: {query}\n\nSources:\n{context}";
+        var earlier = string.IsNullOrWhiteSpace(history)
+            ? string.Empty
+            : $"Earlier in this chat (context only, do not repeat it):\n{history}\n\n";
+        var user = $"{earlier}Question: {query}\n\nSources:\n{context}";
 
         // Primary providers race: the first usable answer wins, the rest are cancelled. Backups are asked only if none answered.
         return await RaceAsync(PrimaryProviders, system, user, ct) ?? await RaceAsync(FallbackProviders, system, user, ct);

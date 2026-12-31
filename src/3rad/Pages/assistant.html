@@ -11,53 +11,81 @@
     * { box-sizing: border-box; }
     html, body { height: 100%; margin: 0; }
     body { color: var(--text); background: var(--page); font: 15px/1.55 "Segoe UI", system-ui, sans-serif; display: flex; justify-content: center; }
-    main { width: min(760px, 100%); padding: 56px 24px 40px; }
-    h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
-    .sub { color: var(--muted, #8b93a7); font-size: 13px; margin-bottom: 28px; }
-    form { display: flex; gap: 10px; }
-    input { flex: 1; min-width: 0; height: 48px; padding: 0 16px; border-radius: 14px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: inherit; font: inherit; outline: none; }
+    main { width: min(800px, 100%); height: 100%; display: flex; flex-direction: column; padding: 28px 24px 22px; }
+    header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+    h1 { font-size: 22px; font-weight: 600; margin: 0; }
+    .sub { color: var(--muted, #8b93a7); font-size: 13px; }
+    .thread { flex: 1; min-height: 0; overflow-y: auto; margin: 18px 0; padding: 4px 6px 4px 2px; display: flex; flex-direction: column; gap: 14px; scroll-behavior: smooth; }
+    .turn { max-width: 88%; padding: 14px 18px; border-radius: 16px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.035); }
+    .turn.user { align-self: flex-end; background: rgba(91,124,250,.16); border-color: rgba(91,124,250,.35); white-space: pre-wrap; }
+    .turn.bot { align-self: flex-start; }
+    .empty { margin: auto; text-align: center; color: var(--muted, #8b93a7); font-size: 14px; max-width: 420px; }
+    form { display: flex; gap: 10px; flex-shrink: 0; }
+    input { flex: 1; min-width: 0; height: 52px; padding: 0 18px; border-radius: 16px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: inherit; font: inherit; outline: none; }
     input:focus { border-color: rgba(120,160,255,.6); }
-    button { height: 48px; padding: 0 22px; border: 0; border-radius: 14px; background: #5b7cfa; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    button { height: 52px; padding: 0 24px; border: 0; border-radius: 16px; background: #5b7cfa; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
     button:disabled { opacity: .5; cursor: default; }
-    .card { margin-top: 26px; padding: 20px 22px; border-radius: 16px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.035); }
     .answer p { margin: 0 0 10px; }
+    .answer p:last-child { margin-bottom: 0; }
     .answer ul, .answer ol { margin: 0 0 10px; padding-left: 22px; }
     .answer li { margin: 4px 0; }
     .answer .cite { font-size: 12px; vertical-align: super; line-height: 0; margin-left: 1px; }
+    .sources { margin: 12px 0 0; padding-left: 20px; font-size: 13px; }
+    .sources li { margin: 4px 0; }
     .notice { color: #e8b86b; font-size: 13px; margin-top: 10px; }
-    .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #8b93a7); margin: 0 0 10px; }
-    ol { padding-left: 20px; margin: 0; }
-    li { margin: 6px 0; }
+    .hidden { display: none; }
     a { color: #8fb0ff; text-decoration: none; }
     a:hover { text-decoration: underline; }
-    .hidden { display: none; }
   </style>
 </head>
 <body>
   <main>
-    <h1>AI mode</h1>
-    <div class="sub" id="engine">Answers from search results</div>
+    <header>
+      <h1>AI mode</h1>
+      <div class="sub" id="engine">Answers from search results</div>
+    </header>
+    <div class="thread" id="thread" aria-live="polite">
+      <div class="empty" id="empty">Ask a question. The answer comes from search results, with links to the sources. Follow-up questions remember the last few answers of this chat.</div>
+    </div>
     <form id="ask">
       <input id="query" maxlength="500" autocomplete="off" placeholder="Ask anything" aria-label="Question">
       <button id="send" type="submit">Ask</button>
     </form>
-    <section class="card hidden" id="result">
-      <p class="label">Answer</p>
-      <div class="answer" id="answer"></div>
-      <div class="notice hidden" id="notice"></div>
-      <p class="label" style="margin-top:20px">Sources</p>
-      <ol id="sources"></ol>
-    </section>
   </main>
   <script>
     const host = window.chrome?.webview;
     const $ = id => document.getElementById(id);
     const send = $('send');
     let busy = false;
+    let pendingTurn = null;
+    // The last few exchanges of this chat, sent with a follow-up as plain context. The search uses the new question only.
+    const chat = [];
+
+    function scrollToEnd() {
+      const thread = $('thread');
+      thread.scrollTop = thread.scrollHeight;
+    }
+
+    function addTurn(kind, text) {
+      $('empty')?.remove();
+      const turn = document.createElement('div');
+      turn.className = 'turn ' + kind;
+      if (text !== undefined) turn.textContent = text;
+      $('thread').append(turn);
+      scrollToEnd();
+      return turn;
+    }
+
+    function historyText() {
+      return chat.slice(-3).map(item => 'Question: ' + item.question + '\nAnswer: ' + item.answer.slice(0, 400)).join('\n');
+    }
 
     function ask(query) {
       if (!query || !host || busy) return;
-      host.postMessage({ type: 'ask', query });
+      addTurn('user', query);
+      pendingTurn = null;
+      host.postMessage({ type: 'ask', query, history: historyText() });
+      $('query').value = '';
     }
 
     $('ask').addEventListener('submit', e => {
@@ -99,8 +127,7 @@
       if (last < text.length) parent.append(text.slice(last));
     }
 
-    function renderAnswer(text, sources) {
-      const root = $('answer');
+    function renderAnswer(root, text, sources) {
       root.replaceChildren();
       // A sources section written by the model is dropped: the list below the answer shows them.
       const body = (text || '').split(/\n\s*(?:sources|источники|ссылки)\s*:?\s*\n/i)[0];
@@ -136,10 +163,8 @@
         busy = true;
         send.disabled = true;
         send.textContent = '…';
-        $('result').classList.remove('hidden');
-        $('answer').textContent = 'Searching…';
-        $('notice').classList.add('hidden');
-        $('sources').replaceChildren();
+        pendingTurn = addTurn('bot');
+        pendingTurn.textContent = 'Searching…';
         return;
       }
       if (msg.type !== 'answer') return;
@@ -147,23 +172,37 @@
       send.disabled = false;
       send.textContent = 'Ask';
       $('engine').textContent = msg.engine ? 'Search: ' + msg.engine : 'Answers from search results';
-      renderAnswer(msg.text, msg.sources || []);
-      const notice = $('notice');
-      notice.textContent = msg.notice || '';
-      notice.classList.toggle('hidden', !msg.notice);
-      const list = $('sources');
-      list.replaceChildren();
-      for (const s of msg.sources || []) {
-        const li = document.createElement('li');
-        const a = document.createElement('a');
-        a.href = s.url;
-        a.textContent = s.title;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        li.appendChild(a);
-        list.appendChild(li);
+      const turn = pendingTurn || addTurn('bot');
+      pendingTurn = null;
+      turn.replaceChildren();
+      const answer = document.createElement('div');
+      answer.className = 'answer';
+      renderAnswer(answer, msg.text, msg.sources || []);
+      turn.append(answer);
+      if (msg.notice) {
+        const notice = document.createElement('div');
+        notice.className = 'notice';
+        notice.textContent = msg.notice;
+        turn.append(notice);
       }
+      if ((msg.sources || []).length) {
+        const list = document.createElement('ol');
+        list.className = 'sources';
+        for (const s of msg.sources) {
+          const li = document.createElement('li');
+          li.append(linkFor(s.url, s.title));
+          list.append(li);
+        }
+        turn.append(list);
+      }
+      chat.push({ question: lastQuestion(), answer: msg.text || '' });
+      scrollToEnd();
     });
+
+    function lastQuestion() {
+      const users = document.querySelectorAll('.turn.user');
+      return users.length ? users[users.length - 1].textContent : '';
+    }
   </script>
   <script>window.chrome?.webview?.postMessage({ type: 'ready' });</script>
 </body>
