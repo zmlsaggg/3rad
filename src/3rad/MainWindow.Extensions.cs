@@ -352,9 +352,21 @@ public partial class MainWindow
             url => _ = CreateTabAsync(url));
         if (shown)
             return;
+
+        // A popup whose view failed once keeps failing, so it is replaced by a new window, and the page is tried once more.
+        CrashLog.Info("Extension popup unavailable; a new popup window is tried once.");
+        popup.Shutdown();
+        var fresh = new ExtensionPopupWindow { Owner = this, OptionsPageFor = OptionsPageFor };
+        fresh.Gone += () => _extensionPopupClosedAt = DateTime.UtcNow;
+        _extensionPopup = fresh;
+        shown = await fresh.OpenAsync(_environment!, popupUrl, anchor, activeUrl, activeTitle,
+            url => _ = CreateTabAsync(url));
+        if (shown)
+            return;
+
         // The popup stays where it is and says what went wrong; a tab opens only if the user asks for it.
-        CrashLog.Info("Extension popup unavailable.");
-        popup.ShowError("Не удалось запустить окно расширения. Попробуйте ещё раз или откройте его во вкладке.", popupUrl);
+        CrashLog.Info("Extension popup unavailable after a retry.");
+        fresh.ShowError("Не удалось запустить окно расширения. Попробуйте ещё раз или откройте его во вкладке.", popupUrl);
     }
 
     /// <summary>Reads the options page of an installed extension from its manifest (options_ui, or options_page for MV2).</summary>

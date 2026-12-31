@@ -30,7 +30,7 @@ internal sealed class GoogleDriveAppDataClient(HttpClient httpClient, Func<Cance
             .Select(item => new GoogleDriveFile(
                 item.GetProperty("id").GetString() ?? string.Empty,
                 item.GetProperty("name").GetString() ?? string.Empty,
-                item.TryGetProperty("version", out var version) ? version.GetInt64() : 0))
+                ReadVersion(item)))
             .Where(item => item.Id.Length > 0 &&
                            (item.Name.Equals("sync.bin", StringComparison.OrdinalIgnoreCase) ||
                             (item.Name.StartsWith("sync-", StringComparison.OrdinalIgnoreCase) &&
@@ -94,5 +94,17 @@ internal sealed class GoogleDriveAppDataClient(HttpClient httpClient, Func<Cance
             $"Google Drive вернул HTTP {(int)response.StatusCode}: {body}",
             null,
             response.StatusCode);
+    }
+
+    /// <summary>
+    /// Drive returns "version" as a JSON string (for example "12"), not a number. Both forms are accepted.
+    /// </summary>
+    private static long ReadVersion(JsonElement item)
+    {
+        if (!item.TryGetProperty("version", out var version))
+            return 0;
+        if (version.ValueKind == JsonValueKind.Number && version.TryGetInt64(out var number))
+            return number;
+        return version.ValueKind == JsonValueKind.String && long.TryParse(version.GetString(), out var parsed) ? parsed : 0;
     }
 }
