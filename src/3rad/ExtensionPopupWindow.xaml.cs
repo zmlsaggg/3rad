@@ -47,6 +47,13 @@ public partial class ExtensionPopupWindow : Window
     private Task? _initialization;
     private string? _shimScriptId;
     private Action<string> _openTab = _ => { };
+    private string _popupUrl = string.Empty;
+
+    /// <summary>
+    /// Where an extension's options page lives: its address, and whether the manifest asks for a tab
+    /// (open_in_tab). Without that, the options page opens in this popup, as Chrome shows it in a small window.
+    /// </summary>
+    public Func<string, (string Url, bool InTab)?>? OptionsPageFor { get; set; }
     private bool _shutdown;
 
     public ExtensionPopupWindow()
@@ -94,6 +101,7 @@ public partial class ExtensionPopupWindow : Window
         string activeUrl, string activeTitle, Action<string> openTab)
     {
         _openTab = openTab;
+        _popupUrl = popupUrl;
         _wasActivated = false;
         Frame.Background = (Brush)(Owner ?? Application.Current.MainWindow).FindResource("PopupBackground");
         Frame.BorderBrush = (Brush)(Owner ?? Application.Current.MainWindow).FindResource("StrokeBrush");
@@ -267,6 +275,9 @@ public partial class ExtensionPopupWindow : Window
                         w.ValueKind == JsonValueKind.Number && h.ValueKind == JsonValueKind.Number)
                         Resize(Math.Clamp(w.GetDouble(), PopupMinWidth, PopupMaxWidth), Math.Clamp(h.GetDouble(), PopupMinHeight, PopupMaxHeight));
                     break;
+                case "openOptionsPage":
+                    OpenOptionsPage(openTab);
+                    break;
                 case "createTab":
                     if (root.TryGetProperty("url", out var u) && u.ValueKind == JsonValueKind.String &&
                         IsWebAddress(u.GetString() ?? string.Empty))
@@ -286,6 +297,29 @@ public partial class ExtensionPopupWindow : Window
         {
             // A malformed message from an extension is ignored.
         }
+    }
+
+    /// <summary>chrome.runtime.openOptionsPage: the options page opens in this popup, or in a tab when the manifest asks for one.</summary>
+    private void OpenOptionsPage(Action<string> openTab)
+    {
+        var id = Uri.TryCreate(_popupUrl, UriKind.Absolute, out var popup) ? popup.Host : string.Empty;
+        if (string.IsNullOrEmpty(id) || OptionsPageFor?.Invoke(id) is not { } options)
+            return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            // The options page must belong to the same extension.
+            if (!options.Url.StartsWith("chrome-extension://" + id + "/", StringComparison.OrdinalIgnoreCase))
+                return;
+            if (options.InTab)
+            {
+                openTab(options.Url);
+                CloseFor("options opened in tab");
+                return;
+            }
+            _popupUrl = options.Url;
+            _wasActivated = false;
+            PopupView.CoreWebView2?.Navigate(options.Url);
+        });
     }
 
     private void Resize(double width, double height)
@@ -397,6 +431,20 @@ public partial class ExtensionPopupWindow : Window
             return true;
           };
           // The extension APIs may appear after the first script runs, so the shim tries again as the page loads.
+          // chrome.runtime.openOptionsPage asks the host, which knows the options page from the manifest.
+          const installOptions = () => {
+            const runtime = window.chrome && window.chrome.runtime;
+            if (!runtime || runtime.__3radOptions) return !!runtime;
+            runtime.__3radOptions = true;
+            runtime.openOptionsPage = function (callback) {
+              post({ type: 'openOptionsPage' });
+              if (typeof callback === 'function') callback();
+              return Promise.resolve();
+            };
+            return true;
+          };
+          installOptions();
+          document.addEventListener('DOMContentLoaded', installOptions);
           installTabs();
           document.addEventListener('DOMContentLoaded', installTabs);
           window.addEventListener('load', installTabs);
