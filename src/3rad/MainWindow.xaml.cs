@@ -4940,7 +4940,13 @@ public partial class MainWindow : Window
             case "themeId":
                 var selectedTheme = value.GetString();
                 if (ThemeCatalog.GetAll(_settings.ImportedThemes).Any(theme => theme.Id == selectedTheme))
+                {
+                    // The wallpaper switch belongs to one theme: a choice made in another theme must not
+                    // keep an animated theme (badge "Animated") still. The new theme's default applies again.
+                    if (!string.Equals(_settings.ThemeId, selectedTheme, StringComparison.OrdinalIgnoreCase))
+                        _settings.AnimateWallpaper = null;
                     _settings.ThemeId = selectedTheme!;
+                }
                 break;
             case "animationsEnabled":
                 _settings.AnimationsEnabled = value.GetBoolean();
