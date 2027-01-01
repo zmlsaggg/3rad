@@ -364,9 +364,12 @@ public partial class MainWindow
         if (shown)
             return;
 
-        // The popup stays where it is and says what went wrong; a tab opens only if the user asks for it.
-        CrashLog.Info("Extension popup unavailable after a retry.");
-        fresh.ShowError("Не удалось запустить окно расширения. Попробуйте ещё раз или откройте его во вкладке.", popupUrl);
+        // Both popup views failed: WebView2 cannot start another view right now. The page still opens, in a tab,
+        // so the extension works instead of showing a dead-end message.
+        CrashLog.Info("Extension popup unavailable after a retry; the page opens in a tab.");
+        fresh.Shutdown();
+        _extensionPopup = null;
+        _ = CreateTabAsync(popupUrl);
     }
 
     /// <summary>Reads the options page of an installed extension from its manifest (options_ui, or options_page for MV2).</summary>

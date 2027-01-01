@@ -58,7 +58,10 @@ internal static class ThemeCatalog
         new("waves", "Tidewater", C("#1B2A2E"), C("#213439"), C("#263D42"), C("#2F4A50"), C("#E4F1F1"), C("#93B0B2"), C("#4FD1C5"), Wallpapers.Waves, false, true),
         new("bricks", "Terracotta Wall", C("#F6EEE6"), C("#EEE3D7"), C("#F3EADF"), C("#FAF5EE"), C("#3B2A22"), C("#8C7364"), C("#C8553D"), Wallpapers.Bricks, false, true),
         new("rings", "Orbit Violet", C("#1E1A2E"), C("#251F3A"), C("#2B2445"), C("#352C55"), C("#EDE9FF"), C("#A49CC8"), C("#B794F4"), Wallpapers.Rings, false, true),
-        new("dashes", "Dash Line", C("#EEF2F7"), C("#E2E8F1"), C("#EBF0F6"), C("#F7F9FC"), C("#1F2A3A"), C("#6F7F95"), C("#3B82F6"), Wallpapers.Dashes, false, true)
+        new("dashes", "Dash Line", C("#EEF2F7"), C("#E2E8F1"), C("#EBF0F6"), C("#F7F9FC"), C("#1F2A3A"), C("#6F7F95"), C("#3B82F6"), Wallpapers.Dashes, false, true),
+        new("crosshatch", "Crosshatch Ink", C("#15191F"), C("#111419"), C("#1B2029"), C("#232A35"), C("#E6EAF0"), C("#8C97A6"), C("#F2A65A"), Wallpapers.Crosshatch, false, true),
+        new("diamonds", "Diamond Lattice", C("#F7F1E3"), C("#EFE6D2"), C("#F4EDDC"), C("#FBF7EC"), C("#2B2A26"), C("#857F70"), C("#2E8B7A"), Wallpapers.Diamonds, false, true),
+        new("confetti", "Confetti Drift", C("#F4F0FA"), C("#ECE6F6"), C("#F0EBF8"), C("#FAF8FD"), C("#2D2540"), C("#8A80A0"), C("#E0457B"), Wallpapers.Confetti, false, true)
     ]);
 
     /// <summary>

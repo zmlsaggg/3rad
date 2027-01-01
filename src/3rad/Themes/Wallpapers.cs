@@ -26,6 +26,9 @@ internal static class Wallpapers
     public const string Bricks = "bricks";
     public const string Rings = "rings";
     public const string Dashes = "dashes";
+    public const string Crosshatch = "crosshatch";
+    public const string Diamonds = "diamonds";
+    public const string Confetti = "confetti";
 
     private const int PatternTile = 48;
     private const double PatternStrength = 0.09;
@@ -45,7 +48,8 @@ internal static class Wallpapers
 
     /// <summary>Known wallpaper id, or the noise texture for anything unknown (imported themes can name any value).</summary>
     public static string Known(string? id) =>
-        id is Dots or Stripes or Grid or Checker or Chevron or Plus or Waves or Bricks or Rings or Dashes ? id : Noise;
+        id is Dots or Stripes or Grid or Checker or Chevron or Plus or Waves or Bricks or Rings or Dashes
+            or Crosshatch or Diamonds or Confetti ? id : Noise;
 
     /// <summary>Forgets the animated wallpapers of the previous theme and stops their motion.</summary>
     public static void ClearAnimated()
@@ -89,7 +93,7 @@ internal static class Wallpapers
 
     private static Brush CreateShimmer(Color page, double grain)
     {
-        var frames = Enumerable.Range(0, ShimmerFrames).Select(_ => NoiseBitmap(page, grain)).ToArray();
+        var frames = Enumerable.Range(0, ShimmerFrames).Select(_ => NoiseBitmap(page, grain, Jitter.Next(1 << 20))).ToArray();
         var period = frames[0].PixelWidth / MatteBrush.DpiScale;
         var brush = new ImageBrush(frames[0])
         {
@@ -102,9 +106,9 @@ internal static class Wallpapers
         return brush;
     }
 
-    private static BitmapSource NoiseBitmap(Color page, double grain)
+    private static BitmapSource NoiseBitmap(Color page, double grain, int shift)
     {
-        var (pixels, size) = MatteBrush.NoiseTile(page, grain);
+        var (pixels, size) = MatteBrush.NoiseTile(page, grain, shift);
         var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgr32, null, pixels, size * 4);
         bitmap.Freeze();
         return bitmap;
@@ -142,6 +146,9 @@ internal static class Wallpapers
         Bricks => (0d, -1d, 12d),
         Rings => (1d, -1d, 9d),
         Dashes => (1d, 0d, 3d),
+        Crosshatch => (1d, 1d, 8d),
+        Diamonds => (0d, 1d, 6d),
+        Confetti => (-1d, 1d, 18d),
         _ => (0d, 0d, 0d)
     };
 
@@ -166,6 +173,16 @@ internal static class Wallpapers
         }),
         // Dashes on rows, every other row shifted by half a dash.
         Dashes => MakePattern(page, ink, (x, y) => y % 12 < 3 && Mod(x + (y / 12 % 2) * 6, 24) < 12 ? 1 : 0),
+        // Two sets of diagonals crossing at right angles; the period 16 divides the tile.
+        Crosshatch => MakePattern(page, ink, (x, y) => (x + y) % 16 < 2 || Mod(x - y, 16) < 2 ? 1 : 0),
+        // Diamond outlines centred in each 16 px cell; the cells repeat exactly across the tile.
+        Diamonds => MakePattern(page, ink, (x, y) =>
+        {
+            var d = Math.Abs(Mod(x, 16) - 8) + Math.Abs(Mod(y, 16) - 8);
+            return d is >= 6d and < 8d ? 1 : 0;
+        }),
+        // Scattered dots: each 12 px cell holds at most one dot, placed by a hash of the cell.
+        Confetti => MakePattern(page, ink, ConfettiMask),
         Plus => MakePattern(page, ink, (x, y) =>
         {
             var px = x % 24;
@@ -212,6 +229,29 @@ internal static class Wallpapers
             }
         }
         return (pixels, size);
+    }
+
+    private static double ConfettiMask(int x, int y)
+    {
+        var cx = x / 12;
+        var cy = y / 12;
+        var h = CellHash(cx, cy);
+        if (h % 3 == 0)
+            return 0;
+        var dotX = cx * 12 + 3 + (int)((h >> 3) % 6);
+        var dotY = cy * 12 + 3 + (int)((h >> 7) % 6);
+        var distance = Math.Sqrt((x - dotX) * (x - dotX) + (y - dotY) * (y - dotY));
+        return distance < 1.8 ? 1 : 0;
+    }
+
+    private static uint CellHash(int x, int y)
+    {
+        unchecked
+        {
+            var h = (uint)(x * 374761393 + y * 668265263);
+            h = (h ^ (h >> 13)) * 1274126177u;
+            return h ^ (h >> 16);
+        }
     }
 
     // A dot in the middle of each tile, softened at the edge.
