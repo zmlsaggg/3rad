@@ -212,6 +212,7 @@ public partial class MainWindow : Window
                 await CleanupPrivateProfileAsync();
         };
         PreviewKeyDown += OnPreviewKeyDown;
+        Activated += (_, _) => _activatedUtc = DateTime.UtcNow;
         // Keyboard focus diagnostics: which element gets and loses focus, to find where typing is lost.
         AddHandler(System.Windows.Input.Keyboard.GotKeyboardFocusEvent,
             new System.Windows.Input.KeyboardFocusChangedEventHandler((_, e) =>
@@ -6069,10 +6070,23 @@ public partial class MainWindow : Window
         MaximizeButton.ToolTip = maximized ? "Восстановить" : "Развернуть";
     }
 
+    /// <summary>When the window last became active. Key events right after a switch (Alt+Tab from a game) can be stale.</summary>
+    private DateTime _activatedUtc = DateTime.MinValue;
+
+    /// <summary>
+    /// A key event is stale when the key is no longer held, or it arrived right after the window was activated.
+    /// Leaving a game with Alt+Tab could otherwise reload the page on F5 in any tab.
+    /// </summary>
+    private bool IsStaleKeyEvent(Key key) =>
+        !Keyboard.IsKeyDown(key) || (DateTime.UtcNow - _activatedUtc) < TimeSpan.FromMilliseconds(400);
+
     private async void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         // With Alt held, WPF reports Key.System and puts the real key into SystemKey.
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        // A stale F5 (left over from Alt+Tab out of a game) must not reload the active tab.
+        if (key == Key.F5 && IsStaleKeyEvent(key))
+            return;
         var focused = AiPanel.IsKeyboardFocusWithin ? AiPanel.Core : _activeTab?.View?.CoreWebView2;
         switch (Keyboard.Modifiers, key)
         {
