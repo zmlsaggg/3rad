@@ -79,10 +79,16 @@ public partial class AiPanel : UserControl
 
         if (_view is null)
         {
+            // A WebView2 created before its column has been measured cannot start (0x8007139F), so the
+            // panel waits for layout first. The column opens in the same turn, which is why this is needed.
+            await WaitForSizeAsync();
+            if (_service is null)
+                return;
+
             // WebView2 can fail to start while the shared profile is busy (another control
             // initializing, or a browser process restarting). That state is temporary, so the
             // panel retries with a fresh control instead of showing an error.
-            const int maxAttempts = 3;
+            const int maxAttempts = 5;
             for (var attempt = 1; ; attempt++)
             {
                 var view = new WebView2();
@@ -104,7 +110,7 @@ public partial class AiPanel : UserControl
                     _view = null;
                     Host.Children.Remove(view);
                     view.Dispose();
-                    await Task.Delay(600 * attempt);
+                    await Task.Delay(400 * attempt);
                     // The panel was closed, or the service changed, while waiting.
                     if (_view is not null || _service is null)
                         return;
@@ -131,6 +137,18 @@ public partial class AiPanel : UserControl
 
         core.Navigate(_lastUrls.GetValueOrDefault(_service.Id, _service.Url));
         _view.Focus();
+    }
+
+    /// <summary>Waits (at most about a second) until the panel has been laid out with a real size.</summary>
+    private async Task WaitForSizeAsync()
+    {
+        for (var attempt = 0; attempt < 40; attempt++)
+        {
+            await Dispatcher.InvokeAsync(UpdateLayout, System.Windows.Threading.DispatcherPriority.Loaded);
+            if (Host.ActualWidth > 0 && Host.ActualHeight > 0)
+                return;
+            await Task.Delay(25);
+        }
     }
 
     /// <summary>Ends the browser process of the panel. Sign-ins stay in the browser profile.</summary>

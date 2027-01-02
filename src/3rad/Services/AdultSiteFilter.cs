@@ -38,6 +38,8 @@ internal sealed class AdultSiteFilter
             return false;
 
         var host = uri.IdnHost.TrimEnd('.').ToLowerInvariant();
+        if (IsKnownGeneralSite(host))
+            return false;
         lock (_gate)
         {
             for (var candidate = host; candidate.Length > 0;)
@@ -49,6 +51,28 @@ internal sealed class AdultSiteFilter
                     break;
                 candidate = candidate[(dot + 1)..];
             }
+        }
+        return false;
+    }
+
+    // Mainstream film, TV and video services that the porn-only hosts list sometimes contains by mistake.
+    // A match covers the domain and its subdomains. "kinopoisk" matches in every country zone (kinopoisk.ru, .net…).
+    private static readonly string[] GeneralSites =
+    [
+        "kinopoisk.ru", "kinopoisk.net", "kinopoisk.dev", "kinopoisk.com", "imdb.com", "themoviedb.org",
+        "ivi.ru", "okko.tv", "more.tv", "wink.ru", "start.ru", "megogo.net", "rutube.ru", "youtube.com",
+        "shikimori.one", "shikimori.me", "kp.ru", "kinobox.tv"
+    ];
+
+    /// <summary>True for a listed general site or any subdomain of one, or a host whose name is "kinopoisk".</summary>
+    internal static bool IsKnownGeneralSite(string host)
+    {
+        if (host.Split('.').Contains("kinopoisk"))
+            return true;
+        foreach (var site in GeneralSites)
+        {
+            if (host == site || host.EndsWith("." + site, StringComparison.Ordinal))
+                return true;
         }
         return false;
     }

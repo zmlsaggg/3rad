@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -54,6 +55,51 @@ public partial class MainWindow
     private static bool JsonBool(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 
+    /// <summary>
+    /// Installs an extension from a folder that holds its manifest.json (developer mode style). The folder is
+    /// copied into the profile folder, so the original can change or go away afterwards.
+    /// </summary>
+    private async Task LoadUnpackedExtensionAsync(CoreWebView2 core)
+    {
+        var picker = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "Выберите папку распакованного расширения (с manifest.json)"
+        };
+        if (picker.ShowDialog(this) != true)
+            return;
+
+        var folder = picker.FolderName;
+        var manifestPath = Path.Combine(folder, "manifest.json");
+        if (!File.Exists(manifestPath))
+        {
+            DialogWindow.Show(this, "Расширение не загружено",
+                "В выбранной папке нет manifest.json. Выберите папку, где лежит распакованное расширение.",
+                accept: "Понятно");
+            return;
+        }
+
+        try
+        {
+            var manifest = JsonNode.Parse(await File.ReadAllTextAsync(manifestPath));
+            var name = manifest?["name"]?.GetValue<string>() ?? Path.GetFileName(folder);
+            var version = manifest?["version"]?.GetValue<string>() ?? "0";
+            var candidate = new ImportedBrowserExtension(
+                "local-" + Path.GetFileName(folder), name, version, folder);
+            var imported = await _extensions.ImportUnpackedAsync(core.Profile, [candidate]);
+            if (imported == 0)
+                DialogWindow.Show(this, "Расширение не загружено",
+                    "Проверьте, что manifest.json совместим (Manifest V2 или V3) и папка не повреждена.",
+                    accept: "Понятно");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or FormatException)
+        {
+            CrashLog.Write("load unpacked extension", ex);
+            DialogWindow.Show(this, "Расширение не загружено",
+                "Не удалось прочитать папку расширения: " + ex.Message, accept: "Понятно");
+        }
+        SendExtensionsState();
+    }
+
     private async Task HandleExtensionsMessageAsync(CoreWebView2 core, string json)
     {
         using var message = JsonDocument.Parse(json);
@@ -70,6 +116,9 @@ public partial class MainWindow
                 return;
             case "update":
                 await UpdateExtensionsAsync(force: true);
+                return;
+            case "loadUnpacked":
+                await LoadUnpackedExtensionAsync(core);
                 return;
         }
 

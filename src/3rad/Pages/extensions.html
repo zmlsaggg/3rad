@@ -286,6 +286,7 @@
           make('h1', {}, 'Установленные'),
           make('div', {},
             make('span', { className: 'note', role: 'status' }, state.status),
+            button('Загрузить распакованное', () => post({ type: 'loadUnpacked' })),
             button('Проверить обновления', () => post({ type: 'update' }), { disabled: state.checking }))),
         make('div', { className: 'card matte list' }, state.installed.map(item => {
           if (!icons.has(item.id))
