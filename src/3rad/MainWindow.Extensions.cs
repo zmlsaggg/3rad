@@ -209,6 +209,32 @@ public partial class MainWindow
         }
     }
 
+    private static readonly System.Text.RegularExpressions.Regex StorePackageId =
+        new(@"[?&]x=id%3D([a-p]{32})|[?&]x=id=([a-p]{32})|[?&]id=([a-p]{32})", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Takes over a Chrome Web Store package download (clients2.google.com/service/update2/crx) and installs the
+    /// extension through 3rad's store path. Returns false for every other download.
+    /// </summary>
+    private bool TryInstallStorePackage(CoreWebView2 core, CoreWebView2DownloadStartingEventArgs args)
+    {
+        var source = args.DownloadOperation.Uri;
+        if (!Uri.TryCreate(source, UriKind.Absolute, out var uri) ||
+            !uri.Host.Equals("clients2.google.com", StringComparison.OrdinalIgnoreCase) ||
+            !uri.AbsolutePath.StartsWith("/service/update2/crx", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var match = StorePackageId.Match(Uri.UnescapeDataString(uri.Query));
+        var id = match.Groups.Cast<System.Text.RegularExpressions.Group>().Skip(1).FirstOrDefault(group => group.Success)?.Value;
+        if (id is null || !ExtensionStore.IsId(id))
+            return false;
+
+        args.Cancel = true;
+        args.Handled = true;
+        _ = InstallExtensionAsync(core.Profile, id, pinAfterInstall: false);
+        return true;
+    }
+
     private Task InstallExtensionAsync(CoreWebView2Profile profile, string id, bool pinAfterInstall = false) =>
         RunExtensionJobAsync(id, "Загрузка…", async () =>
         {

@@ -1597,7 +1597,14 @@ public partial class MainWindow : Window
             });
         };
 
-        core.DownloadStarting += (_, args) => TrackDownload(args);
+        core.DownloadStarting += (_, args) =>
+        {
+            // An extension package from the Chrome Web Store is installed by 3rad's own store path instead:
+            // WebView2 cannot finish that download ("Download interrupted").
+            if (TryInstallStorePackage(core, args))
+                return;
+            TrackDownload(args);
+        };
     }
 
     // Addresses of recently closed tabs (Ctrl+Shift+T). Kept in memory only, never saved, never in private windows.
