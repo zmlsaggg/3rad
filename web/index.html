@@ -14,7 +14,7 @@
     const SAFE_SEARCH_ORIGINS = new Set([
       'https://duckduckgo.com', 'https://www.google.com', 'https://yandex.ru',
       'https://www.bing.com', 'https://search.brave.com', 'https://search.yahoo.com',
-      'https://go.mail.ru', 'https://nova.rambler.ru', 'https://search.aol.com',
+      'https://go.mail.ru', 'https://nova.rambler.ru', 'https://search.aol.com', 'https://zmlsaggg.github.io',
       'https://www.ask.com', 'https://www.startpage.com', 'https://www.qwant.com',
       'https://www.ecosia.org', 'https://www.mojeek.com', 'https://swisscows.com',
       'https://metager.org', 'https://searx.be', 'https://yep.com', 'https://you.com',
@@ -1536,9 +1536,55 @@
       }
     });
     // A pattern from the browser's theme. Only a PNG data address and plain numbers are accepted.
+
+    // Noise shimmer for the noise theme: eight grain frames, switched like the browser window does.
+    let shimmerKey = '', shimmerTimer = 0, shimmerFrames = [];
+    function stopShimmer() { if (shimmerTimer) clearInterval(shimmerTimer); shimmerTimer = 0; }
+    function applyShimmer(shimmer) {
+      const root = document.documentElement;
+      const hex = /^#[0-9a-f]{6}$/i.test(shimmer.page) ? shimmer.page : '#1b1b1b';
+      const grain = Math.min(Math.max(Number(shimmer.grain) || 0, 0), 0.3);
+      const key = hex + ':' + grain;
+      if (key !== shimmerKey) {
+        shimmerKey = key;
+        const base = [1, 3, 5].map(i => parseInt(hex.substr(i, 2), 16));
+        shimmerFrames = [];
+        for (let f = 0; f < 8; f++) {
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = 96;
+          const ctx = canvas.getContext('2d');
+          const image = ctx.createImageData(96, 96);
+          for (let i = 0; i < image.data.length; i += 4) {
+            const target = Math.random() < 0.5 ? 0 : 255;
+            const amount = Math.random() * grain;
+            for (let c = 0; c < 3; c++) image.data[i + c] = base[c] + (target - base[c]) * amount;
+            image.data[i + 3] = 255;
+          }
+          ctx.putImageData(image, 0, 0);
+          shimmerFrames.push('url("' + canvas.toDataURL('image/png') + '")');
+        }
+      }
+      stopShimmer();
+      root.style.setProperty('--wallpaper-image', shimmerFrames[0]);
+      root.style.setProperty('--wallpaper-size', '96px 96px');
+      root.style.setProperty('--wallpaper-shift', '0px 0px');
+      root.style.setProperty('--wallpaper-animation', 'none');
+      root.style.setProperty('--wallpaper-opacity', '1');
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      let index = 0;
+      shimmerTimer = setInterval(() => {
+        index = (index + 1) % shimmerFrames.length;
+        root.style.setProperty('--wallpaper-image', shimmerFrames[index]);
+      }, Math.min(Math.max(Number(shimmer.interval) || 120, 60), 1000));
+    }
     function applyPageWallpaper(wallpaper) {
       const root = document.documentElement;
       const names = ['--wallpaper-image', '--wallpaper-size', '--wallpaper-shift', '--wallpaper-animation', '--wallpaper-opacity'];
+      if (wallpaper && wallpaper.shimmer && typeof wallpaper.shimmer === 'object') {
+        applyShimmer(wallpaper.shimmer);
+        return;
+      }
+      stopShimmer();
       if (!wallpaper || typeof wallpaper.image !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/=]{1,200000}$/.test(wallpaper.image)) {
         names.forEach(name => root.style.removeProperty(name));
         return;

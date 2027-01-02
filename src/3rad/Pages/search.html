@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Поиск · 3rad</title>
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="stylesheet" href="base.css">
+  <!--3rad:host-->
+  <style>
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; color:var(--text); font:15px/1.5 "Segoe UI",system-ui,sans-serif; }
+    main { width:min(760px,92vw); margin:0 auto; padding:36px 0 60px; }
+    form { display:flex; gap:10px; }
+    input { flex:1; min-width:0; height:50px; padding:0 18px; border:1px solid var(--stroke); border-radius:25px; color:var(--text); background:var(--surface); font:inherit; font-size:16px; outline:none; }
+    input:focus { border-color:var(--accent); }
+    button { height:50px; padding:0 22px; border:0; border-radius:25px; color:var(--on-action); background:var(--action); font:inherit; font-weight:600; cursor:pointer; }
+    .status { margin:18px 4px; color:var(--muted); font-size:14px; }
+    .result { display:block; margin:0 0 12px; padding:14px 18px; border:1px solid var(--stroke); border-radius:16px; background:var(--surface); color:var(--text); text-decoration:none; }
+    .result:hover { border-color:var(--accent); }
+    .result h2 { margin:0 0 4px; font-size:17px; color:var(--accent); font-weight:600; }
+    .result p { margin:0; color:var(--muted); font-size:14px; }
+    .others { margin-top:26px; color:var(--muted); font-size:13px; }
+    .others a { display:inline-block; margin:8px 8px 0 0; padding:7px 14px; border:1px solid var(--stroke); border-radius:16px; color:var(--text); text-decoration:none; background:var(--surface); }
+    .others a:hover { border-color:var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <form id="search-form" role="search">
+      <input id="query" type="search" autocomplete="off" aria-label="Поисковый запрос" placeholder="Поиск">
+      <button type="submit">Найти</button>
+    </form>
+    <p class="status" id="status" role="status"></p>
+    <div id="results"></div>
+    <div class="others" id="others"></div>
+  </main>
+  <script>
+    // The 3rad search answers from the open Wikipedia API: it is the one public source that needs no key
+    // and no server of ours. Results are shown as plain text; links open the article in a new tab.
+    const input = document.getElementById('query');
+    const statusLine = document.getElementById('status');
+    const results = document.getElementById('results');
+    const others = document.getElementById('others');
+    const query = (new URLSearchParams(location.search).get('q') || '').trim();
+    input.value = query;
+    document.title = (query ? query + ' · ' : '') + 'Поиск · 3rad';
+
+    const OTHER_ENGINES = [
+      ['DuckDuckGo', q => 'https://duckduckgo.com/?q=' + encodeURIComponent(q)],
+      ['Google', q => 'https://www.google.com/search?q=' + encodeURIComponent(q)],
+      ['Bing', q => 'https://www.bing.com/search?q=' + encodeURIComponent(q)],
+      ['Яндекс', q => 'https://yandex.ru/search/?text=' + encodeURIComponent(q)]
+    ];
+
+    function renderOthers(text) {
+      others.replaceChildren();
+      if (!text) return;
+      const label = document.createElement('span');
+      label.textContent = 'Искать то же в других поисковиках: ';
+      others.append(label);
+      for (const [name, build] of OTHER_ENGINES) {
+        const link = document.createElement('a');
+        link.href = build(text);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = name;
+        others.append(link);
+      }
+    }
+
+    function plain(html) {
+      const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+      return doc.body.textContent || '';
+    }
+
+    async function search(text) {
+      results.replaceChildren();
+      renderOthers(text);
+      if (!text) {
+        statusLine.textContent = 'Введите запрос.';
+        return;
+      }
+      const language = /[а-яё]/i.test(text) ? 'ru' : 'en';
+      statusLine.textContent = 'Ищем…';
+      const url = 'https://' + language + '.wikipedia.org/w/api.php?action=query&list=search&srlimit=10&format=json&origin=*&srsearch=' +
+        encodeURIComponent(text);
+      try {
+        const response = await fetch(url, { referrerPolicy: 'no-referrer', credentials: 'omit' });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const data = await response.json();
+        const items = data && data.query && Array.isArray(data.query.search) ? data.query.search : [];
+        statusLine.textContent = items.length ? '' : 'Ничего не найдено в Википедии. Попробуйте другие поисковики ниже.';
+        for (const item of items) {
+          const link = document.createElement('a');
+          link.className = 'result';
+          link.href = 'https://' + language + '.wikipedia.org/wiki/' + encodeURIComponent(String(item.title).replace(/ /g, '_'));
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          const heading = document.createElement('h2');
+          heading.textContent = item.title;
+          const snippet = document.createElement('p');
+          snippet.textContent = plain(item.snippet);
+          link.append(heading, snippet);
+          results.append(link);
+        }
+      } catch {
+        statusLine.textContent = 'Не удалось получить результаты. Проверьте соединение или откройте другой поисковик ниже.';
+      }
+    }
+
+    document.getElementById('search-form').addEventListener('submit', event => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (text) location.search = '?q=' + encodeURIComponent(text);
+    });
+    search(query);
+  </script>
+</body>
+</html>

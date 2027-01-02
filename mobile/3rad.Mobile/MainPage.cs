@@ -64,22 +64,22 @@ public sealed class MainPage : ContentPage
             HorizontalOptions = LayoutOptions.Fill
         };
 
-        _backButton = CreateToolbarButton("‹", "Назад");
-        _forwardButton = CreateToolbarButton("›", "Вперёд");
-        var reload = CreateToolbarButton("↻", "Обновить");
-        var newTab = CreateToolbarButton("+", "Новая вкладка");
-        _autofillButton = CreateToolbarButton("⚿", "Заполнить сохранённый пароль");
+        _backButton = CreateToolbarButton("icon_back.svg", "Назад");
+        _forwardButton = CreateToolbarButton("icon_forward.svg", "Вперёд");
+        var reload = CreateToolbarButton("icon_reload.svg", "Обновить");
+        var newTab = CreateToolbarButton("icon_plus.svg", "Новая вкладка");
+        _autofillButton = CreateToolbarButton("icon_key.svg", "Заполнить сохранённый пароль");
         _autofillButton.IsVisible = false;
-        _bookmarkButton = CreateToolbarButton("☆", "Добавить закладку");
-        var history = CreateActionButton("◷", "История");
-        var downloads = CreateActionButton("↓", "Загрузки");
-        var settings = CreateActionButton("⚙", "Настройки");
-        var sync = CreateActionButton("☁", "Синхронизация");
+        _bookmarkButton = CreateToolbarButton("icon_star.svg", "Добавить закладку");
+        var history = CreateActionButton("icon_history.svg", "История");
+        var downloads = CreateActionButton("icon_download.svg", "Загрузки");
+        var settings = CreateActionButton("icon_settings.svg", "Настройки");
+        var sync = CreateActionButton("icon_sync.svg", "Синхронизация");
 #if !ANDROID
         sync.IsVisible = false;
 #endif
-        var store = CreateActionButton("▦", "Приложения");
-        var import = CreateActionButton("⇄", "Перенос данных");
+        var store = CreateActionButton("icon_store.svg", "Приложения");
+        var import = CreateActionButton("icon_transfer.svg", "Перенос данных");
 
         // Mirror the desktop browser hierarchy while adapting its controls to touch:
         // navigation controls first, then a rounded address field and secondary actions.
@@ -249,17 +249,20 @@ public sealed class MainPage : ContentPage
 #endif
     }
 
-    private static Button CreateToolbarButton(string text, string hint) => new()
+    private static Button CreateToolbarButton(string icon, string hint)
     {
-        Text = text,
-        FontSize = 18,
-        WidthRequest = 40,
-        HeightRequest = 40,
-        Padding = 0,
-        CornerRadius = 13,
-        BackgroundColor = Color.FromArgb("#2b2f39"),
-        TextColor = Colors.White,
-    };
+        var button = new Button
+        {
+            ImageSource = ImageSource.FromFile(icon),
+            WidthRequest = 40,
+            HeightRequest = 40,
+            Padding = 9,
+            CornerRadius = 13,
+            BackgroundColor = Color.FromArgb("#2b2f39")
+        };
+        SemanticProperties.SetDescription(button, hint);
+        return button;
+    }
 
     // Startup must reach a usable browser quickly. Heavy work (filter-list parsing, secure-storage
     // key creation on first launch) is bounded by timeouts and never blocks the first tab for long.
@@ -908,19 +911,26 @@ public sealed class MainPage : ContentPage
         }
     }
 
-    private static Button CreateActionButton(string icon, string label) => new()
+    // Vector icons from Resources/Icons (one stroke style), shown above the label like the desktop menu.
+    private static Button CreateActionButton(string icon, string label)
     {
-        Text = icon + "\n" + label,
-        FontSize = 11,
-        FontAttributes = FontAttributes.Bold,
-        WidthRequest = 74,
-        HeightRequest = 54,
-        Padding = new Thickness(4, 3),
-        CornerRadius = 14,
-        BackgroundColor = Color.FromArgb("#20242e"),
-        TextColor = Color.FromArgb("#e8e4f2"),
-        LineBreakMode = LineBreakMode.TailTruncation
-    };
+        var button = new Button
+        {
+            Text = label,
+            ImageSource = ImageSource.FromFile(icon),
+            ContentLayout = new Button.ButtonContentLayout(Button.ButtonContentLayout.ImagePosition.Top, 4),
+            FontSize = 11,
+            WidthRequest = 78,
+            HeightRequest = 68,
+            Padding = new Thickness(4, 6),
+            CornerRadius = 14,
+            BackgroundColor = Color.FromArgb("#20242e"),
+            TextColor = Color.FromArgb("#e8e4f2"),
+            LineBreakMode = LineBreakMode.TailTruncation
+        };
+        SemanticProperties.SetDescription(button, label);
+        return button;
+    }
 
     private void UpdateBookmarkButton(MobileBrowserTab? tab)
     {
@@ -938,8 +948,8 @@ public sealed class MainPage : ContentPage
             return;
         }
         var saved = _bookmarkStore.FindForUrl(tab.Url) is not null;
-        _bookmarkButton.Text = saved ? "★" : "☆";
-        _bookmarkButton.TextColor = saved ? Color.FromArgb("#d5c7ff") : Colors.White;
+        _bookmarkButton.ImageSource = ImageSource.FromFile(saved ? "icon_star_filled.svg" : "icon_star.svg");
+        _bookmarkButton.BackgroundColor = saved ? Color.FromArgb("#453a8d") : Color.FromArgb("#2b2f39");
     }
 
     private void ToggleCurrentBookmark()

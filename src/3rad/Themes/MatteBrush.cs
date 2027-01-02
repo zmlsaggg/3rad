@@ -29,16 +29,21 @@ internal static class MatteBrush
     }
 
     /// <summary>The noise texture blended onto a color: BGRA pixels and the tile size in pixels.</summary>
-    internal static (byte[] Pixels, int Size) NoiseTile(Color color, double grain)
+    internal static (byte[] Pixels, int Size) NoiseTile(Color color, double grain, int shift = 0)
     {
         var (noise, size) = Noise.Value;
         var pixels = new byte[noise.Length];
-        for (var i = 0; i < pixels.Length; i += 4)
+        var count = noise.Length / 4;
+        // A shift reads the same grain from another place: each shimmer frame is a different texture.
+        var offset = ((shift % count) + count) % count;
+        for (var p = 0; p < count; p++)
         {
-            var amount = noise[i + 3] / 255.0 * grain;
-            pixels[i] = Blend(color.B, noise[i], amount);
-            pixels[i + 1] = Blend(color.G, noise[i + 1], amount);
-            pixels[i + 2] = Blend(color.R, noise[i + 2], amount);
+            var i = p * 4;
+            var source = ((p + offset) % count) * 4;
+            var amount = noise[source + 3] / 255.0 * grain;
+            pixels[i] = Blend(color.B, noise[source], amount);
+            pixels[i + 1] = Blend(color.G, noise[source + 1], amount);
+            pixels[i + 2] = Blend(color.R, noise[source + 2], amount);
         }
         return (pixels, size);
     }

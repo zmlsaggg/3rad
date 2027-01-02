@@ -18,6 +18,7 @@ public partial class MainWindow
 {
     private const int DownloadsFlyoutRows = 6;
     private Popup? _downloadsFlyout;
+    private bool _downloadsWasOpen;
 
     private void ToggleDownloadsFlyout()
     {

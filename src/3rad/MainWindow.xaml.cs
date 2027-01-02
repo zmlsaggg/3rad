@@ -123,6 +123,13 @@ public partial class MainWindow : Window
     {
         var theme = Theme;
         var palette = new PagePalette(theme);
+        // The noise texture shimmers in the browser window; the page builds the same frames from these values.
+        if (theme.Wallpaper == Wallpapers.Noise)
+        {
+            if (!WallpaperAnimated)
+                return null;
+            return new { shimmer = new { page = "#" + ThemeColors.Hex(palette.Page), grain = palette.Grain, interval = 120 } };
+        }
         var image = Wallpapers.TileDataUrl(palette.Page, palette.Text, theme.Wallpaper);
         if (image is null)
             return null;
@@ -250,7 +257,17 @@ public partial class MainWindow : Window
             RefreshBookmarksBar();
         };
         BookmarkCurrentButton.Click += (_, _) => ToggleCurrentBookmark();
-        DownloadsButton.Click += (_, _) => ToggleDownloadsFlyout();
+        // The flyout closes on the press itself (it stays open only while it has focus), so the click must not reopen it.
+        DownloadsButton.PreviewMouseLeftButtonDown += (_, _) => _downloadsWasOpen = _downloadsFlyout is { IsOpen: true };
+        DownloadsButton.Click += (_, _) =>
+        {
+            if (_downloadsWasOpen)
+            {
+                _downloadsWasOpen = false;
+                return;
+            }
+            ToggleDownloadsFlyout();
+        };
         StoreButton.Click += async (_, _) => await OpenStoreAsync();
         UpdateButton.Click += (_, _) => DismissUpdateNotice();
         MinimizeButton.Click += (_, _) => WindowState = WindowState.Minimized;
@@ -1235,6 +1252,20 @@ public partial class MainWindow : Window
 
         core.NavigationStarting += (_, args) =>
         {
+            // The 3rad search link is answered by the built-in search page, never by an outside site.
+            if (InternalPages.OwnSearchDestination(args.Uri) is { } ownSearch)
+            {
+                args.Cancel = true;
+                _ = Dispatcher.BeginInvoke(() => core.Navigate(ownSearch));
+                return;
+            }
+            // Browser-engine pages (edge://downloads and the like) are shown as the 3rad page for the same purpose.
+            if (InternalPages.BrowserEnginePageReplacement(args.Uri) is { } enginePage)
+            {
+                args.Cancel = true;
+                _ = Dispatcher.BeginInvoke(() => core.Navigate(enginePage));
+                return;
+            }
             SetTabLoading(tab, true);
             if (InternalPages.IsInternal(args.Uri))
             {
@@ -1403,6 +1434,12 @@ public partial class MainWindow : Window
                 _quietRetries.Remove(core);
                 ApplySiteZoom(tab, core);
             }
+            // A navigation cut short by F5, a reload or a popup the page opened is not a failure: the page on screen stays.
+            if (!args.IsSuccess && IsInterruptedNavigation(args.WebErrorStatus, tab))
+            {
+                UpdateTitle(tab, core);
+                return;
+            }
             if (!args.IsSuccess && ShowOwnErrorPage(core, args.WebErrorStatus, tab.Url))
                 return;
             UpdateTitle(tab, core);
@@ -1441,6 +1478,15 @@ public partial class MainWindow : Window
             _ = StartExtensionsAsync(core.Profile);
         }
     }
+
+    /// <summary>
+    /// A navigation that was interrupted (cancelled, aborted, or unknown) while a page is already shown.
+    /// Such an error is not a failed site, so the error page must not replace the page.
+    /// </summary>
+    private static bool IsInterruptedNavigation(CoreWebView2WebErrorStatus status, BrowserTab tab) =>
+        tab.HasCompletedFirstNavigation &&
+        status is CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.Unknown
+            or CoreWebView2WebErrorStatus.ConnectionAborted;
 
     /// <summary>
     /// Reacts to a process exit reported by WebView2. A renderer exit loses only that page: the tab is
@@ -1522,7 +1568,8 @@ public partial class MainWindow : Window
             using var deferral = args.GetDeferral();
             try
             {
-                await CreateTabAsync(args.Uri, popup => args.NewWindow = popup);
+                await CreateTabAsync(InternalPages.BrowserEnginePageReplacement(args.Uri) ?? args.Uri,
+                    popup => args.NewWindow = popup);
             }
             catch (Exception ex)
             {
@@ -4972,7 +5019,13 @@ public partial class MainWindow : Window
             case "themeId":
                 var selectedTheme = value.GetString();
                 if (ThemeCatalog.GetAll(_settings.ImportedThemes).Any(theme => theme.Id == selectedTheme))
+                {
+                    // The wallpaper switch belongs to one theme: a choice made in another theme must not
+                    // keep an animated theme (badge "Animated") still. The new theme's default applies again.
+                    if (!string.Equals(_settings.ThemeId, selectedTheme, StringComparison.OrdinalIgnoreCase))
+                        _settings.AnimateWallpaper = null;
                     _settings.ThemeId = selectedTheme!;
+                }
                 break;
             case "animationsEnabled":
                 _settings.AnimationsEnabled = value.GetBoolean();

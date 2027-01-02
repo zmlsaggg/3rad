@@ -202,8 +202,42 @@ internal sealed class TorService : IDisposable
             }
 
             File.WriteAllLines(configPath, config, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+            // Tor validates its own configuration first. A bad option then reports its name instead of an empty log.
+            var verify = new ProcessStartInfo
+            {
+                FileName = TorExecutable,
+                Arguments = $"--verify-config -f {QuoteArgument(configPath)}",
+                WorkingDirectory = torDirectory,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using (var check = Process.Start(verify) ?? throw new InvalidOperationException("Windows не запустил tor.exe."))
+            {
+                var checkOutput = check.StandardOutput.ReadToEndAsync(token);
+                var checkErrors = check.StandardError.ReadToEndAsync(token);
+                await check.WaitForExitAsync(token);
+                if (check.ExitCode != 0)
+                {
+                    var text = (await checkOutput) + Environment.NewLine + (await checkErrors);
+                    var lines = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).TakeLast(8);
+                    throw new InvalidOperationException("Tor отклонил настройки (код 0x" + check.ExitCode.ToString("X") + ")." +
+                        Environment.NewLine + string.Join(Environment.NewLine, lines));
+                }
+            }
+
             progress?.Report("Запускаем локальный Tor и проверяем SOCKS5…");
 
+            // Output is kept so that an early exit says why, even when Tor fails before it writes its log.
+            var startupOutput = new List<string>();
+            var startupLock = new object();
+            void Keep(object? _, DataReceivedEventArgs args)
+            {
+                if (args.Data is null) return;
+                lock (startupLock) startupOutput.Add(args.Data);
+            }
             var start = new ProcessStartInfo
             {
                 FileName = TorExecutable,
@@ -211,9 +245,15 @@ internal sealed class TorService : IDisposable
                 WorkingDirectory = torDirectory,
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden
+                WindowStyle = ProcessWindowStyle.Hidden,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
             };
             _process = Process.Start(start) ?? throw new InvalidOperationException("Windows не запустил tor.exe.");
+            _process.OutputDataReceived += Keep;
+            _process.ErrorDataReceived += Keep;
+            _process.BeginOutputReadLine();
+            _process.BeginErrorReadLine();
             // KILL_ON_JOB_CLOSE also terminates lyrebird.exe if 3rad is force-closed or crashes.
             _processJob = TorProcessJob.TryCreateAndAssign(_process);
 
@@ -225,9 +265,12 @@ internal sealed class TorService : IDisposable
                 if (_process.HasExited)
                 {
                     var log = ReadLogTail(logPath);
+                    string printed;
+                    lock (startupLock) printed = string.Join(Environment.NewLine, startupOutput.TakeLast(8));
                     _status = "Tor завершился с ошибкой";
-                    throw new InvalidOperationException("Tor не смог запуститься." +
-                        (log.Length > 0 ? Environment.NewLine + log : ""));
+                    var details = string.Join(Environment.NewLine, new[] { log, printed }.Where(part => part.Length > 0));
+                    throw new InvalidOperationException("Tor не смог запуститься (код 0x" + _process.ExitCode.ToString("X") + ")." +
+                        (details.Length > 0 ? Environment.NewLine + details : ""));
                 }
 
                 if (!socksReady)

@@ -36,6 +36,10 @@ internal static class InternalPages
     public const string BookmarksUrl = Origin + "bookmarks";
     public const string FlagsUrl = Origin + "flags";
     public const string AssistantUrl = Origin + "assistant";
+    // The 3rad search: answered by a built-in page, so no outside site is asked for results.
+    public const string SearchUrl = Origin + "search";
+    private const string SearchAddress = "3rad://search";
+    private const string OwnSearchPrefix = "https://zmlsaggg.github.io/3rad/";
     // Shown instead of WebView2's own error page, which carries Microsoft Edge branding.
     public const string ErrorUrl = Origin + "error";
     private const string SettingsAddress = "3rad://settings";
@@ -58,6 +62,7 @@ internal static class InternalPages
         [StoreUrl] = "Pages/store.html",
         [BookmarksUrl] = "Pages/bookmarks.html",
         [FlagsUrl] = "Pages/flags.html",
+        [SearchUrl] = "Pages/search.html",
         [AssistantUrl] = "Pages/assistant.html",
         [ErrorUrl] = "Pages/error.html"
     };
@@ -81,7 +86,7 @@ internal static class InternalPages
     public static bool IsInternal(string? url) =>
         IsStart(url) || IsStartAsset(url) ||
         IsSettings(url) || IsExtensions(url) || IsDownloads(url) ||
-        IsHistory(url) || IsStore(url) || IsBookmarks(url) || IsFlags(url) || IsAssistant(url) || IsError(url) || IsInternalAsset(url);
+        IsHistory(url) || IsStore(url) || IsBookmarks(url) || IsFlags(url) || IsAssistant(url) || IsError(url) || IsSearch(url) || IsInternalAsset(url);
 
     private static bool IsStartAsset(string? value)
     {
@@ -104,6 +109,49 @@ internal static class InternalPages
     public static bool IsFlags(string? url) => IsExactInternalPage(url, "flags");
     public static bool IsError(string? url) => IsExactInternalPage(url, "error");
     public static bool IsAssistant(string? url) => IsExactInternalPage(url, "assistant");
+    public static bool IsSearch(string? url) => IsExactInternalPage(url, "search");
+
+    /// <summary>
+    /// WebView2 and Chromium-based links can point at the browser's own pages (edge://, chrome://, msedge://).
+    /// Those pages carry Microsoft Edge branding and do not exist in 3rad, so each one is replaced with the 3rad
+    /// page for the same purpose, or with the start page. Returns null for every other address.
+    /// </summary>
+    public static string? BrowserEnginePageReplacement(string? url)
+    {
+        if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return null;
+        if (uri.Scheme is not ("edge" or "msedge" or "microsoft-edge" or "chrome"))
+            return null;
+        return uri.Host.ToLowerInvariant() switch
+        {
+            "downloads" => DownloadsUrl,
+            "history" => HistoryUrl,
+            "settings" => SettingsUrl,
+            "extensions" => ExtensionsUrl,
+            "bookmarks" => BookmarksUrl,
+            "flags" => FlagsUrl,
+            _ => StartUrl
+        };
+    }
+
+    /// <summary>
+    /// The built-in search page for a link to the 3rad search (https://zmlsaggg.github.io/3rad/?q=...),
+    /// or null when the link is not one. The query is taken from the link, nothing is sent anywhere else.
+    /// </summary>
+    public static string? OwnSearchDestination(string? url)
+    {
+        if (string.IsNullOrEmpty(url) || !url.StartsWith(OwnSearchPrefix, StringComparison.OrdinalIgnoreCase) ||
+            !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return null;
+        foreach (var part in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!part.StartsWith("q=", StringComparison.Ordinal))
+                continue;
+            var text = Uri.UnescapeDataString(part[2..].Replace('+', ' ')).Trim();
+            return text.Length == 0 ? null : SearchUrl + "?q=" + Uri.EscapeDataString(text);
+        }
+        return null;
+    }
 
     private static bool IsExactInternalPage(string? value, string page) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
@@ -143,6 +191,7 @@ internal static class InternalPages
         : IsBookmarks(url) ? BookmarksAddress
         : IsFlags(url) ? FlagsAddress
         : IsAssistant(url) ? AssistantAddress
+        : IsSearch(url) ? SearchAddress
         : IsInternal(url) ? string.Empty : url;
 
     /// <returns>The page that <see cref="GetAddress"/> shows as the given address, or null.</returns>
@@ -154,6 +203,7 @@ internal static class InternalPages
         : address.Equals(StoreAddress, StringComparison.OrdinalIgnoreCase) ? StoreUrl
         : address.Equals(BookmarksAddress, StringComparison.OrdinalIgnoreCase) ? BookmarksUrl
         : address.Equals(AssistantAddress, StringComparison.OrdinalIgnoreCase) ? AssistantUrl
+        : address.Equals(SearchAddress, StringComparison.OrdinalIgnoreCase) ? SearchUrl
         : address.Equals(FlagsAddress, StringComparison.OrdinalIgnoreCase) ||
           address.Equals("about:flags", StringComparison.OrdinalIgnoreCase) ? FlagsUrl
         : null;
@@ -237,8 +287,52 @@ internal static class InternalPages
         <script>
         (function () {
           const names = ['--wallpaper-image', '--wallpaper-size', '--wallpaper-shift', '--wallpaper-animation', '--wallpaper-opacity'];
+          let shimmerKey = '', shimmerTimer = 0, shimmerFrames = [];
+          function stopShimmer() { if (shimmerTimer) clearInterval(shimmerTimer); shimmerTimer = 0; }
+          function applyShimmer(shimmer) {
+            const root = document.documentElement;
+            const hex = /^#[0-9a-f]{6}$/i.test(shimmer.page) ? shimmer.page : '#1b1b1b';
+            const grain = Math.min(Math.max(Number(shimmer.grain) || 0, 0), 0.3);
+            const key = hex + ':' + grain;
+            if (key !== shimmerKey) {
+              shimmerKey = key;
+              const base = [1, 3, 5].map(i => parseInt(hex.substr(i, 2), 16));
+              shimmerFrames = [];
+              for (let f = 0; f < 8; f++) {
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 96;
+                const ctx = canvas.getContext('2d');
+                const image = ctx.createImageData(96, 96);
+                for (let i = 0; i < image.data.length; i += 4) {
+                  const target = Math.random() < 0.5 ? 0 : 255;
+                  const amount = Math.random() * grain;
+                  for (let c = 0; c < 3; c++) image.data[i + c] = base[c] + (target - base[c]) * amount;
+                  image.data[i + 3] = 255;
+                }
+                ctx.putImageData(image, 0, 0);
+                shimmerFrames.push('url("' + canvas.toDataURL('image/png') + '")');
+              }
+            }
+            stopShimmer();
+            root.style.setProperty('--wallpaper-image', shimmerFrames[0]);
+            root.style.setProperty('--wallpaper-size', '96px 96px');
+            root.style.setProperty('--wallpaper-shift', '0px 0px');
+            root.style.setProperty('--wallpaper-animation', 'none');
+            root.style.setProperty('--wallpaper-opacity', '1');
+            if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            let index = 0;
+            shimmerTimer = setInterval(() => {
+              index = (index + 1) % shimmerFrames.length;
+              root.style.setProperty('--wallpaper-image', shimmerFrames[index]);
+            }, Math.min(Math.max(Number(shimmer.interval) || 120, 60), 1000));
+          }
           function applyWallpaper(wallpaper) {
             const root = document.documentElement;
+            if (wallpaper && wallpaper.shimmer && typeof wallpaper.shimmer === 'object') {
+              applyShimmer(wallpaper.shimmer);
+              return;
+            }
+            stopShimmer();
             if (!wallpaper || typeof wallpaper.image !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/=]{1,200000}$/.test(wallpaper.image)) {
               names.forEach(name => root.style.removeProperty(name));
               return;

@@ -127,8 +127,10 @@ public partial class ExtensionPopupWindow : Window
                 core.NavigationCompleted -= OnFirstLoad;
                 if (args.IsSuccess)
                     return;
-                CrashLog.Info("Extension popup page did not load.");
-                ShowError("Не удалось открыть окно расширения.", popupUrl);
+                // No error window: the extension page opens in a tab instead.
+                CrashLog.Info("Extension popup page did not load; opened in a tab.");
+                CloseFor("page did not load");
+                _openTab(popupUrl);
             }
             core.NavigationCompleted += OnFirstLoad;
             core.Navigate(popupUrl);
