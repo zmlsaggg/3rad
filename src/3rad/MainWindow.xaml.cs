@@ -1259,6 +1259,13 @@ public partial class MainWindow : Window
                 _ = Dispatcher.BeginInvoke(() => core.Navigate(ownSearch));
                 return;
             }
+            // Browser-engine pages (edge://downloads and the like) are shown as the 3rad page for the same purpose.
+            if (InternalPages.BrowserEnginePageReplacement(args.Uri) is { } enginePage)
+            {
+                args.Cancel = true;
+                _ = Dispatcher.BeginInvoke(() => core.Navigate(enginePage));
+                return;
+            }
             SetTabLoading(tab, true);
             if (InternalPages.IsInternal(args.Uri))
             {
@@ -1561,7 +1568,8 @@ public partial class MainWindow : Window
             using var deferral = args.GetDeferral();
             try
             {
-                await CreateTabAsync(args.Uri, popup => args.NewWindow = popup);
+                await CreateTabAsync(InternalPages.BrowserEnginePageReplacement(args.Uri) ?? args.Uri,
+                    popup => args.NewWindow = popup);
             }
             catch (Exception ex)
             {

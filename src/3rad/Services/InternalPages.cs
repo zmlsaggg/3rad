@@ -112,6 +112,29 @@ internal static class InternalPages
     public static bool IsSearch(string? url) => IsExactInternalPage(url, "search");
 
     /// <summary>
+    /// WebView2 and Chromium-based links can point at the browser's own pages (edge://, chrome://, msedge://).
+    /// Those pages carry Microsoft Edge branding and do not exist in 3rad, so each one is replaced with the 3rad
+    /// page for the same purpose, or with the start page. Returns null for every other address.
+    /// </summary>
+    public static string? BrowserEnginePageReplacement(string? url)
+    {
+        if (string.IsNullOrEmpty(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return null;
+        if (uri.Scheme is not ("edge" or "msedge" or "microsoft-edge" or "chrome"))
+            return null;
+        return uri.Host.ToLowerInvariant() switch
+        {
+            "downloads" => DownloadsUrl,
+            "history" => HistoryUrl,
+            "settings" => SettingsUrl,
+            "extensions" => ExtensionsUrl,
+            "bookmarks" => BookmarksUrl,
+            "flags" => FlagsUrl,
+            _ => StartUrl
+        };
+    }
+
+    /// <summary>
     /// The built-in search page for a link to the 3rad search (https://zmlsaggg.github.io/3rad/?q=...),
     /// or null when the link is not one. The query is taken from the link, nothing is sent anywhere else.
     /// </summary>
