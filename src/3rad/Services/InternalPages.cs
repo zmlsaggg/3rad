@@ -36,6 +36,10 @@ internal static class InternalPages
     public const string BookmarksUrl = Origin + "bookmarks";
     public const string FlagsUrl = Origin + "flags";
     public const string AssistantUrl = Origin + "assistant";
+    // The 3rad search: answered by a built-in page, so no outside site is asked for results.
+    public const string SearchUrl = Origin + "search";
+    private const string SearchAddress = "3rad://search";
+    private const string OwnSearchPrefix = "https://zmlsaggg.github.io/3rad/";
     // Shown instead of WebView2's own error page, which carries Microsoft Edge branding.
     public const string ErrorUrl = Origin + "error";
     private const string SettingsAddress = "3rad://settings";
@@ -58,6 +62,7 @@ internal static class InternalPages
         [StoreUrl] = "Pages/store.html",
         [BookmarksUrl] = "Pages/bookmarks.html",
         [FlagsUrl] = "Pages/flags.html",
+        [SearchUrl] = "Pages/search.html",
         [AssistantUrl] = "Pages/assistant.html",
         [ErrorUrl] = "Pages/error.html"
     };
@@ -81,7 +86,7 @@ internal static class InternalPages
     public static bool IsInternal(string? url) =>
         IsStart(url) || IsStartAsset(url) ||
         IsSettings(url) || IsExtensions(url) || IsDownloads(url) ||
-        IsHistory(url) || IsStore(url) || IsBookmarks(url) || IsFlags(url) || IsAssistant(url) || IsError(url) || IsInternalAsset(url);
+        IsHistory(url) || IsStore(url) || IsBookmarks(url) || IsFlags(url) || IsAssistant(url) || IsError(url) || IsSearch(url) || IsInternalAsset(url);
 
     private static bool IsStartAsset(string? value)
     {
@@ -104,6 +109,26 @@ internal static class InternalPages
     public static bool IsFlags(string? url) => IsExactInternalPage(url, "flags");
     public static bool IsError(string? url) => IsExactInternalPage(url, "error");
     public static bool IsAssistant(string? url) => IsExactInternalPage(url, "assistant");
+    public static bool IsSearch(string? url) => IsExactInternalPage(url, "search");
+
+    /// <summary>
+    /// The built-in search page for a link to the 3rad search (https://zmlsaggg.github.io/3rad/?q=...),
+    /// or null when the link is not one. The query is taken from the link, nothing is sent anywhere else.
+    /// </summary>
+    public static string? OwnSearchDestination(string? url)
+    {
+        if (string.IsNullOrEmpty(url) || !url.StartsWith(OwnSearchPrefix, StringComparison.OrdinalIgnoreCase) ||
+            !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return null;
+        foreach (var part in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!part.StartsWith("q=", StringComparison.Ordinal))
+                continue;
+            var text = Uri.UnescapeDataString(part[2..].Replace('+', ' ')).Trim();
+            return text.Length == 0 ? null : SearchUrl + "?q=" + Uri.EscapeDataString(text);
+        }
+        return null;
+    }
 
     private static bool IsExactInternalPage(string? value, string page) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
@@ -143,6 +168,7 @@ internal static class InternalPages
         : IsBookmarks(url) ? BookmarksAddress
         : IsFlags(url) ? FlagsAddress
         : IsAssistant(url) ? AssistantAddress
+        : IsSearch(url) ? SearchAddress
         : IsInternal(url) ? string.Empty : url;
 
     /// <returns>The page that <see cref="GetAddress"/> shows as the given address, or null.</returns>
@@ -154,6 +180,7 @@ internal static class InternalPages
         : address.Equals(StoreAddress, StringComparison.OrdinalIgnoreCase) ? StoreUrl
         : address.Equals(BookmarksAddress, StringComparison.OrdinalIgnoreCase) ? BookmarksUrl
         : address.Equals(AssistantAddress, StringComparison.OrdinalIgnoreCase) ? AssistantUrl
+        : address.Equals(SearchAddress, StringComparison.OrdinalIgnoreCase) ? SearchUrl
         : address.Equals(FlagsAddress, StringComparison.OrdinalIgnoreCase) ||
           address.Equals("about:flags", StringComparison.OrdinalIgnoreCase) ? FlagsUrl
         : null;

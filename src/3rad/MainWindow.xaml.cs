@@ -1252,6 +1252,13 @@ public partial class MainWindow : Window
 
         core.NavigationStarting += (_, args) =>
         {
+            // The 3rad search link is answered by the built-in search page, never by an outside site.
+            if (InternalPages.OwnSearchDestination(args.Uri) is { } ownSearch)
+            {
+                args.Cancel = true;
+                _ = Dispatcher.BeginInvoke(() => core.Navigate(ownSearch));
+                return;
+            }
             SetTabLoading(tab, true);
             if (InternalPages.IsInternal(args.Uri))
             {
