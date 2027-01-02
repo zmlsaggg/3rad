@@ -1435,7 +1435,7 @@ public partial class MainWindow : Window
                 ApplySiteZoom(tab, core);
             }
             // A navigation cut short by F5, a reload or a popup the page opened is not a failure: the page on screen stays.
-            if (!args.IsSuccess && IsInterruptedNavigation(args.WebErrorStatus, tab))
+            if (!args.IsSuccess && IsInterruptedNavigation(core, args.WebErrorStatus, tab))
             {
                 UpdateTitle(tab, core);
                 return;
@@ -1483,10 +1483,12 @@ public partial class MainWindow : Window
     /// A navigation that was interrupted (cancelled, aborted, or unknown) while a page is already shown.
     /// Such an error is not a failed site, so the error page must not replace the page.
     /// </summary>
-    private static bool IsInterruptedNavigation(CoreWebView2WebErrorStatus status, BrowserTab tab) =>
+    private static bool IsInterruptedNavigation(CoreWebView2 core, CoreWebView2WebErrorStatus status, BrowserTab tab) =>
+        // "Unknown" is what a site's own check page (a browser check or captcha) leaves behind. The site was
+        // reached and is on screen, so it is not a failed connection even on the first navigation of a tab.
+        status == CoreWebView2WebErrorStatus.Unknown && BrowserHistoryStore.IsWebUrl(core.Source) ||
         tab.HasCompletedFirstNavigation &&
-        status is CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.Unknown
-            or CoreWebView2WebErrorStatus.ConnectionAborted;
+        status is CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted;
 
     /// <summary>
     /// Reacts to a process exit reported by WebView2. A renderer exit loses only that page: the tab is
